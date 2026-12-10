@@ -1,7 +1,7 @@
 {
-  "name": "recr-monkey-backend",
+  "name": "recr-backend",
   "version": "1.0.0",
-  "description": "Backend API for recr-monkey",
+  "description": "Backend API for recr",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",

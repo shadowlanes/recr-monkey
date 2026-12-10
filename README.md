@@ -1,4 +1,4 @@
-# recr-monkey
+# recr
 Track all your recurring payments and subscriptions.
 
 One number for your monthly spend, a 30-day view of upcoming charges, and
@@ -79,7 +79,7 @@ off access immediately.
 Claude Code:
 
 ```bash
-claude mcp add --transport http recr-monkey http://localhost:3001/mcp \
+claude mcp add --transport http recr http://localhost:3001/mcp \
   --header "Authorization: Bearer recr_..."
 ```
 
@@ -88,7 +88,7 @@ Gemini CLI (`~/.gemini/settings.json`):
 ```json
 {
   "mcpServers": {
-    "recr-monkey": {
+    "recr": {
       "httpUrl": "http://localhost:3001/mcp",
       "headers": { "Authorization": "Bearer recr_..." }
     }

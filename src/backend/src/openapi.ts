@@ -40,7 +40,7 @@ function buildOpenApi(baseUrl: string) {
   return {
     openapi: '3.0.3',
     info: {
-      title: 'Recr Monkey API',
+      title: 'recr API',
       version: '1.0.0',
       description:
         'Personal subscription tracker. Authenticate with `Authorization: Bearer recr_...` (API key from Settings -> AI access) or an OAuth access token. Every response is `{ data, error }`; on success `error` is null. Each subscription keeps its own billing currency; totals are converted to the user display currency. Read-only keys get 403 on POST/PUT/DELETE. Assistants should prefer the MCP endpoint (POST /mcp), which describes its own tools.',

@@ -248,7 +248,7 @@ export default function AiAccess() {
             </p>
             <div className="mb-5">
               <CodeLine
-                text={`claude mcp add --transport http recr-monkey ${MCP_URL} --header "Authorization: Bearer ${createdKey}"`}
+                text={`claude mcp add --transport http recr ${MCP_URL} --header "Authorization: Bearer ${createdKey}"`}
               />
             </div>
             <div className="flex justify-end">

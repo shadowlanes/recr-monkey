@@ -1,4 +1,4 @@
-# Plan: AI access to recr-monkey (service layer, API keys, MCP, OAuth)
+# Plan: AI access to recr (service layer, API keys, MCP, OAuth)
 
 Branch: `feature/mcp` (already created from `rewrite_v3`).
 
@@ -383,7 +383,7 @@ cd src/backend && npm install --save-exact @modelcontextprotocol/sdk@1.32.2
 ### `src/backend/src/mcp/server.ts`
 
 `export function buildMcpServer(principal: Principal): McpServer`.
-`new McpServer({ name: 'recr-monkey', version: '1.0.0' })`, then register
+`new McpServer({ name: 'recr', version: '1.0.0' })`, then register
 tools with `server.registerTool(name, { title, description, inputSchema, annotations }, handler)`.
 `inputSchema` is a plain object of zod fields (not `z.object(...)`).
 
@@ -513,7 +513,7 @@ Contents:
 - After creation the dialog switches to a one-time reveal: the full key in a
   mono, selectable box, a Copy button, the text "Copy it now. It is not shown
   again.", and a ready-to-paste command:
-  `claude mcp add --transport http recr-monkey {API_URL}/mcp --header "Authorization: Bearer {key}"`
+  `claude mcp add --transport http recr {API_URL}/mcp --header "Authorization: Bearer {key}"`
 - Empty state uses the muted bordered paragraph style of the sources section.
 
 Use only the components in `components/ui/` and existing tokens. No
@@ -525,7 +525,7 @@ README: new "AI access (MCP and API keys)" section: how to create a key, the
 `claude mcp add` command above, the Gemini CLI `settings.json` form:
 
 ```json
-{ "mcpServers": { "recr-monkey": {
+{ "mcpServers": { "recr": {
   "httpUrl": "http://localhost:3001/mcp",
   "headers": { "Authorization": "Bearer recr_..." } } } }
 ```
@@ -719,7 +719,7 @@ A public page (outside `/dashboard`), client component, reads the query with
   stays on `/authorize` with the query intact. For Google sign-in pass the
   current full URL as `callbackURL`.
 - Signed in: call `api.getOAuthClient(client_id)`. Show a card:
-  "**{name}** wants to access your recr-monkey account", the
+  "**{name}** wants to access your recr account", the
   `redirect_host` in mono, the signed-in email, and a short list: "Read your
   subscriptions and payment sources", "Add, change and delete
   subscriptions". Buttons: **Allow** (primary) and **Cancel**.

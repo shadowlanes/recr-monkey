@@ -80,7 +80,7 @@ export default function Home() {
       </div>
 
       <footer className="mt-16 pt-6 border-t border-line text-center text-xs text-muted">
-        © {new Date().getFullYear()} recr monkey
+        © {new Date().getFullYear()} recr
       </footer>
     </div>
   );

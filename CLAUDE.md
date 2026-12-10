@@ -1,9 +1,13 @@
-# recr-monkey
+# recr
 
 Personal subscription tracker: one number for monthly spend, a 30-day agenda of
 upcoming charges, multi-currency support. Single-user-focused side project by
 shadowlanes, deployed at recr.shadowlanes.com (frontend) and
 api.recr.shadowlanes.com (backend).
+
+Formerly "recr monkey" (renamed Dec 2026). The GitHub repo, local folder and
+database (`recr_monkey_db`) keep the old name on purpose; everything users see
+says "recr", and the mark is a recurring-loop glyph, not a monkey.
 
 The UI and most of the frontend were rebuilt from scratch on the `rewrite_v3`
 branch (Nov 2026). Design reference: the "Recr Monkey Redesign" mockup artifact.
@@ -71,8 +75,16 @@ via USD-based rates from `GET /api/rates` (backend fetches open.er-api.com,
   AuthProvider.
 - `page.tsx` — public landing + auth card; redirects signed-in users to
   /dashboard.
-- `dashboard/layout.tsx` — auth gate + providers (Data, Settings,
-  PaymentDialog) + header shell (nav, currency switch, + Add, account menu).
+- Head/metadata: root `layout.tsx` sets the title template (`%s · recr`), OG
+  tags and theme color; each route has a tiny server `layout.tsx` exporting
+  its `metadata.title` (pages are client components).
+  Favicons use the file convention (`icon.svg`, `favicon.ico`,
+  `apple-icon.png`) and are drawn from `LoopMark` (`LOOP_PATHS`) in
+  `components/ui/logo.tsx` — re-render the .ico/.png with `rsvg-convert` +
+  `magick` if the mark changes. `manifest.ts` → `/manifest.webmanifest`.
+- `dashboard/layout.tsx` — server layout (metadata) wrapping
+  `dashboard-gate.tsx`: auth gate, providers (Data, Settings, PaymentDialog)
+  and the header shell (nav, currency switch, + Add, account menu).
 - `dashboard/page.tsx` — Overview: spend hero, 30-day agenda, category bar.
 - `dashboard/subscriptions/page.tsx` — sortable table, rows open edit dialog.
 - `dashboard/settings/page.tsx` — payment sources CRUD + display currency.
