@@ -66,6 +66,8 @@ export default function Subscriptions() {
   };
 
   const arrow = (key: SortKey) => (key === sortKey ? (sortDir < 0 ? ' ▾' : ' ▴') : '');
+  const ariaSort = (key: SortKey) =>
+    key === sortKey ? (sortDir < 0 ? 'descending' : 'ascending') : undefined;
 
   if (isLoading) {
     return (
@@ -87,7 +89,8 @@ export default function Subscriptions() {
 
   const headerClass =
     'text-left px-4 py-3 text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted whitespace-nowrap border-b border-line';
-  const sortableClass = `${headerClass} cursor-pointer select-none hover:text-accent`;
+  const sortButtonClass =
+    'uppercase cursor-pointer select-none hover:text-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 rounded';
 
   return (
     <section>
@@ -96,7 +99,7 @@ export default function Subscriptions() {
       </h2>
 
       {error && (
-        <p className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
+        <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
           {error}
         </p>
       )}
@@ -105,20 +108,23 @@ export default function Subscriptions() {
         <table className="w-full min-w-[640px] border-collapse">
           <thead>
             <tr>
-              <th className={sortableClass} onClick={() => toggleSort('name')}>
-                Name{arrow('name')}
+              <th className={headerClass} aria-sort={ariaSort('name')}>
+                <button type="button" className={sortButtonClass} onClick={() => toggleSort('name')}>
+                  Name{arrow('name')}
+                </button>
               </th>
               <th className={headerClass}>Category</th>
               <th className={headerClass}>Source</th>
               <th className={`${headerClass} text-right`}>Billed</th>
-              <th
-                className={`${sortableClass} text-right`}
-                onClick={() => toggleSort('monthly')}
-              >
-                / month{arrow('monthly')}
+              <th className={`${headerClass} text-right`} aria-sort={ariaSort('monthly')}>
+                <button type="button" className={sortButtonClass} onClick={() => toggleSort('monthly')}>
+                  / month{arrow('monthly')}
+                </button>
               </th>
-              <th className={sortableClass} onClick={() => toggleSort('next')}>
-                Next charge{arrow('next')}
+              <th className={headerClass} aria-sort={ariaSort('next')}>
+                <button type="button" className={sortButtonClass} onClick={() => toggleSort('next')}>
+                  Next charge{arrow('next')}
+                </button>
               </th>
             </tr>
           </thead>

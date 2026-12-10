@@ -104,6 +104,7 @@ via USD-based rates from `GET /api/rates` (backend fetches open.er-api.com,
   the envelope, turns non-JSON error pages into readable errors); add new
   endpoints with its helpers (`list`, `requireData`, `saved`), not raw fetch.
 - `lib/categories.ts` — category list + token-based colors.
+- `e2e/` — Playwright suite (see "E2E tests").
 - `components/ui/` — Button, Dialog, Field/Input/Select, ChipGroup, DateTile,
   EmptyState. Build screens from these; don't hand-roll modals or buttons.
 
@@ -134,16 +135,45 @@ npm run build        # production build (verify before committing)
 npx jest             # unit tests (lib/*, api-client with mocked fetch)
 npm run lint         # eslint (flat config; build output ignored)
 npx knip             # dead code (backend too; both should report nothing)
+npm run e2e          # Playwright end-to-end suite (see "E2E tests" below)
+npm run e2e:ui       # same, in Playwright's UI mode
 
 # Backend (src/backend)
 npm run dev          # loads .env, runs on :3001
 npx tsc --noEmit     # typecheck
 npm test             # node:test unit tests (lib, services, consent token)
+npm run e2e:cleanup  # delete leftover e2e-…@test.local users (the suite does this itself)
 
 # Full stack
 cd src && docker compose up -d   # backend + web; uses the host Postgres (host.docker.internal:5432, db recr_monkey_db)
 # better-auth + app migrations run automatically on backend start
 ```
+
+## E2E tests (src/web/e2e/)
+
+Playwright, Chromium only. Drives the real app, backend and local Postgres;
+prefer it to browser-driving by hand for regression checks.
+
+- `webServer` reuses running dev servers or starts both (dev login on), so
+  `npm run e2e` works from a cold start; Postgres must be up.
+- Each test gets a fresh `user` fixture: a throwaway `e2e-<uuid>@test.local`
+  signed in via dev-login, display currency INR, with API seeding helpers
+  (`addPayment`, `addSource`, …) sharing the page's cookies. Tests are
+  independent and run in parallel. Global teardown runs the backend's
+  `e2e:cleanup` script to delete those users (data cascades).
+- Every page has `/api/rates` stubbed (1 USD = 80 INR = 4 AED) and the clock
+  pinned to Wed 10 Feb 2027 IST, so money and agenda assertions are exact.
+  `e2e/seed.ts` is the shared portfolio; its header works out every number.
+- Select by role/label. Dialogs are `role="dialog"` named by their title;
+  error banners are `p[role="alert"]` (`errorBanner()`: Next renders its own
+  empty alert); overview panels are named regions. Keep these when editing UI.
+- AI access: `api-keys.spec.ts` (scopes, revoke, bearer never falls back to
+  cookies) and `oauth-consent.spec.ts` (consent screen, Allow/Cancel, connected
+  assistants, and direct probes of the consent gate). `e2e/oauth.ts` plays the
+  assistant (dynamic registration, PKCE, code exchange); its redirect URI is
+  `e2e/callback-server.mjs` on :5999, a third `webServer`. Test clients are
+  named `e2e-…` and cleanup deletes them too.
+- Jest ignores `e2e/`; ESLint turns off `rules-of-hooks` there (fixture `use()`).
 
 ## Gotchas
 

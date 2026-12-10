@@ -240,7 +240,7 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
       >
         <form onSubmit={handleSubmit}>
           {error && (
-            <p className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
+            <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
               {error}
             </p>
           )}
@@ -396,7 +396,7 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
       >
         <form onSubmit={handleSourceSubmit}>
           {sourceError && (
-            <p className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
+            <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
               {sourceError}
             </p>
           )}

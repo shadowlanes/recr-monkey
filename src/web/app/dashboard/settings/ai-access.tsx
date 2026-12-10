@@ -145,7 +145,7 @@ export default function AiAccess() {
       </p>
 
       {loadError && (
-        <p className="mb-3.5 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
+        <p role="alert" className="mb-3.5 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
           {loadError}
         </p>
       )}
@@ -258,7 +258,7 @@ export default function AiAccess() {
         ) : (
           <form onSubmit={handleCreate}>
             {formError && (
-              <p className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
+              <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
                 {formError}
               </p>
             )}

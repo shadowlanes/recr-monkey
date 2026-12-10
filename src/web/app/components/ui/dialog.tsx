@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useId } from 'react';
 
 interface DialogProps {
   open: boolean;
@@ -12,6 +12,7 @@ interface DialogProps {
 }
 
 export default function Dialog({ open, onClose, title, children, elevated = false }: DialogProps) {
+  const titleId = useId();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -33,8 +34,13 @@ export default function Dialog({ open, onClose, title, children, elevated = fals
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-surface rounded-[28px] w-full max-w-md mt-[6vh] p-7 shadow-float motion-safe:animate-[dialog-pop_.18s_ease-out]">
-        <h2 className="font-display font-extrabold text-[22px] tracking-tight mb-5">{title}</h2>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="bg-surface rounded-[28px] w-full max-w-md mt-[6vh] p-7 shadow-float motion-safe:animate-[dialog-pop_.18s_ease-out]"
+      >
+        <h2 id={titleId} className="font-display font-extrabold text-[22px] tracking-tight mb-5">{title}</h2>
         {children}
       </div>
     </div>
