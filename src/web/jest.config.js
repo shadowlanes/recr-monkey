@@ -21,6 +21,7 @@ const config = {
   testPathIgnorePatterns: [
     '<rootDir>/.next/',
     '<rootDir>/node_modules/',
+    '<rootDir>/e2e/', // Playwright specs: run with `npm run e2e`
   ],
   setupFilesAfterEnv: ['<rootDir>/jest.setup.js']
 };

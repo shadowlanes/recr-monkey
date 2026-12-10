@@ -91,7 +91,7 @@ export default function AuthForm({ stayOnPage = false }: AuthFormProps) {
       </p>
 
       {(authError || formError) && (
-        <p className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
+        <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
           {formError || authError}
         </p>
       )}

@@ -111,13 +111,13 @@ export default function Overview() {
   return (
     <div>
       {error && (
-        <p className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
+        <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
           {error}
         </p>
       )}
 
       {/* Hero */}
-      <section className="relative overflow-hidden rounded-[32px] bg-hero px-11 py-10 mb-7 flex flex-wrap items-end gap-7 max-sm:px-6 max-sm:py-7">
+      <section aria-label="Monthly spend" className="relative overflow-hidden rounded-[32px] bg-hero px-11 py-10 mb-7 flex flex-wrap items-end gap-7 max-sm:px-6 max-sm:py-7">
         <span aria-hidden className="pointer-events-none absolute w-[260px] h-[260px] rounded-full bg-blob-1 -right-[60px] -top-[90px]" />
         <span aria-hidden className="pointer-events-none absolute w-[150px] h-[150px] rounded-full bg-blob-2 right-[150px] -bottom-[70px]" />
         <span aria-hidden className="pointer-events-none absolute w-[70px] h-[70px] rounded-full bg-blob-3 right-[120px] top-10 max-sm:hidden" />
@@ -188,8 +188,10 @@ export default function Overview() {
 
       <div className="flex flex-wrap gap-7 items-start">
         {/* Coming up */}
-        <section className="flex-[999_1_540px] min-w-0">
-          <h2 className="font-display font-extrabold text-2xl tracking-tight mb-3.5">Coming up</h2>
+        <section aria-labelledby="coming-up-heading" className="flex-[999_1_540px] min-w-0">
+          <h2 id="coming-up-heading" className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
+            Coming up
+          </h2>
           {charges.length === 0 ? (
             <p className="card text-muted text-sm px-6 py-6">No charges in the next 30 days.</p>
           ) : (
@@ -248,8 +250,8 @@ export default function Overview() {
         {/* Side column */}
         <aside className="flex-[1_1_300px] min-w-0 flex flex-col gap-7">
           {categories.length > 0 && categoriesSum > 0 && (
-            <section>
-              <h2 className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
+            <section aria-labelledby="where-it-goes-heading">
+              <h2 id="where-it-goes-heading" className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
                 Where it goes
               </h2>
               <div className="card p-5.5">
@@ -294,7 +296,7 @@ export default function Overview() {
           )}
 
           {bigRenewal && (
-            <section className="bg-note rounded-[28px] p-5.5 flex gap-3.5 items-start">
+            <section aria-labelledby="big-one-heading" className="bg-note rounded-[28px] p-5.5 flex gap-3.5 items-start">
               <span aria-hidden className="shrink-0 w-10 h-10 rounded-[14px] bg-surface text-note-ink flex items-center justify-center">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
@@ -302,7 +304,7 @@ export default function Overview() {
                 </svg>
               </span>
               <div>
-                <h3 className="font-display font-bold text-[17px] text-note-ink mb-1">Big one ahead</h3>
+                <h3 id="big-one-heading" className="font-display font-bold text-[17px] text-note-ink mb-1">Big one ahead</h3>
                 <p className="text-sm leading-snug text-note-ink-soft">
                   {bigRenewal.charge.payment.name} renews on{' '}
                   <b>

@@ -117,7 +117,7 @@ export default function Settings() {
   return (
     <div className="max-w-2xl">
       {error && (
-        <p className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
+        <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
           {error}
         </p>
       )}
@@ -198,7 +198,7 @@ export default function Settings() {
       >
         <form onSubmit={handleSubmit}>
           {formError && (
-            <p className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
+            <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
               {formError}
             </p>
           )}

@@ -1,0 +1,174 @@
+import { randomUUID } from 'node:crypto';
+import { test as base, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { API_URL, WEB_URL } from './env';
+
+// Fixed USD-based rates so every converted number is predictable.
+// 1 USD = 80 INR = 4 AED.
+const RATES = { USD: 1, INR: 80, AED: 4, EUR: 0.9, GBP: 0.8, JPY: 150, CAD: 1.4, AUD: 1.5 };
+
+// The browser's "now" for every test: Wed 10 Feb 2027, mid-morning IST.
+// The 30-day window therefore runs 10 Feb – 12 Mar 2027.
+const TODAY = new Date('2027-02-10T10:00:00+05:30');
+
+type Frequency = 'weekly' | 'monthly' | '4weeks' | 'yearly';
+
+export interface PaymentInput {
+  name: string;
+  amount: number;
+  currency: string;
+  frequency: Frequency;
+  start_date: string;
+  category?: string | null;
+  payment_source_id?: string | null;
+}
+
+export interface SourceInput {
+  name: string;
+  type: 'credit_card' | 'debit_card' | 'bank_account';
+  identifier: string;
+}
+
+// A throwaway signed-in user, with helpers that seed data straight through
+// the REST API (same cookie jar as the page, so the page sees it).
+export class TestUser {
+  constructor(
+    readonly email: string,
+    private readonly request: APIRequestContext,
+  ) {}
+
+  private async call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, data?: unknown): Promise<T> {
+    const response = await this.request.fetch(`${API_URL}${path}`, {
+      method,
+      data,
+      headers: { Origin: WEB_URL },
+    });
+    const body = await response.json();
+    if (!response.ok() || body.error) {
+      throw new Error(`${method} ${path} failed (${response.status()}): ${JSON.stringify(body)}`);
+    }
+    return body.data as T;
+  }
+
+  async addPayment(input: PaymentInput): Promise<{ id: string }> {
+    const [row] = await this.call<{ id: string }[]>('POST', '/api/recurring-payments', {
+      category: null,
+      payment_source_id: null,
+      ...input,
+    });
+    return row;
+  }
+
+  async addSource(input: SourceInput): Promise<{ id: string }> {
+    const [row] = await this.call<{ id: string }[]>('POST', '/api/payment-sources', input);
+    return row;
+  }
+
+  async payments(): Promise<(PaymentInput & { id: string })[]> {
+    return this.call('GET', '/api/recurring-payments');
+  }
+
+  async displayCurrency(): Promise<string> {
+    return (await this.call<{ display_currency: string }>('GET', '/api/preferences')).display_currency;
+  }
+
+  async setDisplayCurrency(currency: string): Promise<void> {
+    await this.call('PUT', '/api/preferences', { display_currency: currency });
+  }
+
+  /** Creates an API key and returns its secret (shown only once). */
+  async createApiKey(name: string, scope: 'read' | 'write'): Promise<string> {
+    return (await this.call<{ key: string }>('POST', '/api/api-keys', { name, scope })).key;
+  }
+
+  /** Asks the server for a consent token, as the consent page's Allow does. */
+  async grantConsent(clientId: string, redirectUri: string): Promise<string> {
+    return (
+      await this.call<{ consent: string }>('POST', '/api/oauth/consent', {
+        client_id: clientId,
+        redirect_uri: redirectUri,
+      })
+    ).consent;
+  }
+}
+
+export function uniqueEmail() {
+  return `e2e-${randomUUID()}@test.local`;
+}
+
+async function signIn(request: APIRequestContext, email: string) {
+  const response = await request.post(`${API_URL}/api/auth/dev-login`, {
+    data: { email, password: 'irrelevant-dev-login' },
+    headers: { Origin: WEB_URL },
+  });
+  if (!response.ok()) {
+    throw new Error(
+      `dev-login failed (${response.status()}). Is the backend running with DEV_AUTH_BYPASS=true? ${await response.text()}`,
+    );
+  }
+}
+
+interface Fixtures {
+  /** A fresh signed-in user, display currency INR. The page shares its session. */
+  user: TestUser;
+  /** Console errors and uncaught page errors seen during the test. */
+  consoleErrors: string[];
+}
+
+export const test = base.extend<Fixtures>({
+  // Every page: fixed exchange rates and a fixed "today".
+  page: async ({ page }, use) => {
+    await page.route(`${API_URL}/api/rates`, (route) =>
+      route.fulfill({
+        json: { data: { base: 'USD', rates: RATES, fetched_at: TODAY.toISOString() }, error: null },
+      }),
+    );
+    await page.clock.setFixedTime(TODAY);
+    await use(page);
+  },
+
+  user: async ({ page }, use) => {
+    const email = uniqueEmail();
+    const request = page.context().request;
+    await signIn(request, email);
+    const user = new TestUser(email, request);
+    await user.setDisplayCurrency('INR');
+    await use(user);
+  },
+
+  consoleErrors: async ({ page }, use) => {
+    const errors: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    page.on('pageerror', (error) => errors.push(error.message));
+    await use(errors);
+  },
+});
+
+export { expect };
+
+// ---- Page helpers ---------------------------------------------------------
+
+export function addDialog(page: Page) {
+  return page.getByRole('dialog', { name: 'Add a subscription' });
+}
+
+export function editDialog(page: Page) {
+  return page.getByRole('dialog', { name: 'Edit subscription' });
+}
+
+/** The display-currency switch in the dashboard header. */
+export function headerCurrency(page: Page) {
+  return page.locator('header').getByRole('radiogroup', { name: 'Display currency' });
+}
+
+/** Waits until the dashboard shell has rendered for the signed-in user. */
+export async function gotoDashboard(page: Page, path = '/dashboard') {
+  await page.goto(path);
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+}
+
+/** The app's error banner (Next.js renders its own empty role="alert" route announcer). */
+export function errorBanner(scope: Page | Locator) {
+  return scope.locator('p[role="alert"]');
+}
