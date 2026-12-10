@@ -1,5 +1,5 @@
 import { AuthProvider } from './components/auth/auth-provider';
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { Bricolage_Grotesque, DM_Sans, DM_Mono } from 'next/font/google'
 import './globals.css'
 
@@ -20,9 +20,38 @@ const dmMono = DM_Mono({
   variable: '--font-dm-mono',
 });
 
+const DESCRIPTION =
+  'One number for your monthly spend, a 30-day view of what charges next, and every subscription in its own currency.';
+
+// Favicons come from the file convention: icon.svg, favicon.ico, apple-icon.png
+// (all rendered from the LoopMark in components/ui/logo.tsx).
 export const metadata: Metadata = {
-  title: 'Recr-Monkey | Track Your Recurring Payments',
-  description: 'Keep track of all subscription and recurring payments in one place',
+  metadataBase: new URL('https://recr.shadowlanes.com'),
+  title: {
+    default: 'recr — know what your subscriptions cost',
+    template: '%s · recr',
+  },
+  description: DESCRIPTION,
+  applicationName: 'recr',
+  appleWebApp: { title: 'recr', statusBarStyle: 'default' },
+  openGraph: {
+    type: 'website',
+    siteName: 'recr',
+    title: 'recr — know what your subscriptions cost',
+    description: DESCRIPTION,
+    url: '/',
+  },
+  twitter: {
+    card: 'summary',
+    title: 'recr — know what your subscriptions cost',
+    description: DESCRIPTION,
+  },
+}
+
+// Matches --bg in globals.css (metadata can't read CSS variables). Light only.
+export const viewport: Viewport = {
+  themeColor: '#f5f2fa',
+  colorScheme: 'light',
 }
 
 export default function RootLayout({

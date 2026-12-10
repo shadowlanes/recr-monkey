@@ -54,7 +54,7 @@ const subscriptionFields = {
 export function buildMcpServer(principal: Principal): McpServer {
   const userId = principal.userId;
   const server = new McpServer(
-    { name: 'recr-monkey', version: '1.0.0' },
+    { name: 'recr', version: '1.0.0' },
     { instructions: MCP_INSTRUCTIONS },
   );
 

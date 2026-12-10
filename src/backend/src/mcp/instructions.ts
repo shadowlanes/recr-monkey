@@ -1,6 +1,6 @@
 // Sent to the assistant once, when it connects. Per-tool details live in the
 // tool descriptions; this covers the rules that span tools.
-export const MCP_INSTRUCTIONS = `Recr Monkey tracks one person's recurring payments and subscriptions.
+export const MCP_INSTRUCTIONS = `recr tracks one person's recurring payments and subscriptions.
 
 Rules that apply to every tool:
 - Each subscription keeps its own billing currency (INR, USD, AED...). Never convert an amount yourself and never tell the user a converted number is what they are charged. get_upcoming_charges and get_spend_summary return converted totals in the user's display currency; quote those as converted.
