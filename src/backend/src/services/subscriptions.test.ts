@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { subscriptionInput, subscriptionPatch, parseOrThrow, formatDateOnly } from './subscriptions';
+import { subscriptionInput, subscriptionPatch, parseOrThrow } from './subscriptions';
 import { ServiceError } from './errors';
 
 const valid = {
@@ -68,11 +68,5 @@ describe('parseOrThrow', () => {
       (error: unknown) =>
         error instanceof ServiceError && error.status === 400 && error.message.startsWith('amount:'),
     );
-  });
-});
-
-describe('formatDateOnly', () => {
-  it('formats local calendar parts with zero padding', () => {
-    assert.equal(formatDateOnly(new Date(2026, 0, 5)), '2026-01-05');
   });
 });

@@ -4,7 +4,6 @@ import { sendError } from './http';
 import {
   createSubscription,
   deleteSubscription,
-  hasSubscriptions,
   listSubscriptions,
   replaceSubscription,
   spendSummary,
@@ -24,16 +23,6 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 // Fixed paths must stay above the '/:id' routes.
-router.get('/check', async (req: Request, res: Response) => {
-  try {
-    const hasPayments = await hasSubscriptions(req.user!.id);
-    // Dummy row keeps the shape the frontend expects.
-    res.json({ data: hasPayments ? [{ id: 'dummy' }] : [], error: null });
-  } catch (error) {
-    sendError(res, error, 'Failed to check recurring payments');
-  }
-});
-
 // Charges due in the next ?days= (default 30), with display-currency totals.
 router.get('/upcoming', async (req: Request, res: Response) => {
   try {

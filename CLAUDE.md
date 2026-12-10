@@ -46,7 +46,8 @@ via USD-based rates from `GET /api/rates` (backend fetches open.er-api.com,
 
 - `services/` — the only place business logic lives: `subscriptions.ts`
   (CRUD, zod validation, upcoming charges, spend summary),
-  `paymentSources.ts`, `apiKeys.ts`. Every function takes `userId` first.
+  `paymentSources.ts`, `preferences.ts`, `apiKeys.ts`. Every function takes
+  `userId` first.
   REST routes and MCP tools are thin wrappers over these; add behaviour here,
   not in a route.
 - `principal.ts` — `resolvePrincipal(headers)`: the single place a caller is
@@ -60,7 +61,8 @@ via USD-based rates from `GET /api/rates` (backend fetches open.er-api.com,
 - `oauthConsent.ts` — consent gate in front of better-auth's
   `/api/auth/mcp/authorize`, plus consent/connection routes.
 - `lib/money.ts`, `lib/upcoming.ts` — **duplicated** from `src/web/app/lib`.
-  Change both copies together; both are unit-tested.
+  Change both copies together; both are unit-tested. `upcoming.ts` must stay
+  byte-identical (`diff` the two); the web `money.ts` adds formatting extras.
 
 ## Frontend map (src/web/app/)
 
@@ -84,7 +86,11 @@ via USD-based rates from `GET /api/rates` (backend fetches open.er-api.com,
   localStorage warm start, persisted via /api/preferences).
 - `lib/money.ts` — convert / monthlyAmount / formatMoney. Pure, unit-tested.
 - `lib/upcoming.ts` — next-charge-date math (month-end clamping, Feb 29),
-  windowed charge generator. Pure, unit-tested.
+  windowed charge generator, `parseDateOnly`/`formatDateOnly` (local
+  YYYY-MM-DD; never `toISOString()`). Pure, unit-tested.
+- `lib/api-client.ts` — every backend call. Goes through `request()` (unwraps
+  the envelope, turns non-JSON error pages into readable errors); add new
+  endpoints with its helpers (`list`, `requireData`, `saved`), not raw fetch.
 - `lib/categories.ts` — category list + token-based colors.
 - `components/ui/` — Button, Dialog, Field/Input/Select, ChipGroup, DateTile,
   EmptyState. Build screens from these; don't hand-roll modals or buttons.
@@ -113,7 +119,9 @@ via USD-based rates from `GET /api/rates` (backend fetches open.er-api.com,
 # Frontend (src/web)
 npm run dev          # next dev --turbopack on :3000
 npm run build        # production build (verify before committing)
-npx jest             # unit tests (lib/money, lib/upcoming)
+npx jest             # unit tests (lib/*, api-client with mocked fetch)
+npm run lint         # eslint (flat config; build output ignored)
+npx knip             # dead code (backend too; both should report nothing)
 
 # Backend (src/backend)
 npm run dev          # loads .env, runs on :3001

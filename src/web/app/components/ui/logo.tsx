@@ -1,5 +1,5 @@
 /** Monkey-face badge + wordmark. Used by the dashboard header, landing and consent pages. */
-export function MonkeyMark({ className = '' }: { className?: string }) {
+function MonkeyMark({ className = '' }: { className?: string }) {
   return (
     <span
       aria-hidden

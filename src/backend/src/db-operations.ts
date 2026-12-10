@@ -71,12 +71,6 @@ export class RecurringPaymentsDB {
     return rows[0] || null;
   }
 
-  static async checkExists(userId: string): Promise<boolean> {
-    const query = 'SELECT 1 FROM recurring_payments WHERE user_id = $1 LIMIT 1';
-    const { rows } = await pool.query(query, [userId]);
-    return rows.length > 0;
-  }
-
   static async create(userId: string, data: Omit<RecurringPayment, 'id' | 'user_id' | 'created_at'>): Promise<RecurringPayment> {
     const query = `
       INSERT INTO recurring_payments (user_id, name, amount, currency, frequency, payment_source_id, start_date, category, created_via)

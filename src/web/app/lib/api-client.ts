@@ -47,7 +47,7 @@ export interface User {
   updatedAt: string;
 }
 
-// Generic API response type
+// Every app endpoint answers with a { data, error } envelope.
 interface ApiResponse<T> {
   data: T | null;
   error: { message: string } | null;
@@ -63,10 +63,9 @@ interface AuthResponse {
 // (accepts any credentials). Backend must have DEV_AUTH_BYPASS=true.
 const DEV_AUTH = process.env.NEXT_PUBLIC_DEV_AUTH === 'true';
 
-// Storage keys
+// Cached signed-in user, used only when the server can't be reached.
 const USER_KEY = 'auth_user';
 
-// Storage helpers
 const storage = {
   getUser: (): User | null => {
     if (typeof window === 'undefined') return null;
@@ -81,390 +80,218 @@ const storage = {
       localStorage.removeItem(USER_KEY);
     }
   },
-  clear: () => {
-    if (typeof window === 'undefined') return;
-    localStorage.removeItem(USER_KEY);
-  }
 };
 
-// API client
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  body?: unknown;
+  // Cookies are sent by default; public endpoints can opt out.
+  credentials?: RequestCredentials;
+}
+
+async function send(path: string, { method = 'GET', body, credentials = 'include' }: RequestOptions) {
+  return fetch(`${API_URL}${path}`, {
+    method,
+    credentials,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+// Parses a body without trusting it to be JSON: a proxy error page or an
+// empty 502 must surface as a readable error, not a JSON SyntaxError.
+async function readJson(response: Response): Promise<unknown> {
+  return response.json().catch(() => null);
+}
+
+// Calls an app endpoint and unwraps its envelope. Throws the server's message
+// on error, or `fallback` when the response isn't an envelope at all.
+async function request<T>(path: string, fallback: string, options: RequestOptions = {}): Promise<T | null> {
+  const response = await send(path, options);
+  const result = (await readJson(response)) as ApiResponse<T> | null;
+  if (result?.error) throw new Error(result.error.message);
+  if (!response.ok || !result || !('data' in result)) {
+    throw new Error(`${fallback} (HTTP ${response.status})`);
+  }
+  return result.data;
+}
+
+async function requireData<T>(path: string, fallback: string, options?: RequestOptions): Promise<T> {
+  const data = await request<T>(path, fallback, options);
+  if (data === null || data === undefined) throw new Error(fallback);
+  return data;
+}
+
+async function list<T>(path: string, fallback: string): Promise<T[]> {
+  return (await request<T[]>(path, fallback)) ?? [];
+}
+
+// Create/update endpoints return the saved row wrapped in a one-item array.
+async function saved<T>(path: string, fallback: string, options: RequestOptions): Promise<T> {
+  const [row] = await requireData<T[]>(path, fallback, options);
+  if (!row) throw new Error(fallback);
+  return row;
+}
+
+// Better-auth endpoints don't use the envelope: errors are { message }.
+async function authRequest<T>(path: string, fallback: string, options: RequestOptions): Promise<T> {
+  const response = await send(path, options);
+  const result = (await readJson(response)) as (T & { message?: string }) | null;
+  if (!response.ok || !result) throw new Error(result?.message || fallback);
+  return result;
+}
+
+type SourceInput = { name: string; type: string; identifier: string };
+
+type PaymentInput = {
+  name: string;
+  amount: number;
+  currency: string;
+  frequency: string;
+  payment_source_id: string | null;
+  start_date: string;
+  category: string | null;
+};
+
 export const api = {
-  // Auth endpoints (better-auth)
+  // Auth (better-auth)
   async signUp(email: string, password: string, name?: string): Promise<{ user: User }> {
-    const response = await fetch(`${API_URL}/api/auth/${DEV_AUTH ? 'dev-login' : 'sign-up/email'}`, {
+    const path = `/api/auth/${DEV_AUTH ? 'dev-login' : 'sign-up/email'}`;
+    const { user } = await authRequest<AuthResponse>(path, 'Failed to sign up', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include', // Important: Include cookies for session
-      body: JSON.stringify({ email, password, name })
+      body: { email, password, name },
     });
-    
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.message || 'Failed to sign up');
-    }
-    
-    const result: AuthResponse = await response.json();
-    storage.setUser(result.user);
-    return { user: result.user };
+    storage.setUser(user);
+    return { user };
   },
 
   async signIn(email: string, password: string): Promise<{ user: User }> {
-    const response = await fetch(`${API_URL}/api/auth/${DEV_AUTH ? 'dev-login' : 'sign-in/email'}`, {
+    const path = `/api/auth/${DEV_AUTH ? 'dev-login' : 'sign-in/email'}`;
+    const { user } = await authRequest<AuthResponse>(path, 'Failed to sign in', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include', // Important: Include cookies for session
-      body: JSON.stringify({ email, password })
+      body: { email, password },
     });
-    
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.message || 'Failed to sign in');
-    }
-    
-    const result: AuthResponse = await response.json();
-    storage.setUser(result.user);
-    return { user: result.user };
+    storage.setUser(user);
+    return { user };
   },
 
-  // Social sign-in (better-auth): returns a provider URL to redirect to
+  // Returns a provider URL to redirect to.
   async signInWithGoogle(callbackURL: string): Promise<string> {
-    const response = await fetch(`${API_URL}/api/auth/sign-in/social`, {
+    const unavailable = 'Google sign-in is not available';
+    const { url } = await authRequest<{ url?: string }>('/api/auth/sign-in/social', unavailable, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ provider: 'google', callbackURL })
+      body: { provider: 'google', callbackURL },
     });
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.message || 'Google sign-in is not available');
-    }
-
-    const result: { url?: string; redirect?: boolean } = await response.json();
-    if (!result.url) {
-      throw new Error('Google sign-in is not available');
-    }
-    return result.url;
+    if (!url) throw new Error(unavailable);
+    return url;
   },
 
   async signOut(): Promise<void> {
-    await fetch(`${API_URL}/api/auth/sign-out`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include'
-    });
-    
-    storage.clear();
+    await send('/api/auth/sign-out', { method: 'POST', body: {} });
+    storage.setUser(null);
   },
 
   async getUser(): Promise<User | null> {
     // The server session is the source of truth. The cached user is only a
     // fallback when the server is unreachable; a stale cache must never make
     // the app look signed-in while the session cookie is gone or invalid.
+    let response: Response;
     try {
-      const response = await fetch(`${API_URL}/api/auth/get-session`, {
-        method: 'GET',
-        credentials: 'include'
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        if (result?.user) {
-          storage.setUser(result.user);
-          return result.user;
-        }
-      }
-      storage.clear();
-      return null;
+      response = await send('/api/auth/get-session', {});
     } catch (error) {
       console.error('Error fetching user session:', error);
       return storage.getUser();
     }
+    const result = (await readJson(response)) as { user?: User } | null;
+    const user = response.ok ? result?.user ?? null : null;
+    storage.setUser(user);
+    return user;
   },
 
-  // Get current stored user without API call
-  getCurrentUser(): User | null {
-    return storage.getUser();
-  },
+  // Payment sources
+  getPaymentSources: () => list<PaymentSource>('/api/payment-sources', 'Failed to load payment sources'),
 
-  // Payment Sources endpoints
-  async getPaymentSources(): Promise<PaymentSource[]> {
-    const response = await fetch(`${API_URL}/api/payment-sources`, {
-      credentials: 'include' // Include cookies for authentication
-    });
-    const result: ApiResponse<PaymentSource[]> = await response.json();
-    
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-    
-    return result.data || [];
-  },
-
-  async createPaymentSource(source: { name: string; type: string; identifier: string }): Promise<PaymentSource> {
-    const response = await fetch(`${API_URL}/api/payment-sources`, {
+  createPaymentSource: (source: SourceInput) =>
+    saved<PaymentSource>('/api/payment-sources', 'Failed to create payment source', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(source)
-    });
-    
-    const result: ApiResponse<PaymentSource[]> = await response.json();
-    
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-    
-    return result.data?.[0] as PaymentSource;
-  },
+      body: source,
+    }),
 
-  async updatePaymentSource(id: string, source: { name: string; type: string; identifier: string }): Promise<PaymentSource> {
-    const response = await fetch(`${API_URL}/api/payment-sources/${id}`, {
+  updatePaymentSource: (id: string, source: SourceInput) =>
+    saved<PaymentSource>(`/api/payment-sources/${id}`, 'Failed to update payment source', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(source)
-    });
-    
-    const result: ApiResponse<PaymentSource[]> = await response.json();
-    
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-    
-    return result.data?.[0] as PaymentSource;
-  },
+      body: source,
+    }),
 
   async deletePaymentSource(id: string): Promise<void> {
-    const response = await fetch(`${API_URL}/api/payment-sources/${id}`, {
-      method: 'DELETE',
-      credentials: 'include'
-    });
-    
-    const result: ApiResponse<null> = await response.json();
-    
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
+    await request(`/api/payment-sources/${id}`, 'Failed to delete payment source', { method: 'DELETE' });
   },
 
-  // Recurring Payments endpoints
-  async getRecurringPayments(): Promise<RecurringPayment[]> {
-    const response = await fetch(`${API_URL}/api/recurring-payments`, {
-      credentials: 'include'
-    });
-    const result: ApiResponse<RecurringPayment[]> = await response.json();
-    
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-    
-    return result.data || [];
-  },
+  // Recurring payments
+  getRecurringPayments: () =>
+    list<RecurringPayment>('/api/recurring-payments', 'Failed to load subscriptions'),
 
-  async createRecurringPayment(payment: {
-    name: string;
-    amount: number;
-    currency: string;
-    frequency: string;
-    payment_source_id: string | null;
-    start_date: string;
-    category: string | null;
-  }): Promise<RecurringPayment> {
-    const response = await fetch(`${API_URL}/api/recurring-payments`, {
+  createRecurringPayment: (payment: PaymentInput) =>
+    saved<RecurringPayment>('/api/recurring-payments', 'Failed to create subscription', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(payment)
-    });
-    
-    const result: ApiResponse<RecurringPayment[]> = await response.json();
-    
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-    
-    return result.data?.[0] as RecurringPayment;
-  },
+      body: payment,
+    }),
 
-  async updateRecurringPayment(id: string, payment: {
-    name: string;
-    amount: number;
-    currency: string;
-    frequency: string;
-    payment_source_id: string | null;
-    start_date: string;
-    category: string | null;
-  }): Promise<RecurringPayment> {
-    const response = await fetch(`${API_URL}/api/recurring-payments/${id}`, {
+  updateRecurringPayment: (id: string, payment: PaymentInput) =>
+    saved<RecurringPayment>(`/api/recurring-payments/${id}`, 'Failed to update subscription', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(payment)
-    });
-    
-    const result: ApiResponse<RecurringPayment[]> = await response.json();
-    
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-    
-    return result.data?.[0] as RecurringPayment;
-  },
+      body: payment,
+    }),
 
   async deleteRecurringPayment(id: string): Promise<void> {
-    const response = await fetch(`${API_URL}/api/recurring-payments/${id}`, {
-      method: 'DELETE',
-      credentials: 'include'
-    });
-
-    const result: ApiResponse<null> = await response.json();
-
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
+    await request(`/api/recurring-payments/${id}`, 'Failed to delete subscription', { method: 'DELETE' });
   },
 
-  // Exchange rates (USD-based, cached server-side)
-  async getRates(): Promise<Rates> {
-    const response = await fetch(`${API_URL}/api/rates`);
-    const result: ApiResponse<Rates> = await response.json();
-
-    if (result.error || !result.data) {
-      throw new Error(result.error?.message || 'Failed to load exchange rates');
-    }
-
-    return result.data;
-  },
+  // Exchange rates (USD-based, cached server-side; public, so no cookies)
+  getRates: () => requireData<Rates>('/api/rates', 'Failed to load exchange rates', { credentials: 'omit' }),
 
   // User preferences
-  async getPreferences(): Promise<UserPreferences> {
-    const response = await fetch(`${API_URL}/api/preferences`, {
-      credentials: 'include'
-    });
-    const result: ApiResponse<UserPreferences> = await response.json();
+  getPreferences: () => requireData<UserPreferences>('/api/preferences', 'Failed to load preferences'),
 
-    if (result.error || !result.data) {
-      throw new Error(result.error?.message || 'Failed to load preferences');
-    }
-
-    return result.data;
-  },
-
-  async updatePreferences(prefs: { display_currency: string }): Promise<UserPreferences> {
-    const response = await fetch(`${API_URL}/api/preferences`, {
+  updatePreferences: (prefs: { display_currency: string }) =>
+    requireData<UserPreferences>('/api/preferences', 'Failed to update preferences', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(prefs)
-    });
-    const result: ApiResponse<UserPreferences> = await response.json();
+      body: prefs,
+    }),
 
-    if (result.error || !result.data) {
-      throw new Error(result.error?.message || 'Failed to update preferences');
-    }
+  // API keys (session-only on the backend). The secret is returned only here.
+  listApiKeys: () => list<ApiKey>('/api/api-keys', 'Failed to load API keys'),
 
-    return result.data;
-  },
-
-  // API keys (session-only on the backend)
-  async listApiKeys(): Promise<ApiKey[]> {
-    const response = await fetch(`${API_URL}/api/api-keys`, {
-      credentials: 'include'
-    });
-    const result: ApiResponse<ApiKey[]> = await response.json();
-
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-
-    return result.data || [];
-  },
-
-  async createApiKey(name: string, scope: ApiKey['scope']): Promise<ApiKey & { key: string }> {
-    const response = await fetch(`${API_URL}/api/api-keys`, {
+  createApiKey: (name: string, scope: ApiKey['scope']) =>
+    requireData<ApiKey & { key: string }>('/api/api-keys', 'Failed to create API key', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ name, scope })
-    });
-    const result: ApiResponse<ApiKey & { key: string }> = await response.json();
-
-    if (result.error || !result.data) {
-      throw new Error(result.error?.message || 'Failed to create API key');
-    }
-
-    return result.data;
-  },
+      body: { name, scope },
+    }),
 
   async revokeApiKey(id: string): Promise<void> {
-    const response = await fetch(`${API_URL}/api/api-keys/${id}`, {
-      method: 'DELETE',
-      credentials: 'include'
-    });
-    const result: ApiResponse<null> = await response.json();
-
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
+    await request(`/api/api-keys/${id}`, 'Failed to revoke API key', { method: 'DELETE' });
   },
 
   // OAuth consent and connected assistants (session-only on the backend)
-  async getOAuthClient(clientId: string, redirectUri: string): Promise<OAuthClientInfo> {
+  getOAuthClient(clientId: string, redirectUri: string): Promise<OAuthClientInfo> {
     const params = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri });
-    const response = await fetch(`${API_URL}/api/oauth/client?${params}`, {
-      credentials: 'include'
-    });
-    const result: ApiResponse<OAuthClientInfo> = await response.json();
-
-    if (result.error || !result.data) {
-      throw new Error(result.error?.message || 'Failed to load application');
-    }
-
-    return result.data;
+    return requireData<OAuthClientInfo>(`/api/oauth/client?${params}`, 'Failed to load application');
   },
 
   // Returns a short-lived token that lets one authorize request through.
   async grantOAuthConsent(clientId: string, redirectUri: string): Promise<string> {
-    const response = await fetch(`${API_URL}/api/oauth/consent`, {
+    const { consent } = await requireData<{ consent: string }>('/api/oauth/consent', 'Failed to record consent', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ client_id: clientId, redirect_uri: redirectUri })
+      body: { client_id: clientId, redirect_uri: redirectUri },
     });
-    const result: ApiResponse<{ consent: string }> = await response.json();
-
-    if (result.error || !result.data) {
-      throw new Error(result.error?.message || 'Failed to record consent');
-    }
-
-    return result.data.consent;
+    return consent;
   },
 
-  async listOAuthConnections(): Promise<OAuthConnection[]> {
-    const response = await fetch(`${API_URL}/api/oauth/connections`, {
-      credentials: 'include'
-    });
-    const result: ApiResponse<OAuthConnection[]> = await response.json();
-
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-
-    return result.data || [];
-  },
+  listOAuthConnections: () => list<OAuthConnection>('/api/oauth/connections', 'Failed to load connections'),
 
   async revokeOAuthConnection(clientId: string): Promise<void> {
-    const response = await fetch(
-      `${API_URL}/api/oauth/connections/${encodeURIComponent(clientId)}`,
-      { method: 'DELETE', credentials: 'include' }
-    );
-    const result: ApiResponse<null> = await response.json();
-
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-  }
+    await request(`/api/oauth/connections/${encodeURIComponent(clientId)}`, 'Failed to disconnect', {
+      method: 'DELETE',
+    });
+  },
 };
-
-export { storage };

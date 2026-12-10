@@ -36,7 +36,7 @@ const errors = {
   '404': { description: 'Not found, or not owned by the caller' },
 };
 
-export function buildOpenApi(baseUrl: string) {
+function buildOpenApi(baseUrl: string) {
   return {
     openapi: '3.0.3',
     info: {
