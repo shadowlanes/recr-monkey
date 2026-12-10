@@ -6,6 +6,7 @@ import { RecurringPayment } from '../types';
 import { Frequency, SUPPORTED_CURRENCIES, FREQUENCY_LABEL } from '../lib/money';
 import { CATEGORIES } from '../lib/categories';
 import { suggestCategory } from '../lib/autoCategory';
+import { formatDateOnly } from '../lib/upcoming';
 import Dialog from '../components/ui/dialog';
 import Button from '../components/ui/button';
 import ChipGroup from '../components/ui/chip-group';
@@ -40,13 +41,6 @@ const NAME_SUGGESTIONS = [
 
 const NEW_SOURCE = '__new__';
 
-function todayString(): string {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${now.getFullYear()}-${month}-${day}`;
-}
-
 interface FormState {
   name: string;
   amount: string;
@@ -64,7 +58,7 @@ const EMPTY_FORM: FormState = {
   frequency: 'monthly',
   category: '',
   sourceId: '',
-  startDate: todayString(),
+  startDate: formatDateOnly(new Date()),
 };
 
 export function PaymentDialogProvider({ children }: { children: React.ReactNode }) {
@@ -97,7 +91,7 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
 
   const openAdd = useCallback(() => {
     setEditing(null);
-    setForm({ ...EMPTY_FORM, currency: lastCurrency || 'INR', startDate: todayString() });
+    setForm({ ...EMPTY_FORM, currency: lastCurrency || 'INR', startDate: formatDateOnly(new Date()) });
     setCategoryTouched(false);
     setDetailsOpen(false);
     setConfirmingDelete(false);

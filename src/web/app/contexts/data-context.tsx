@@ -40,15 +40,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     try {
       setIsLoading(true);
       setError(null);
-      
-      // Load payment sources
-      const sourcesData = await api.getPaymentSources();
-      setPaymentSources(sourcesData || []);
-      
-      // Load recurring payments
-      const paymentsData = await api.getRecurringPayments();
-      setRecurringPayments(paymentsData || []);
-      
+
+      const [sources, payments] = await Promise.all([
+        api.getPaymentSources(),
+        api.getRecurringPayments(),
+      ]);
+      setPaymentSources(sources);
+      setRecurringPayments(payments);
     } catch (error: unknown) {
       console.error('Error loading data:', error);
       setError('Failed to load data. Please try again.');

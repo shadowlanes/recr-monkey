@@ -2,12 +2,12 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { Principal } from '../principal';
 import { MCP_INSTRUCTIONS } from './instructions';
+import { formatDateOnly } from '../lib/upcoming';
 import { ServiceError } from '../services/errors';
 import { listSources } from '../services/paymentSources';
 import {
   createSubscription,
   deleteSubscription,
-  formatDateOnly,
   listSubscriptions,
   spendSummary,
   upcomingCharges,

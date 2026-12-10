@@ -1,4 +1,4 @@
-import { nextChargeDate, upcomingCharges, parseDateOnly } from '../upcoming';
+import { nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly } from '../upcoming';
 import { Frequency } from '../money';
 
 const payment = (start_date: string, frequency: Frequency) => ({ start_date, frequency });
@@ -87,5 +87,15 @@ describe('upcomingCharges', () => {
   it('includes charges on the window boundary day', () => {
     const charges = upcomingCharges([payment('2026-12-13', 'monthly')], 30, from);
     expect(charges).toHaveLength(1);
+  });
+});
+
+describe('formatDateOnly', () => {
+  it('formats local calendar parts with zero padding', () => {
+    expect(formatDateOnly(new Date(2026, 0, 5))).toBe('2026-01-05');
+  });
+
+  it('round-trips with parseDateOnly', () => {
+    expect(formatDateOnly(parseDateOnly('2028-02-29'))).toBe('2028-02-29');
   });
 });

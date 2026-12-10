@@ -25,7 +25,7 @@ const keyInput = z.object({
 
 const COLUMNS = 'id, name, scope, key_hint, last_used_at, created_at';
 
-export const hashKey = (key: string) => createHash('sha256').update(key).digest('hex');
+const hashKey = (key: string) => createHash('sha256').update(key).digest('hex');
 
 export async function listKeys(userId: string): Promise<ApiKey[]> {
   const { rows } = await pool.query(

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { nextChargeDate, upcomingCharges, parseDateOnly } from './upcoming';
+import { nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly } from './upcoming';
 import { Frequency } from './money';
 const payment = (start_date: string, frequency: Frequency) => ({ start_date, frequency });
 
@@ -88,5 +88,15 @@ describe('upcomingCharges', () => {
   it('includes charges on the window boundary day', () => {
     const charges = upcomingCharges([payment('2026-12-13', 'monthly')], 30, from);
     assert.equal(charges.length, 1);
+  });
+});
+
+describe('formatDateOnly', () => {
+  it('formats local calendar parts with zero padding', () => {
+    assert.equal(formatDateOnly(new Date(2026, 0, 5)), '2026-01-05');
+  });
+
+  it('round-trips with parseDateOnly', () => {
+    assert.equal(formatDateOnly(parseDateOnly('2028-02-29')), '2028-02-29');
   });
 });

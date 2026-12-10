@@ -122,11 +122,6 @@ async function initializeDatabase() {
   }
 }
 
-// Health check endpoint
-app.get('/ping', (req, res) => {
-  res.json({ message: 'pong' });
-});
-
 // Routes
 app.use('/api/recurring-payments', recurringPaymentsRouter);
 app.use('/api/payment-sources', paymentSourcesRouter);
@@ -135,7 +130,7 @@ app.use('/api/preferences', preferencesRouter);
 app.use('/api/api-keys', apiKeysRouter);
 app.use('/api/oauth', oauthRouter);
 
-// Health check
+// Health check (also what Coolify probes by default)
 app.get('/', (req, res) => {
   res.json({
     status: 'ok',

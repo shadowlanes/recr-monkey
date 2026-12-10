@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { PaymentSourcesDB, PreferencesDB, RecurringPaymentsDB } from '../db-operations';
 import { RecurringPayment } from '../types';
 import { convert, monthlyAmount } from '../lib/money';
-import { upcomingCharges as chargesInWindow, startOfDay } from '../lib/upcoming';
+import { upcomingCharges as chargesInWindow, formatDateOnly, startOfDay } from '../lib/upcoming';
 import { getRates } from '../rates';
 import { ServiceError } from './errors';
 
@@ -41,7 +41,7 @@ export const subscriptionInput = z.object({
     .nullish()
     .transform((value) => value || null),
 });
-export type SubscriptionInput = z.infer<typeof subscriptionInput>;
+type SubscriptionInput = z.infer<typeof subscriptionInput>;
 
 // A patch only carries the fields being changed, so no transform may invent
 // a value for an absent key.
@@ -57,13 +57,6 @@ export function parseOrThrow<T>(schema: z.ZodType<T>, raw: unknown): T {
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-// Local calendar date, never toISOString() (that shifts the day off-UTC).
-export function formatDateOnly(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
 async function assertOwnsSource(userId: string, sourceId: string | null) {
   if (sourceId && !(await PaymentSourcesDB.exists(sourceId, userId))) {
     throw new ServiceError(400, 'payment_source_id not found');
@@ -74,11 +67,7 @@ export async function listSubscriptions(userId: string): Promise<RecurringPaymen
   return RecurringPaymentsDB.getAll(userId);
 }
 
-export async function hasSubscriptions(userId: string): Promise<boolean> {
-  return RecurringPaymentsDB.checkExists(userId);
-}
-
-export async function getSubscription(userId: string, id: string): Promise<RecurringPayment> {
+async function getSubscription(userId: string, id: string): Promise<RecurringPayment> {
   const row = await RecurringPaymentsDB.getById(id, userId);
   if (!row) throw new ServiceError(404, 'Subscription not found');
   return row;
