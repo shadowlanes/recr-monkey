@@ -25,7 +25,7 @@ export class ApiKeyController extends Controller {
     this.router.delete(
       '/:id',
       this.respond('Failed to revoke API key', async (req) => {
-        await this.#keys.revoke(this.userId(req), req.params.id);
+        await this.#keys.revoke(this.userId(req), this.param(req, 'id'));
         return null;
       }),
     );

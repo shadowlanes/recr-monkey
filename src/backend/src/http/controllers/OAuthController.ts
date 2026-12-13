@@ -56,7 +56,7 @@ export class OAuthController extends Controller {
     router.delete(
       '/connections/:clientId',
       this.respond('Failed to disconnect assistant', async (req) => {
-        if (!(await this.#oauth.deleteConnection(this.userId(req), req.params.clientId))) {
+        if (!(await this.#oauth.deleteConnection(this.userId(req), this.param(req, 'clientId')))) {
           throw new ServiceError(404, 'Connection not found');
         }
         return null;

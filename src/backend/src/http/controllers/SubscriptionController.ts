@@ -51,14 +51,14 @@ export class SubscriptionController extends Controller {
     router.put(
       '/:id',
       this.respond('Failed to update recurring payment', async (req) => [
-        await this.#subscriptions.replace(this.userId(req), req.params.id, req.body),
+        await this.#subscriptions.replace(this.userId(req), this.param(req, 'id'), req.body),
       ]),
     );
 
     router.delete(
       '/:id',
       this.respond('Failed to delete recurring payment', async (req) => {
-        await this.#subscriptions.delete(this.userId(req), req.params.id);
+        await this.#subscriptions.delete(this.userId(req), this.param(req, 'id'));
         return null;
       }),
     );
