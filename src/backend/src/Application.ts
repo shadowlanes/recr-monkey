@@ -1,8 +1,7 @@
 import { toNodeHandler } from 'better-auth/node';
 import { AuthFactory, type Auth } from './auth/AuthFactory.ts';
 import { AuthMiddleware } from './auth/AuthMiddleware.ts';
-import { ConsentGate } from './auth/ConsentGate.ts';
-import { ConsentTokenSigner } from './auth/ConsentTokenSigner.ts';
+import { OAuthTokenVerifier } from './auth/OAuthTokenVerifier.ts';
 import { PrincipalResolver } from './auth/PrincipalResolver.ts';
 import type { AppConfig } from './config/AppConfig.ts';
 import { ApiKeyRepository } from './db/ApiKeyRepository.ts';
@@ -75,15 +74,21 @@ export class Application {
     console.log(`Backend API listening on port ${this.config.port}`);
   }
 
+  /** better-auth's tables, then the app's SQL migrations. */
   migrate(): Promise<void> {
-    return new MigrationRunner(this.database.pool).run();
+    return new MigrationRunner(this.database.pool, this.auth.options).run();
   }
 
   #httpServer(): HttpServer {
     const { config, auth } = this;
-    const principals = new PrincipalResolver(auth, this.apiKeys);
+    const oauth = new OAuthRepository(this.database.pool);
+    const principals = new PrincipalResolver(
+      auth,
+      this.apiKeys,
+      new OAuthTokenVerifier(auth, config.mcpResource),
+      oauth,
+    );
     const guard = new AuthMiddleware(principals);
-    const signer = new ConsentTokenSigner(() => config.authSecret);
     const cors = new CorsPolicy(config.webOrigins);
 
     return new HttpServer({
@@ -95,7 +100,6 @@ export class Application {
       ).router,
       discovery: new DiscoveryController(auth, config.apiUrl, cors.open).router,
       openApi: new OpenApiController().router,
-      consentGate: new ConsentGate(auth, signer, config.authorizePage).handle,
       devLogin: config.devAuthEnabled ? new DevLoginController(auth).router : null,
       betterAuth: toNodeHandler(auth),
       api: {
@@ -104,7 +108,7 @@ export class Application {
         '/api/rates': new RatesController(this.rates).router,
         '/api/preferences': new PreferencesController(this.preferences, guard).router,
         '/api/api-keys': new ApiKeyController(this.apiKeys, guard).router,
-        '/api/oauth': new OAuthController(new OAuthRepository(this.database.pool), signer, guard).router,
+        '/api/oauth': new OAuthController(oauth, guard).router,
       },
       health: new HealthController().router,
     });

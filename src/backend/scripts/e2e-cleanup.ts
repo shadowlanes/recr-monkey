@@ -21,7 +21,7 @@ class E2eCleanup {
   async run(): Promise<void> {
     const users = await this.#pool.query(`DELETE FROM "user" WHERE email LIKE 'e2e-%@test.local'`);
     // Dynamically registered clients belong to no user, so they need their own pass.
-    const clients = await this.#pool.query(`DELETE FROM "oauthApplication" WHERE name LIKE 'e2e-%'`);
+    const clients = await this.#pool.query(`DELETE FROM "oauthClient" WHERE name LIKE 'e2e-%'`);
     console.log(
       `e2e cleanup: removed ${users.rowCount ?? 0} test user(s), ${clients.rowCount ?? 0} OAuth client(s).`,
     );

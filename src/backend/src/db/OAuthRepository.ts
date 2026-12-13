@@ -1,18 +1,15 @@
 import type pg from 'pg';
 
-export interface OAuthClient {
-  clientId: string;
-  name: string;
-  redirectUris: string[];
-}
-
 export interface OAuthConnection {
   client_id: string;
-  name: string;
+  name: string | null;
   connected_at: string;
 }
 
-/** Reads better-auth's OAuth tables (oauthApplication, oauthAccessToken). */
+/**
+ * The OAuth provider's tables, as far as the app needs them: who a user has
+ * granted access to (oauthConsent), and revoking that access entirely.
+ */
 export class OAuthRepository {
   readonly #pool: pg.Pool;
 
@@ -20,46 +17,57 @@ export class OAuthRepository {
     this.#pool = pool;
   }
 
-  async findClient(clientId: string): Promise<OAuthClient | null> {
-    if (!clientId) return null;
-    const { rows } = await this.#pool.query<{
-      clientId: string;
-      name: string;
-      redirectURLs: string | null;
-    }>(
-      `SELECT "clientId", name, "redirectURLs" FROM "oauthApplication"
-       WHERE "clientId" = $1 AND disabled IS NOT TRUE`,
-      [clientId],
+  /** Whether the user's consent for this client still stands. */
+  async hasConsent(userId: string, clientId: string): Promise<boolean> {
+    const { rows } = await this.#pool.query(
+      'SELECT 1 FROM "oauthConsent" WHERE "userId" = $1 AND "clientId" = $2 LIMIT 1',
+      [userId, clientId],
     );
-    const row = rows[0];
-    if (!row) return null;
-    return {
-      clientId: row.clientId,
-      name: row.name,
-      redirectUris: String(row.redirectURLs ?? '').split(',').filter(Boolean),
-    };
+    return rows.length > 0;
   }
 
-  /** Assistants that currently hold a token for this user. */
+  /** Assistants the user has allowed, oldest consent first per client. */
   async listConnections(userId: string): Promise<OAuthConnection[]> {
     const { rows } = await this.#pool.query<OAuthConnection>(
-      `SELECT t."clientId" AS client_id, a.name, MIN(t."createdAt") AS connected_at
-       FROM "oauthAccessToken" t
-       JOIN "oauthApplication" a ON a."clientId" = t."clientId"
-       WHERE t."userId" = $1
-       GROUP BY t."clientId", a.name
+      `SELECT c."clientId" AS client_id, a.name, MIN(c."createdAt") AS connected_at
+       FROM "oauthConsent" c
+       LEFT JOIN "oauthClient" a ON a."clientId" = c."clientId"
+       WHERE c."userId" = $1
+       GROUP BY c."clientId", a.name
        ORDER BY connected_at DESC`,
       [userId],
     );
     return rows;
   }
 
-  /** Revokes access and refresh tokens together (they share a row). */
+  /**
+   * Withdraws consent and deletes every token issued to the client for this
+   * user. Access tokens are JWTs that would otherwise live until they expire;
+   * PrincipalResolver refuses them once the consent row is gone.
+   */
   async deleteConnection(userId: string, clientId: string): Promise<boolean> {
-    const { rowCount } = await this.#pool.query(
-      'DELETE FROM "oauthAccessToken" WHERE "userId" = $1 AND "clientId" = $2',
-      [userId, clientId],
-    );
-    return (rowCount ?? 0) > 0;
+    const client = await this.#pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rowCount } = await client.query(
+        'DELETE FROM "oauthConsent" WHERE "userId" = $1 AND "clientId" = $2',
+        [userId, clientId],
+      );
+      await client.query('DELETE FROM "oauthAccessToken" WHERE "userId" = $1 AND "clientId" = $2', [
+        userId,
+        clientId,
+      ]);
+      await client.query('DELETE FROM "oauthRefreshToken" WHERE "userId" = $1 AND "clientId" = $2', [
+        userId,
+        clientId,
+      ]);
+      await client.query('COMMIT');
+      return (rowCount ?? 0) > 0;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 }

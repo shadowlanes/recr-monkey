@@ -169,7 +169,7 @@ export default function AiAccess() {
                 }`}
               >
                 <span className="min-w-0">
-                  <span className="block font-semibold truncate">{connection.name}</span>
+                  <span className="block font-semibold truncate">{connection.name || 'Unnamed assistant'}</span>
                   <span className="block text-[12.5px] text-muted">
                     Read and write · Connected{' '}
                     <span className="font-mono tnum">{formatDay(connection.connected_at)}</span>

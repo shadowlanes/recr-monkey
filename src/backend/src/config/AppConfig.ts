@@ -33,7 +33,6 @@ export class AppConfig {
   readonly disableSignUp: boolean;
   /** LOCAL DEV ONLY: any email/password signs in. Never on in production. */
   readonly devAuthEnabled: boolean;
-  readonly #authSecret: string | undefined;
 
   constructor(env: Env) {
     this.port = Number.parseInt(env.PORT || '3001', 10);
@@ -55,7 +54,6 @@ export class AppConfig {
     };
     this.disableSignUp = env.DISABLE_SIGNUP === 'true';
     this.devAuthEnabled = env.DEV_AUTH_BYPASS === 'true' && !this.isProduction;
-    this.#authSecret = env.BETTER_AUTH_SECRET;
   }
 
   /** Where the OAuth flow sends the user to sign in and approve a client. */
@@ -63,10 +61,9 @@ export class AppConfig {
     return `${this.webUrl}/authorize`;
   }
 
-  /** Signs sessions (better-auth) and OAuth consent tokens. Required to sign. */
-  get authSecret(): string {
-    if (!this.#authSecret) throw new Error('BETTER_AUTH_SECRET must be set');
-    return this.#authSecret;
+  /** The MCP endpoint, as OAuth access tokens name it in their audience. */
+  get mcpResource(): string {
+    return `${this.apiUrl}/mcp`;
   }
 
   #origin(value: string | undefined, fallback: string): string {

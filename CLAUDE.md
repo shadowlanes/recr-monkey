@@ -26,9 +26,11 @@ Two apps in one repo, deployed separately:
 - AI access: an MCP server at `POST /mcp` (stateless Streamable HTTP,
   `src/backend/src/mcp/`) and bearer auth on the REST API. See
   `docs/mcp-plan.md` for the design and the reasons behind it.
-- Auth is **better-auth** (email/password + Google OAuth). It owns the `user`,
-  `session`, `account`, `verification` tables via its own CLI migration (see
-  README). App tables reference `user(id)`.
+- Auth is **better-auth** (email/password + Google OAuth, plus the OAuth 2.1
+  server for assistants via `@better-auth/mcp`). It owns its tables (`user`,
+  `session`, …, `jwks`, `oauth*`); the backend migrates them in-process on
+  startup (`getMigrations`, no CLI), before the app's SQL migrations. App
+  tables reference `user(id)`.
 
 ### Data model
 
@@ -62,23 +64,25 @@ members; avoid free functions and static methods. The one exception is
   repositories, services, auth and controllers once and wires them. Scripts
   in `scripts/` reuse `Application` for the same services.
 - `config/AppConfig.ts` — every env var, read in one place.
-- `db/` — `Database` (pool + DATE/NUMERIC parsers), `MigrationRunner`, and one
+- `db/` — `Database` (pool + DATE/NUMERIC parsers), `MigrationRunner`
+  (better-auth tables, then `migrations/*.sql`), and one
   repository per table (`SubscriptionRepository`, `PaymentSourceRepository`,
-  `PreferencesRepository`, `ApiKeyRepository`, `OAuthRepository` for
-  better-auth's OAuth tables). All SQL lives here; every query is user-scoped.
+  `PreferencesRepository`, `ApiKeyRepository`, `OAuthRepository` for the
+  OAuth provider's consent/token tables). All SQL lives here; every query is user-scoped.
 - `services/` — the only place business logic lives: `SubscriptionService`
   (CRUD, validation, upcoming charges, spend summary), `PaymentSourceService`,
   `PreferencesService`, `ApiKeyService`, `RatesService` (24h cache). Every
   method takes `userId` first. Input is validated by `InputSchema` (a zod
   schema whose `parse` throws a 400 `ServiceError` naming the field).
   Controllers and MCP tools are thin wrappers; add behaviour here.
-- `auth/` — `AuthFactory` (better-auth instance; `cli-config.ts` exports it
-  for the better-auth CLI), `PrincipalResolver` (the single place a caller is
+- `auth/` — `AuthFactory` (better-auth instance with `jwt()` + `mcp()`),
+  `OAuthTokenVerifier` (JWT access tokens: our JWKS, issuer, `/mcp`
+  audience, expiry), `PrincipalResolver` (the single place a caller is
   identified: bearer `recr_…` key, OAuth token, or session cookie →
   `{ userId, via, canWrite }`; a failed bearer never falls back to cookies),
   `AuthMiddleware` (`requireAuth`: any credential, read-only keys get 403 on
   writes; `requireSession`: browser session only, for keys/consent/
-  connections), `ConsentGate` + `ConsentTokenSigner` (see Gotchas).
+  connections).
 - `http/` — `Controller` base class (`respond` = `{ data, error }` envelope +
   ServiceError mapping), one controller per route group in `controllers/`,
   `CorsPolicy`, and `HttpServer`, which owns the (load-bearing) mount order.
@@ -192,27 +196,31 @@ prefer it to browser-driving by hand for regression checks.
   empty alert); overview panels are named regions. Keep these when editing UI.
 - AI access: `api-keys.spec.ts` (scopes, revoke, bearer never falls back to
   cookies) and `oauth-consent.spec.ts` (consent screen, Allow/Cancel, connected
-  assistants, and direct probes of the consent gate). `e2e/oauth.ts` plays the
-  assistant (dynamic registration, PKCE, code exchange); its redirect URI is
+  assistants, and direct probes of the consent guarantees: no code without
+  consent, tampered links refused, per-user consent, disconnect revokes
+  access and refresh at once, wrong-audience tokens refused). `e2e/oauth.ts`
+  plays a native (desktop) assistant (dynamic registration, PKCE, `resource`,
+  code exchange); its redirect URI is
   `e2e/callback-server.mjs` on :5999, a third `webServer`. Test clients are
   named `e2e-…` and cleanup deletes them too.
 - Jest ignores `e2e/`; ESLint turns off `rules-of-hooks` there (fixture `use()`).
 
 ## Gotchas
 
-- **Do not upgrade better-auth** (pinned to exactly 1.3.29) or the MCP SDK
-  (1.32.2) casually. Newer better-auth moved the MCP plugin into a separate
-  package and changed its OAuth flow, so the consent gate must be re-checked
-  on any upgrade (the old CommonJS blocker is gone: the backend is ESM).
-  `npm install <anything>` can bump a caret range,
-  so check `node_modules/better-auth/package.json` after installing.
-- **The OAuth consent gate is security-critical.** The pinned better-auth MCP
-  plugin issues a code to any self-registered client as soon as a signed-in
-  user reaches `/api/auth/mcp/authorize`, with no consent screen.
-  `ConsentGate` (mounted before better-auth in `http/HttpServer.ts`) only lets a request
-  through with a short-lived HMAC token bound to user, client and redirect
-  URI, minted when the user clicks Allow. The plugin also does not check
-  access-token expiry; `auth/PrincipalResolver.ts` does.
+- **better-auth is pinned exactly** (1.7.30, with `@better-auth/mcp` and
+  `@better-auth/oauth-provider` at the same version). Upgrade them together
+  and rerun `oauth-consent.spec.ts`: the AI-access security rests on the
+  provider's behaviour.
+- **AI-access OAuth (security-critical).** `@better-auth/mcp` is the
+  authorization server. Any client may self-register (Claude does), but
+  nothing is issued until the user clicks Allow on `/authorize` (the
+  provider's login *and* consent page; it posts the signed query back to
+  `/api/auth/oauth2/consent`). Access tokens are JWTs for the `/mcp`
+  resource. Two app-side rules: `PrincipalResolver` also requires a live
+  `oauthConsent` row, and Disconnect (`OAuthRepository.deleteConnection`)
+  deletes consent + access + refresh tokens. The stock `delete-consent`
+  endpoint leaves tokens alive, so don't use it. Only `authorization_code` and
+  `refresh_token` grants are enabled.
 - better-auth must stay mounted **before** `express.json()`: it reads the raw
   body, and the OAuth token endpoint is form-encoded.
 - Public mode (`docker-compose.public.yml`): dev login off, sign-up closed,

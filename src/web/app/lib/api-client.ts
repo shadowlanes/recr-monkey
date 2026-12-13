@@ -22,17 +22,17 @@ export interface ApiKey {
   created_at: string;
 }
 
-// An OAuth client (an AI assistant) asking for, or holding, account access.
+// An OAuth client (an AI assistant) asking for account access: the public
+// fields better-auth's OAuth provider returns about it.
 export interface OAuthClientInfo {
   client_id: string;
-  name: string;
-  redirect_host: string;
-  redirect_uri_valid: boolean;
+  client_name?: string;
 }
 
+// An assistant the user has allowed.
 export interface OAuthConnection {
   client_id: string;
-  name: string;
+  name: string | null;
   connected_at: string;
 }
 
@@ -272,21 +272,27 @@ export const api = {
     await request(`/api/api-keys/${id}`, 'Failed to revoke API key', { method: 'DELETE' });
   },
 
-  // OAuth consent and connected assistants (session-only on the backend)
-  getOAuthClient(clientId: string, redirectUri: string): Promise<OAuthClientInfo> {
-    const params = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri });
-    return requireData<OAuthClientInfo>(`/api/oauth/client?${params}`, 'Failed to load application');
-  },
+  // OAuth consent (better-auth's OAuth provider). The provider sends the user
+  // to /authorize with a signed query; it is passed back as-is.
+  getOAuthClient: (clientId: string) =>
+    authRequest<OAuthClientInfo>(
+      `/api/auth/oauth2/public-client?${new URLSearchParams({ client_id: clientId })}`,
+      'This application is not recognised.',
+      {},
+    ),
 
-  // Returns a short-lived token that lets one authorize request through.
-  async grantOAuthConsent(clientId: string, redirectUri: string): Promise<string> {
-    const { consent } = await requireData<{ consent: string }>('/api/oauth/consent', 'Failed to record consent', {
+  // Allow or deny. Returns where to send the browser next: the assistant's
+  // redirect URI, with a code or with error=access_denied.
+  async answerOAuthConsent(oauthQuery: string, accept: boolean): Promise<string> {
+    const { url } = await authRequest<{ url?: string }>('/api/auth/oauth2/consent', 'Failed to record consent', {
       method: 'POST',
-      body: { client_id: clientId, redirect_uri: redirectUri },
+      body: { accept, oauth_query: oauthQuery },
     });
-    return consent;
+    if (!url) throw new Error('Failed to record consent');
+    return url;
   },
 
+  // Connected assistants (session-only on the backend)
   listOAuthConnections: () => list<OAuthConnection>('/api/oauth/connections', 'Failed to load connections'),
 
   async revokeOAuthConnection(clientId: string): Promise<void> {

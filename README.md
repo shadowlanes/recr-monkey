@@ -28,9 +28,11 @@ This project uses [better-auth](https://www.better-auth.com/) for authentication
 
 ### Database Schema Management
 
-Better-auth manages its own tables (`user`, `session`, `account`, `verification`).
-App tables (`payment_sources`, `recurring_payments`, `user_preferences`) come from
-the custom migrations. Both run automatically on backend start.
+Better-auth manages its own tables (`user`, `session`, `account`, `verification`,
+plus `jwks` and the `oauth*` tables for assistant access). App tables
+(`payment_sources`, `recurring_payments`, `user_preferences`, `api_keys`) come
+from the custom migrations. Both run automatically on backend start, better-auth's
+first; `npm run migrate` does the same without starting the server.
 
 ## Development Setup
 
@@ -122,9 +124,10 @@ A read-only key does not see the write tools.
 
 Assistants that run in the cloud (Claude on the web, ChatGPT connectors) call
 the server from the internet and sign in with OAuth instead of a key. The
-server implements discovery, dynamic client registration and PKCE. Before any
-access is granted you see a consent page naming the assistant, and you can
-disconnect it later under **Settings → AI access**.
+server implements discovery, dynamic client registration and PKCE
+(better-auth's OAuth provider, set up for MCP). Before any access is granted
+you see a consent page naming the assistant, and you can disconnect it later
+under **Settings → AI access**, which cuts it off at once.
 
 This needs the app to be reachable over HTTPS on two hostnames of the same
 domain (one for the web app, one for the API). The included override does
@@ -227,9 +230,9 @@ are limited to `GET`.
 
 ## Migrations
 
-The backend runs app migrations (`src/backend/migrations/`) and the better-auth
-migration automatically on container start (`npm run startDocker`). Never edit an
-applied migration; add a new numbered file.
+The backend applies better-auth's schema and then the app migrations
+(`src/backend/migrations/`) every time it starts. Never edit an applied
+migration; add a new numbered file.
 
 ### CORS Configuration
 
