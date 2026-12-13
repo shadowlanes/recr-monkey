@@ -20,7 +20,6 @@ services:
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-your-secret-key-change-in-production}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
-      - GOOGLE_REDIRECT_URI=${GOOGLE_REDIRECT_URI:-http://localhost:3001/api/auth/callback/google}
       - BETTER_AUTH_URL=http://localhost:3001
       - FRONTEND_URL=http://localhost:3000
       - DEV_AUTH_BYPASS=true

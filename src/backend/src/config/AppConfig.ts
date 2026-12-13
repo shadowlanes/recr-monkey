@@ -6,7 +6,6 @@ export interface DatabaseSettings {
 export interface GoogleSettings {
   clientId: string | undefined;
   clientSecret: string | undefined;
-  redirectUri: string;
 }
 
 type Env = Record<string, string | undefined>;
@@ -42,7 +41,6 @@ export class AppConfig {
     this.google = {
       clientId: env.GOOGLE_CLIENT_ID,
       clientSecret: env.GOOGLE_CLIENT_SECRET,
-      redirectUri: env.GOOGLE_REDIRECT_URI || `${LOCAL_API_URL}/api/auth/callback/google`,
     };
     this.disableSignUp = env.DISABLE_SIGNUP === 'true';
     this.devAuthEnabled = env.DEV_AUTH_BYPASS === 'true' && !this.isProduction;

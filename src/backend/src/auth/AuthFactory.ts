@@ -36,7 +36,8 @@ export class AuthFactory {
         google: {
           clientId: config.google.clientId as string,
           clientSecret: config.google.clientSecret as string,
-          redirectURI: config.google.redirectUri,
+          // No redirectURI: better-auth derives it from baseURL
+          // (BETTER_AUTH_URL), i.e. <api>/api/auth/callback/google.
         },
       },
       session: {
