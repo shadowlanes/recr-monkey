@@ -169,6 +169,9 @@ Gemini CLI works with an API key as shown above.
 Copy `.env.example` to `.env` and configure:
 
 ```bash
+# Database (one URL: user, password, host, port, database)
+DATABASE_URL=postgresql://user:password@localhost:5432/recr_monkey_db
+
 # Google OAuth (optional)
 GOOGLE_CLIENT_ID=your-google-client-id
 GOOGLE_CLIENT_SECRET=your-google-client-secret

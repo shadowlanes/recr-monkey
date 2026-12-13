@@ -1,9 +1,6 @@
 export interface DatabaseSettings {
-  host: string;
-  port: number;
-  database: string;
-  user: string;
-  password: string;
+  /** A postgresql:// URL: host, port, user, password and database in one. */
+  connectionString: string;
 }
 
 export interface GoogleSettings {
@@ -16,6 +13,7 @@ type Env = Record<string, string | undefined>;
 
 const LOCAL_WEB_URL = 'http://localhost:3000';
 const LOCAL_API_URL = 'http://localhost:3001';
+const LOCAL_DATABASE_URL = 'postgresql://user:password@localhost:5432/recr_monkey_db';
 
 // Every environment variable the backend reads, read in one place.
 export class AppConfig {
@@ -37,13 +35,7 @@ export class AppConfig {
   constructor(env: Env) {
     this.port = Number.parseInt(env.PORT || '3001', 10);
     this.isProduction = env.NODE_ENV === 'production';
-    this.database = {
-      host: env.DB_HOST || 'localhost',
-      port: Number.parseInt(env.DB_PORT || '5432', 10),
-      database: env.DB_NAME || 'recr_monkey_db',
-      user: env.DB_USER || 'user',
-      password: env.DB_PASSWORD || 'password',
-    };
+    this.database = { connectionString: env.DATABASE_URL || LOCAL_DATABASE_URL };
     this.webUrl = this.#origin(env.NEXT_PUBLIC_URL, LOCAL_WEB_URL);
     this.apiUrl = this.#origin(env.BETTER_AUTH_URL, LOCAL_API_URL);
     this.webOrigins = [...new Set([this.webUrl, LOCAL_WEB_URL])];
