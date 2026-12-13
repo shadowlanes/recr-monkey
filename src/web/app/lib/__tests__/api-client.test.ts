@@ -59,6 +59,8 @@ describe('api client: envelope endpoints', () => {
       payment_source_id: null,
       start_date: '2026-12-10',
       category: null,
+      kind: 'subscription' as const,
+      amount_type: 'fixed' as const,
     };
     await expect(api.createRecurringPayment(payment)).resolves.toEqual({ id: 'p1', name: 'Netflix' });
     expect(calls[0].init.method).toBe('POST');
@@ -89,6 +91,38 @@ describe('api client: envelope endpoints', () => {
     await expect(api.deleteRecurringPayment('p1')).resolves.toBeUndefined();
     expect(calls[0].init.method).toBe('DELETE');
     expect(calls[0].url).toBe(`${API_URL}/api/recurring-payments/p1`);
+  });
+
+  it('lists bills, treating null as none', async () => {
+    const calls = mockFetch({ body: envelope([{ id: 'b1' }]) }, { body: envelope(null) });
+    await expect(api.getBills()).resolves.toEqual([{ id: 'b1' }]);
+    await expect(api.getBills()).resolves.toEqual([]);
+    expect(calls[0].url).toBe(`${API_URL}/api/bills`);
+    expect(calls[0].init.credentials).toBe('include');
+  });
+
+  it('posts a bill and returns it with the synced payment', async () => {
+    const result = { bill: { id: 'b2', amount: 98.5 }, subscription: { id: 'p1', amount: 98.5 } };
+    const calls = mockFetch({ body: envelope(result) });
+    const bill = { payment_id: 'p1', amount: 98.5, due_date: '2027-03-09' };
+    await expect(api.postBill(bill)).resolves.toEqual(result);
+    expect(calls[0].url).toBe(`${API_URL}/api/bills`);
+    expect(calls[0].init.method).toBe('POST');
+    expect(JSON.parse(calls[0].init.body as string)).toEqual(bill);
+  });
+
+  it("surfaces the server's reason when a bill is refused", async () => {
+    mockFetch({ status: 400, body: envelope(null, 'payment_id: only bills whose amount varies take posted bills') });
+    await expect(api.postBill({ payment_id: 'p1', amount: 1, due_date: '2027-03-09' })).rejects.toThrow(
+      'only bills whose amount varies',
+    );
+  });
+
+  it('deletes a bill and returns the synced payment', async () => {
+    const calls = mockFetch({ body: envelope({ subscription: { id: 'p1', amount: 120 } }) });
+    await expect(api.deleteBill('b2')).resolves.toEqual({ subscription: { id: 'p1', amount: 120 } });
+    expect(calls[0].url).toBe(`${API_URL}/api/bills/b2`);
+    expect(calls[0].init.method).toBe('DELETE');
   });
 
   it('url-encodes OAuth client ids', async () => {

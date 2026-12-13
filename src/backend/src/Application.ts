@@ -5,6 +5,7 @@ import { OAuthTokenVerifier } from './auth/OAuthTokenVerifier.ts';
 import { PrincipalResolver } from './auth/PrincipalResolver.ts';
 import type { AppConfig } from './config/AppConfig.ts';
 import { ApiKeyRepository } from './db/ApiKeyRepository.ts';
+import { BillRepository } from './db/BillRepository.ts';
 import { Database } from './db/Database.ts';
 import { MigrationRunner } from './db/MigrationRunner.ts';
 import { OAuthRepository } from './db/OAuthRepository.ts';
@@ -14,6 +15,7 @@ import { SubscriptionRepository } from './db/SubscriptionRepository.ts';
 import { CorsPolicy } from './http/CorsPolicy.ts';
 import { HttpServer } from './http/HttpServer.ts';
 import { ApiKeyController } from './http/controllers/ApiKeyController.ts';
+import { BillController } from './http/controllers/BillController.ts';
 import { DevLoginController } from './http/controllers/DevLoginController.ts';
 import { DiscoveryController } from './http/controllers/DiscoveryController.ts';
 import { HealthController } from './http/controllers/HealthController.ts';
@@ -26,6 +28,7 @@ import { SubscriptionController } from './http/controllers/SubscriptionControlle
 import { McpController } from './mcp/McpController.ts';
 import { McpServerFactory } from './mcp/McpServerFactory.ts';
 import { ApiKeyService } from './services/ApiKeyService.ts';
+import { BillService } from './services/BillService.ts';
 import { PaymentSourceService } from './services/PaymentSourceService.ts';
 import { PreferencesService } from './services/PreferencesService.ts';
 import { RatesService } from './services/RatesService.ts';
@@ -40,6 +43,7 @@ export class Application {
   readonly database: Database;
   readonly auth: Auth;
   readonly subscriptions: SubscriptionService;
+  readonly bills: BillService;
   readonly paymentSources: PaymentSourceService;
   readonly preferences: PreferencesService;
   readonly apiKeys: ApiKeyService;
@@ -53,12 +57,15 @@ export class Application {
     const pool = this.database.pool;
     const sourceRepository = new PaymentSourceRepository(pool);
     const preferencesRepository = new PreferencesRepository(pool);
+    const subscriptionRepository = new SubscriptionRepository(pool);
     this.rates = new RatesService();
+    this.bills = new BillService(new BillRepository(pool), subscriptionRepository);
     this.subscriptions = new SubscriptionService(
-      new SubscriptionRepository(pool),
+      subscriptionRepository,
       sourceRepository,
       preferencesRepository,
       this.rates,
+      this.bills,
     );
     this.paymentSources = new PaymentSourceService(sourceRepository);
     this.preferences = new PreferencesService(preferencesRepository);
@@ -95,7 +102,7 @@ export class Application {
       cors,
       mcp: new McpController(
         principals,
-        new McpServerFactory(this.subscriptions, this.paymentSources),
+        new McpServerFactory(this.subscriptions, this.paymentSources, this.bills),
         config.apiUrl,
       ).router,
       discovery: new DiscoveryController(auth, config.apiUrl, cors.open).router,
@@ -104,6 +111,7 @@ export class Application {
       betterAuth: toNodeHandler(auth),
       api: {
         '/api/recurring-payments': new SubscriptionController(this.subscriptions, guard).router,
+        '/api/bills': new BillController(this.bills, guard).router,
         '/api/payment-sources': new PaymentSourceController(this.paymentSources, guard).router,
         '/api/rates': new RatesController(this.rates).router,
         '/api/preferences': new PreferencesController(this.preferences, guard).router,

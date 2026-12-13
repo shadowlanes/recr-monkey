@@ -2,7 +2,7 @@ import type pg from 'pg';
 import type { CreatedVia, Subscription, SubscriptionFields } from '../domain/types.ts';
 
 const COLUMNS =
-  'id, user_id, name, amount, currency, frequency, payment_source_id, start_date, category, created_via, created_at';
+  'id, user_id, name, amount, currency, frequency, payment_source_id, start_date, category, kind, amount_type, created_via, created_at';
 
 /** recurring_payments rows. Every query is scoped to the owning user. */
 export class SubscriptionRepository {
@@ -31,8 +31,9 @@ export class SubscriptionRepository {
   async create(userId: string, fields: SubscriptionFields, via: CreatedVia): Promise<Subscription> {
     const { rows } = await this.#pool.query<Subscription>(
       `INSERT INTO recurring_payments
-         (user_id, name, amount, currency, frequency, payment_source_id, start_date, category, created_via)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         (user_id, name, amount, currency, frequency, payment_source_id, start_date, category,
+          kind, amount_type, created_via)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING ${COLUMNS}`,
       [userId, ...this.#values(fields), via],
     );
@@ -43,10 +44,22 @@ export class SubscriptionRepository {
     const { rows } = await this.#pool.query<Subscription>(
       `UPDATE recurring_payments
        SET name = $1, amount = $2, currency = $3, frequency = $4,
-           payment_source_id = $5, start_date = $6, category = $7
-       WHERE id = $8 AND user_id = $9
+           payment_source_id = $5, start_date = $6, category = $7,
+           kind = $8, amount_type = $9
+       WHERE id = $10 AND user_id = $11
        RETURNING ${COLUMNS}`,
       [...this.#values(fields), id, userId],
+    );
+    return rows[0] ?? null;
+  }
+
+  /** Sets just the amount (a variable bill's latest posted bill). */
+  async setAmount(userId: string, id: string, amount: number): Promise<Subscription | null> {
+    const { rows } = await this.#pool.query<Subscription>(
+      `UPDATE recurring_payments SET amount = $1
+       WHERE id = $2 AND user_id = $3
+       RETURNING ${COLUMNS}`,
+      [amount, id, userId],
     );
     return rows[0] ?? null;
   }
@@ -68,6 +81,8 @@ export class SubscriptionRepository {
       fields.payment_source_id,
       fields.start_date,
       fields.category,
+      fields.kind,
+      fields.amount_type,
     ];
   }
 }

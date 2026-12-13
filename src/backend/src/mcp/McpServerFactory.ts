@@ -3,6 +3,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Principal } from '../domain/types.ts';
 import { formatDateOnly } from '../lib/upcoming.ts';
+import type { BillService } from '../services/BillService.ts';
 import type { PaymentSourceService } from '../services/PaymentSourceService.ts';
 import { ServiceError } from '../services/ServiceError.ts';
 import type { SubscriptionService } from '../services/SubscriptionService.ts';
@@ -24,6 +25,14 @@ const fields = {
     .nullable()
     .describe('Id from list_payment_sources. null detaches the source'),
   id: z.string().describe('Subscription id from list_subscriptions'),
+  kind: z
+    .enum(['subscription', 'bill'])
+    .describe('bill for utilities and similar (electricity, gas, phone, internet); subscription otherwise'),
+  amount_type: z
+    .enum(['fixed', 'variable'])
+    .describe(
+      "Bills only: fixed if the amount is the same every time, variable if it changes with usage. For a variable bill, amount is the latest bill; post each new one with post_bill",
+    ),
 };
 
 /**
@@ -34,10 +43,12 @@ const fields = {
 export class McpServerFactory {
   readonly #subscriptions: SubscriptionService;
   readonly #sources: PaymentSourceService;
+  readonly #bills: BillService;
 
-  constructor(subscriptions: SubscriptionService, sources: PaymentSourceService) {
+  constructor(subscriptions: SubscriptionService, sources: PaymentSourceService, bills: BillService) {
     this.#subscriptions = subscriptions;
     this.#sources = sources;
+    this.#bills = bills;
   }
 
   create(principal: Principal): McpServer {
@@ -69,7 +80,7 @@ export class McpServerFactory {
       {
         title: 'Upcoming charges',
         description:
-          "List every charge due in the next N days (default 30), in date order, with the amount in its billing currency and converted to the user's display currency. Use this for 'what is due next' or 'what do I pay this week'.",
+          "List every charge due in the next N days (default 30), in date order, with the amount in its billing currency and converted to the user's display currency. Use this for 'what is due next' or 'what do I pay this week'. estimated: true marks a variable bill with no bill posted for that date yet; its amount is the last bill.",
         inputSchema: {
           days: z.number().int().min(1).max(365).optional().describe('Window in days, default 30'),
         },
@@ -83,7 +94,7 @@ export class McpServerFactory {
       {
         title: 'Spend summary',
         description:
-          "Total monthly and yearly spend across all subscriptions, converted to the user's display currency, with a per-category breakdown.",
+          "Total monthly and yearly spend across all subscriptions and bills, converted to the user's display currency, with a per-category breakdown. Variable bills count the bills posted this calendar year plus the rest of the year at this year's average; yearly_breakdown splits the year into subscriptions, bills, and the estimated part of variable bills.",
         inputSchema: {},
         annotations: { readOnlyHint: true },
       },
@@ -101,6 +112,22 @@ export class McpServerFactory {
       },
       () => this.#run(async () => (await this.#sources.list(userId)).map((row) => this.#withoutOwner(row))),
     );
+
+    server.registerTool(
+      'list_bills',
+      {
+        title: 'List posted bills',
+        description:
+          'List the posted bills of bills whose amount varies (amount_type variable), newest due date first, in their billing currency. Optionally for one subscription id and/or one calendar year.',
+        inputSchema: {
+          payment_id: fields.id.optional(),
+          year: z.number().int().min(2000).max(2100).optional().describe('Calendar year, e.g. 2027'),
+        },
+        annotations: { readOnlyHint: true },
+      },
+      (query) =>
+        this.#run(async () => (await this.#bills.list(userId, query)).map((row) => this.#withoutOwner(row))),
+    );
   }
 
   #registerWriteTools(server: McpServer, userId: string): void {
@@ -108,7 +135,7 @@ export class McpServerFactory {
       'add_subscription',
       {
         title: 'Add subscription',
-        description: `Add a recurring payment. amount is in the billing currency (3-letter ISO code such as INR, USD, AED). frequency is weekly, monthly or yearly. start_date (YYYY-MM-DD) is the first or most recent charge date and anchors future charge dates; it defaults to today. category is optional, one of: ${CATEGORIES}.`,
+        description: `Add a recurring payment: a subscription, or a bill (kind bill) for utilities and the like. amount is in the billing currency (3-letter ISO code such as INR, USD, AED). frequency is weekly, monthly or yearly. start_date (YYYY-MM-DD) is the first or most recent charge date and anchors future charge dates; it defaults to today. category is optional, one of: ${CATEGORIES}. A bill whose amount changes with usage is amount_type variable: give its latest bill as amount and its due date as start_date.`,
         inputSchema: {
           name: fields.name,
           amount: fields.amount,
@@ -118,6 +145,8 @@ export class McpServerFactory {
           start_date: fields.start_date.optional(),
           category: fields.category.optional(),
           payment_source_id: fields.payment_source_id.optional(),
+          kind: fields.kind.optional(),
+          amount_type: fields.amount_type.optional(),
         },
         annotations: { readOnlyHint: false, destructiveHint: false },
       },
@@ -138,7 +167,7 @@ export class McpServerFactory {
       {
         title: 'Update subscription',
         description:
-          'Change fields on an existing subscription. Only pass the fields to change. Get the id from list_subscriptions.',
+          "Change fields on an existing subscription or bill. Only pass the fields to change. Get the id from list_subscriptions. To record a variable bill's new amount, use post_bill instead; changing amount here corrects its latest bill.",
         inputSchema: {
           id: fields.id,
           name: fields.name.optional(),
@@ -148,11 +177,33 @@ export class McpServerFactory {
           start_date: fields.start_date.optional(),
           category: fields.category.optional(),
           payment_source_id: fields.payment_source_id.optional(),
+          kind: fields.kind.optional(),
+          amount_type: fields.amount_type.optional(),
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       },
       ({ id, ...patch }) =>
         this.#run(async () => this.#withoutOwner(await this.#subscriptions.update(userId, id, patch))),
+    );
+
+    server.registerTool(
+      'post_bill',
+      {
+        title: 'Post a bill',
+        description:
+          "Record the amount of a new bill for a bill whose amount varies (kind bill, amount_type variable). amount is in the bill's billing currency. due_date (YYYY-MM-DD) is the charge the bill is for; it defaults to the next charge date. Posting again for the same due date replaces that bill. The bill's amount becomes the bill with the latest due date.",
+        inputSchema: {
+          payment_id: fields.id,
+          amount: z.number().positive().describe('Amount on the bill, in its billing currency'),
+          due_date: z.string().optional().describe('YYYY-MM-DD; defaults to the next charge date'),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      },
+      (input) =>
+        this.#run(async () => {
+          const { bill, subscription } = await this.#bills.post(userId, input);
+          return { bill: this.#withoutOwner(bill), subscription: this.#withoutOwner(subscription) };
+        }),
     );
 
     server.registerTool(

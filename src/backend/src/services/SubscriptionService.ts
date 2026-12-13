@@ -2,22 +2,16 @@ import { z } from 'zod';
 import type { PaymentSourceRepository } from '../db/PaymentSourceRepository.ts';
 import type { PreferencesRepository } from '../db/PreferencesRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
-import type { CreatedVia, Subscription, SubscriptionFields } from '../domain/types.ts';
-import { convert, monthlyAmount } from '../lib/money.ts';
+import type { BillAmount, CreatedVia, Subscription, SubscriptionFields } from '../domain/types.ts';
+import { billOn, billYear, isVariable, monthlyEquivalent } from '../lib/bills.ts';
+import type { AmountType, PaymentKind } from '../lib/bills.ts';
+import { convert } from '../lib/money.ts';
 import { formatDateOnly, startOfDay, upcomingCharges } from '../lib/upcoming.ts';
+import type { BillService } from './BillService.ts';
+import { dateOnly } from './dateOnly.ts';
 import { InputSchema } from './InputSchema.ts';
 import type { RatesService } from './RatesService.ts';
 import { ServiceError } from './ServiceError.ts';
-
-const dateOnly = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'must be YYYY-MM-DD')
-  .refine((value) => {
-    // Reject impossible dates such as 2026-02-30, which Date would roll over.
-    const [year, month, day] = value.split('-').map(Number);
-    const date = new Date(year, month - 1, day);
-    return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
-  }, 'is not a real date');
 
 const subscriptionFields = z.object({
   name: z.string().trim().min(1, 'is required').max(200),
@@ -39,6 +33,11 @@ const subscriptionFields = z.object({
     .max(60)
     .nullish()
     .transform((value) => value || null),
+  // A bill (utilities and the like) or a subscription (the default).
+  kind: z.enum(['subscription', 'bill']).default('subscription'),
+  // 'variable': a bill whose amount changes; amount is then its latest bill.
+  // A subscription is always 'fixed'.
+  amount_type: z.enum(['fixed', 'variable']).default('fixed'),
 });
 
 /** Every field, for create and full replace (REST POST/PUT). */
@@ -66,14 +65,25 @@ export interface UpcomingResult {
     currency: string;
     amount_in_display_currency: number;
     category: string | null;
+    kind: PaymentKind;
+    amount_type: AmountType;
+    /** True for a variable bill with no bill posted for this date: amount is its last bill. */
+    estimated: boolean;
   }>;
 }
 
 export interface SummaryResult {
   display_currency: string;
+  /** Every recurring payment, bills included. */
   subscription_count: number;
+  bill_count: number;
+  /** A variable bill counts as its projected year / 12. */
   monthly_total: number;
   yearly_total: number;
+  /** The calendar year variable bills are projected over. */
+  year: number;
+  /** yearly_total split: subscriptions, bills (fixed + posted), and the estimated rest of variable bills. */
+  yearly_breakdown: { subscriptions: number; bills: number; bills_estimated: number };
   by_category: Array<{ category: string; monthly_total: number; count: number }>;
   rates_fetched_at: string;
 }
@@ -88,17 +98,20 @@ export class SubscriptionService {
   readonly #sources: PaymentSourceRepository;
   readonly #preferences: PreferencesRepository;
   readonly #rates: RatesService;
+  readonly #bills: BillService;
 
   constructor(
     subscriptions: SubscriptionRepository,
     sources: PaymentSourceRepository,
     preferences: PreferencesRepository,
     rates: RatesService,
+    bills: BillService,
   ) {
     this.#subscriptions = subscriptions;
     this.#sources = sources;
     this.#preferences = preferences;
     this.#rates = rates;
+    this.#bills = bills;
   }
 
   list(userId: string): Promise<Subscription[]> {
@@ -106,14 +119,16 @@ export class SubscriptionService {
   }
 
   async create(userId: string, raw: unknown, via: CreatedVia): Promise<Subscription> {
-    const fields = subscriptionInput.parse(raw);
+    const fields = this.#normalize(subscriptionInput.parse(raw));
     await this.#assertOwnsSource(userId, fields.payment_source_id);
-    return this.#subscriptions.create(userId, fields, via);
+    const created = await this.#subscriptions.create(userId, fields, via);
+    await this.#bills.recordAmount(userId, created);
+    return created;
   }
 
   /** Full replace: every field is required (REST PUT). */
   async replace(userId: string, id: string, raw: unknown): Promise<Subscription> {
-    const fields = subscriptionInput.parse(raw);
+    const fields = this.#normalize(subscriptionInput.parse(raw));
     await this.#find(userId, id);
     await this.#assertOwnsSource(userId, fields.payment_source_id);
     return this.#save(userId, id, fields);
@@ -140,8 +155,11 @@ export class SubscriptionService {
       start_date: existing.start_date,
       payment_source_id: existing.payment_source_id,
       category: existing.category,
+      kind: existing.kind,
+      amount_type: existing.amount_type,
       ...changes,
     };
+    this.#normalize(merged);
     if ('payment_source_id' in changes) {
       await this.#assertOwnsSource(userId, merged.payment_source_id);
     }
@@ -164,16 +182,27 @@ export class SubscriptionService {
     const from = startOfDay(new Date());
     const to = new Date(from);
     to.setDate(to.getDate() + window);
+    const bills = this.#byPayment(
+      await this.#bills.between(userId, formatDateOnly(from), formatDateOnly(to)),
+    );
 
-    const charges = upcomingCharges(subscriptions, window, from).map(({ payment, date }) => ({
-      date: formatDateOnly(date),
-      subscription_id: payment.id,
-      name: payment.name,
-      amount: payment.amount,
-      currency: payment.currency,
-      amount_in_display_currency: this.#round(convert(payment.amount, payment.currency, display, rates)),
-      category: payment.category,
-    }));
+    const charges = upcomingCharges(subscriptions, window, from).map(({ payment, date }) => {
+      // A variable bill uses the bill posted for this date, else its last bill.
+      const posted = isVariable(payment) ? billOn(bills.get(payment.id) ?? [], date) : undefined;
+      const amount = posted?.amount ?? payment.amount;
+      return {
+        date: formatDateOnly(date),
+        subscription_id: payment.id,
+        name: payment.name,
+        amount,
+        currency: payment.currency,
+        amount_in_display_currency: this.#round(convert(amount, payment.currency, display, rates)),
+        category: payment.category,
+        kind: payment.kind,
+        amount_type: payment.amount_type,
+        estimated: isVariable(payment) && !posted,
+      };
+    });
 
     return {
       from: formatDateOnly(from),
@@ -186,20 +215,31 @@ export class SubscriptionService {
     };
   }
 
-  /** Monthly and yearly spend in the display currency, by category. */
+  /**
+   * Monthly and yearly spend in the display currency, by category. A
+   * variable bill counts its bills posted this calendar year plus its other
+   * charges at this year's average; everything else is its amount.
+   */
   async summary(userId: string): Promise<SummaryResult> {
     const { subscriptions, display, rates } = await this.#portfolio(userId);
+    const year = new Date().getFullYear();
+    const bills = this.#byPayment(await this.#bills.between(userId, `${year}-01-01`, `${year}-12-31`));
 
     let monthly = 0;
+    const breakdown = { subscriptions: 0, bills: 0, bills_estimated: 0 };
     const categories = new Map<string, { monthly_total: number; count: number }>();
     for (const subscription of subscriptions) {
-      const value = convert(
-        monthlyAmount(subscription.amount, subscription.frequency),
-        subscription.currency,
-        display,
-        rates,
-      );
+      const own = bills.get(subscription.id) ?? [];
+      const toDisplay = (amount: number) => convert(amount, subscription.currency, display, rates);
+      const value = toDisplay(monthlyEquivalent(subscription, own, year));
       monthly += value;
+      if (subscription.kind === 'bill') {
+        const projected = billYear(subscription, own, year);
+        breakdown.bills += toDisplay(projected.actual);
+        breakdown.bills_estimated += toDisplay(projected.estimated);
+      } else {
+        breakdown.subscriptions += value * 12;
+      }
       const key = subscription.category || 'Other';
       const entry = categories.get(key) ?? { monthly_total: 0, count: 0 };
       entry.monthly_total += value;
@@ -210,8 +250,15 @@ export class SubscriptionService {
     return {
       display_currency: display,
       subscription_count: subscriptions.length,
+      bill_count: subscriptions.filter((subscription) => subscription.kind === 'bill').length,
       monthly_total: this.#round(monthly),
       yearly_total: this.#round(monthly * 12),
+      year,
+      yearly_breakdown: {
+        subscriptions: this.#round(breakdown.subscriptions),
+        bills: this.#round(breakdown.bills),
+        bills_estimated: this.#round(breakdown.bills_estimated),
+      },
       by_category: [...categories.entries()]
         .map(([category, entry]) => ({
           category,
@@ -232,6 +279,20 @@ export class SubscriptionService {
     return { subscriptions, display: preferences.display_currency, rates };
   }
 
+  #byPayment(bills: BillAmount[]): Map<string, BillAmount[]> {
+    const grouped = new Map<string, BillAmount[]>();
+    for (const bill of bills) {
+      grouped.set(bill.payment_id, [...(grouped.get(bill.payment_id) ?? []), bill]);
+    }
+    return grouped;
+  }
+
+  /** A subscription is always fixed: only bills vary. */
+  #normalize(fields: SubscriptionFields): SubscriptionFields {
+    if (fields.kind === 'subscription') fields.amount_type = 'fixed';
+    return fields;
+  }
+
   async #find(userId: string, id: string): Promise<Subscription> {
     const subscription = await this.#subscriptions.find(userId, id);
     if (!subscription) throw new ServiceError(404, 'Subscription not found');
@@ -241,6 +302,7 @@ export class SubscriptionService {
   async #save(userId: string, id: string, fields: SubscriptionFields): Promise<Subscription> {
     const updated = await this.#subscriptions.update(userId, id, fields);
     if (!updated) throw new ServiceError(404, 'Subscription not found');
+    await this.#bills.recordAmount(userId, updated);
     return updated;
   }
 

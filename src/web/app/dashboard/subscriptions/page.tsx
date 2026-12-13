@@ -4,7 +4,9 @@ import { useMemo, useState } from 'react';
 import { useData } from '../../contexts/data-context';
 import { useSettings } from '../../contexts/settings-context';
 import { usePaymentDialog } from '../payment-dialog';
-import { convert, monthlyAmount, formatMoney, FREQUENCY_SHORT } from '../../lib/money';
+import { convert, formatMoney, FREQUENCY_SHORT } from '../../lib/money';
+import { isVariable, monthlyEquivalent } from '../../lib/bills';
+import { groupBills } from '../../lib/bill-groups';
 import { nextChargeDate, startOfDay } from '../../lib/upcoming';
 import { categoryInk, categoryLabel, categorySoft } from '../../lib/categories';
 import EmptyState from '../../components/ui/empty-state';
@@ -14,7 +16,7 @@ import LoadingAnimation from '../../components/loading-animation';
 type SortKey = 'name' | 'monthly' | 'next';
 
 export default function Subscriptions() {
-  const { recurringPayments, paymentSources, isLoading, error } = useData();
+  const { recurringPayments, paymentSources, bills, isLoading, error } = useData();
   const { rates, displayCurrency } = useSettings();
   const { openAdd, openEdit } = usePaymentDialog();
 
@@ -24,19 +26,17 @@ export default function Subscriptions() {
   const today = startOfDay(new Date());
 
   const rows = useMemo(() => {
-    const withDerived = recurringPayments.map((payment) => ({
+    const billsByPayment = groupBills(bills);
+    const withDerived = recurringPayments.map((payment) => {
+      // A variable bill counts this year's bills / 12.
+      const native = monthlyEquivalent(payment, billsByPayment.get(payment.id) ?? [], today.getFullYear());
+      return {
       payment,
-      monthly: rates
-        ? convert(
-            monthlyAmount(payment.amount, payment.frequency),
-            payment.currency,
-            displayCurrency,
-            rates,
-          )
-        : monthlyAmount(payment.amount, payment.frequency),
+      monthly: rates ? convert(native, payment.currency, displayCurrency, rates) : native,
       next: nextChargeDate(payment, today),
       source: paymentSources.find((source) => source.id === payment.payment_source_id) || null,
-    }));
+      };
+    });
     withDerived.sort((a, b) => {
       switch (sortKey) {
         case 'name':
@@ -50,7 +50,7 @@ export default function Subscriptions() {
     });
     return withDerived;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recurringPayments, paymentSources, rates, displayCurrency, sortKey, sortDir]);
+  }, [recurringPayments, paymentSources, bills, rates, displayCurrency, sortKey, sortDir]);
 
   const total = rates
     ? rows.reduce((sum, row) => sum + row.monthly, 0)
@@ -136,7 +136,14 @@ export default function Subscriptions() {
                   onClick={() => openEdit(payment)}
                   className="border-b border-line cursor-pointer hover:bg-hover transition-colors"
                 >
-                  <td className="px-4 py-3 text-sm font-semibold">{payment.name}</td>
+                  <td className="px-4 py-3 text-sm font-semibold">
+                    {payment.name}
+                    {payment.kind === 'bill' && (
+                      <span className="ml-2 rounded-full border-[1.5px] border-line px-2 py-px text-[11px] font-semibold text-ink-soft whitespace-nowrap">
+                        bill · {isVariable(payment) ? 'varies' : 'fixed'}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     <span
                       className="inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap"
@@ -150,6 +157,7 @@ export default function Subscriptions() {
                   </td>
                   <td className="px-4 py-3 text-right font-mono tnum whitespace-nowrap">
                     <span className="font-medium text-sm">
+                      {payment.kind === 'bill' && isVariable(payment) ? '~' : ''}
                       {formatMoney(payment.amount, payment.currency)}
                     </span>{' '}
                     <span className="text-[11px] font-sans font-medium text-muted">
@@ -181,7 +189,8 @@ export default function Subscriptions() {
       </div>
       <p className="text-xs text-muted mt-2.5">
         “Billed” is each subscription in its own currency; “/ month” normalizes the billing cycle
-        and converts to {displayCurrency}. Click a row to edit.
+        and converts to {displayCurrency}. A bill that varies shows its last bill (~), and its / month
+        is this year&apos;s bills averaged. Click a row to edit.
       </p>
     </section>
   );

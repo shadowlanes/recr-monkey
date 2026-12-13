@@ -38,8 +38,25 @@ Two apps in one repo, deployed separately:
   is `ON DELETE SET NULL`: deleting a source detaches, never deletes payments.
 - `recurring_payments` — name, amount, **currency** (billing currency, kept
   native), frequency (`weekly|monthly|4weeks|yearly`), nullable
-  `payment_source_id` and `category`, `start_date`.
+  `payment_source_id` and `category`, `start_date`, `kind`
+  (`subscription|bill`) and `amount_type` (`fixed|variable`; only bills
+  vary, the service forces subscriptions to `fixed`).
+- `bill_amounts` — posted bills of variable bills: `payment_id`, `due_date`,
+  `amount` (payment's currency), one per payment per due date (posting again
+  replaces it). Cascades with the payment.
 - `user_preferences` — `display_currency` per user.
+
+### Bills (variable amounts)
+
+A variable bill's `recurring_payments.amount` is always its bill with the
+latest due date (`BillService` keeps it in sync on post/delete; creating one
+records its first bill on `start_date`; editing its amount corrects the latest
+bill). So upcoming charges use the last bill, marked as an estimate unless a
+bill was posted for that exact date. Totals use `lib/bills.ts`: a variable
+bill's calendar year = bills posted this year + each other charge (projected
+back to January for one that started mid-year) at this year's average, or the
+last bill if none this year; its monthly cost is that / 12. Fixed amounts stay
+`monthlyAmount × 12`, so the hero's year is still monthly × 12.
 
 ### Multi-currency model (the key invariant)
 
@@ -67,15 +84,17 @@ members; avoid free functions and static methods. The one exception is
   is one `DATABASE_URL` (no `DB_HOST`-style vars; `pg` itself reads none).
 - `db/` — `Database` (pool + DATE/NUMERIC parsers), `MigrationRunner`
   (better-auth tables, then `migrations/*.sql`), and one
-  repository per table (`SubscriptionRepository`, `PaymentSourceRepository`,
+  repository per table (`SubscriptionRepository`, `BillRepository`, `PaymentSourceRepository`,
   `PreferencesRepository`, `ApiKeyRepository`, `OAuthRepository` for the
   OAuth provider's consent/token tables). All SQL lives here; every query is user-scoped.
 - `services/` — the only place business logic lives: `SubscriptionService`
-  (CRUD, validation, upcoming charges, spend summary), `PaymentSourceService`,
+  (CRUD, validation, upcoming charges, spend summary), `BillService` (posted
+  bills, keeps a variable bill's amount = its latest bill), `PaymentSourceService`,
   `PreferencesService`, `ApiKeyService`, `RatesService` (24h cache). Every
   method takes `userId` first. Input is validated by `InputSchema` (a zod
   schema whose `parse` throws a 400 `ServiceError` naming the field).
   Controllers and MCP tools are thin wrappers; add behaviour here.
+  `services/testing/MemoryRepositories.ts` holds the in-memory fakes.
 - `auth/` — `AuthFactory` (better-auth instance with `jwt()` + `mcp()`),
   `OAuthTokenVerifier` (JWT access tokens: our JWKS, issuer, `/mcp`
   audience, expiry), `PrincipalResolver` (the single place a caller is
@@ -88,11 +107,13 @@ members; avoid free functions and static methods. The one exception is
   ServiceError mapping), one controller per route group in `controllers/`,
   `CorsPolicy`, and `HttpServer`, which owns the (load-bearing) mount order.
 - `mcp/` — `McpServerFactory` (tool definitions; write tools only when
-  `canWrite`), `McpController` (stateless transport, bearer-only).
+  `canWrite`; bills: `post_bill`, `list_bills`), `McpController` (stateless
+  transport, bearer-only).
 - `openapi/OpenApiDocument.ts` — `/openapi.json`, bodies from the zod schemas.
-- `lib/money.ts`, `lib/upcoming.ts` — **duplicated** from `src/web/app/lib`.
-  Change both copies together; both are unit-tested. `upcoming.ts` must stay
-  byte-identical (`diff` the two); the web `money.ts` adds formatting extras.
+- `lib/money.ts`, `lib/upcoming.ts`, `lib/bills.ts` — **duplicated** from
+  `src/web/app/lib`. Change both copies together; both are unit-tested.
+  `upcoming.ts` and `bills.ts` must stay byte-identical (`diff` the two); the
+  web `money.ts` adds formatting extras.
 - Unit tests sit next to the code (`*.test.ts`, `node:test`); services are
   tested against in-memory fake repositories.
 
@@ -111,20 +132,27 @@ members; avoid free functions and static methods. The one exception is
   `components/ui/logo.tsx` — re-render the .ico/.png with `rsvg-convert` +
   `magick` if the mark changes. `manifest.ts` → `/manifest.webmanifest`.
 - `dashboard/layout.tsx` — server layout (metadata) wrapping
-  `dashboard-gate.tsx`: auth gate, providers (Data, Settings, PaymentDialog)
+  `dashboard-gate.tsx`: auth gate, providers (Data, Settings, BillDialog, PaymentDialog)
   and the header shell (nav, currency switch, + Add, account menu).
-- `dashboard/page.tsx` — Overview: spend hero, 30-day agenda, category bar.
+- `dashboard/page.tsx` — Overview: spend hero (with the year's
+  subscriptions / bills / estimated split once there are bills), 30-day
+  agenda (`~` estimates + Post bill), category bar, "Bills in {year}" card.
 - `dashboard/subscriptions/page.tsx` — sortable table, rows open edit dialog.
 - `dashboard/settings/page.tsx` — payment sources CRUD + display currency.
 - `dashboard/settings/ai-access.tsx` — API keys and connected assistants.
 - `authorize/page.tsx` — public OAuth consent screen (sign-in if needed, then
   Allow/Cancel). Must not redirect signed-in users away.
 - `dashboard/payment-dialog.tsx` — global quick-add/edit dialog (context:
-  `usePaymentDialog().openAdd/openEdit`), inline source creation, 2-step delete.
-- `contexts/data-context.tsx` — payments + sources CRUD state over the API.
+  `usePaymentDialog().openAdd/openEdit`), Subscription/Bill + Fixed/Varies,
+  inline source creation, 2-step delete.
+- `dashboard/bill-dialog.tsx` — "Post a bill" dialog (`useBillDialog().openPost`):
+  amount + due date, this year's chart and stats, recent bills (2-step remove).
+- `contexts/data-context.tsx` — payments, sources and posted bills over the API.
 - `contexts/settings-context.tsx` — rates + display currency (optimistic,
   localStorage warm start, persisted via /api/preferences).
 - `lib/money.ts` — convert / monthlyAmount / formatMoney. Pure, unit-tested.
+- `lib/bills.ts` — a variable bill's year and monthly cost (shared with the
+  backend); `lib/bill-groups.ts` groups bills by payment.
 - `lib/upcoming.ts` — next-charge-date math (month-end clamping, Feb 29),
   windowed charge generator, `parseDateOnly`/`formatDateOnly` (local
   YYYY-MM-DD; never `toISOString()`). Pure, unit-tested.

@@ -4,7 +4,10 @@ import { useMemo } from 'react';
 import { useData } from '../contexts/data-context';
 import { useSettings } from '../contexts/settings-context';
 import { usePaymentDialog } from './payment-dialog';
-import { convert, monthlyAmount, formatMoney, FREQUENCY_LABEL } from '../lib/money';
+import { useBillDialog } from './bill-dialog';
+import { convert, formatMoney, FREQUENCY_LABEL } from '../lib/money';
+import { billOn, billYear, isVariable, monthlyEquivalent } from '../lib/bills';
+import { groupBills } from '../lib/bill-groups';
 import { upcomingCharges, startOfDay } from '../lib/upcoming';
 import { categoryColor, categoryInk, categoryLabel, categorySoft } from '../lib/categories';
 import DateTile from '../components/ui/date-tile';
@@ -12,28 +15,45 @@ import EmptyState from '../components/ui/empty-state';
 import Button from '../components/ui/button';
 import LoadingAnimation from '../components/loading-animation';
 
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
 export default function Overview() {
-  const { recurringPayments, isLoading, error } = useData();
+  const { recurringPayments, bills, isLoading, error } = useData();
   const { rates, displayCurrency } = useSettings();
   const { openAdd, openEdit } = usePaymentDialog();
+  const { openPost } = useBillDialog();
 
   const today = startOfDay(new Date());
+  const year = new Date().getFullYear();
+  const billsByPayment = useMemo(() => groupBills(bills), [bills]);
+
+  // Native monthly cost of each payment: a variable bill counts its year / 12.
+  const monthlyNative = useMemo(
+    () =>
+      new Map(
+        recurringPayments.map((payment) => [
+          payment.id,
+          monthlyEquivalent(payment, billsByPayment.get(payment.id) ?? [], year),
+        ]),
+      ),
+    [recurringPayments, billsByPayment, year],
+  );
 
   // Monthly total in the display currency
   const monthlyTotal = useMemo(() => {
     if (!rates) return null;
     return recurringPayments.reduce(
       (total, payment) =>
-        total + convert(monthlyAmount(payment.amount, payment.frequency), payment.currency, displayCurrency, rates),
+        total + convert(monthlyNative.get(payment.id) ?? 0, payment.currency, displayCurrency, rates),
       0,
     );
-  }, [recurringPayments, rates, displayCurrency]);
+  }, [recurringPayments, monthlyNative, rates, displayCurrency]);
 
   // Native monthly subtotals per billing currency, largest first
   const perCurrency = useMemo(() => {
     const totals = new Map<string, number>();
     for (const payment of recurringPayments) {
-      const monthly = monthlyAmount(payment.amount, payment.frequency);
+      const monthly = monthlyNative.get(payment.id) ?? 0;
       totals.set(payment.currency, (totals.get(payment.currency) || 0) + monthly);
     }
     const entries = [...totals.entries()];
@@ -43,19 +63,25 @@ export default function Overview() {
       );
     }
     return entries;
-  }, [recurringPayments, rates]);
+  }, [recurringPayments, monthlyNative, rates]);
 
+  // Each charge in the next 30 days. A variable bill uses the bill posted for
+  // that date, else its last bill (an estimate).
   const charges = useMemo(
-    () => upcomingCharges(recurringPayments, 30, today),
+    () =>
+      upcomingCharges(recurringPayments, 30, today).map(({ payment, date }) => {
+        const variable = payment.kind === 'bill' && isVariable(payment);
+        const posted = variable ? billOn(billsByPayment.get(payment.id) ?? [], date) : undefined;
+        return { payment, date, amount: posted?.amount ?? payment.amount, variable, estimated: variable && !posted };
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [recurringPayments],
+    [recurringPayments, billsByPayment],
   );
 
   const chargesTotal = useMemo(() => {
     if (!rates) return null;
     return charges.reduce(
-      (total, charge) =>
-        total + convert(charge.payment.amount, charge.payment.currency, displayCurrency, rates),
+      (total, charge) => total + convert(charge.amount, charge.payment.currency, displayCurrency, rates),
       0,
     );
   }, [charges, rates, displayCurrency]);
@@ -65,18 +91,36 @@ export default function Overview() {
     if (!rates) return [];
     const totals = new Map<string, number>();
     for (const payment of recurringPayments) {
-      const monthly = convert(
-        monthlyAmount(payment.amount, payment.frequency),
-        payment.currency,
-        displayCurrency,
-        rates,
-      );
+      const monthly = convert(monthlyNative.get(payment.id) ?? 0, payment.currency, displayCurrency, rates);
       const key = categoryLabel(payment.category);
       totals.set(key, (totals.get(key) || 0) + monthly);
     }
     return [...totals.entries()].sort((a, b) => b[1] - a[1]);
-  }, [recurringPayments, rates, displayCurrency]);
+  }, [recurringPayments, monthlyNative, rates, displayCurrency]);
   const categoriesSum = categories.reduce((sum, [, amount]) => sum + amount, 0);
+
+  // Bills over this calendar year, in the display currency, largest first
+  const billRows = useMemo(() => {
+    if (!rates) return [];
+    return recurringPayments
+      .filter((payment) => payment.kind === 'bill')
+      .map((payment) => {
+        const stats = billYear(payment, billsByPayment.get(payment.id) ?? [], year);
+        const toDisplay = (amount: number) => convert(amount, payment.currency, displayCurrency, rates);
+        return {
+          payment,
+          stats,
+          actual: toDisplay(stats.actual),
+          estimated: toDisplay(stats.estimated),
+          total: toDisplay(stats.total),
+        };
+      })
+      .sort((a, b) => b.total - a.total);
+  }, [recurringPayments, billsByPayment, year, rates, displayCurrency]);
+  const billsActual = billRows.reduce((sum, row) => sum + row.actual, 0);
+  const billsEstimated = billRows.reduce((sum, row) => sum + row.estimated, 0);
+  const billCount = recurringPayments.filter((payment) => payment.kind === 'bill').length;
+  const subscriptionCount = recurringPayments.length - billCount;
 
   // The biggest yearly renewal in the window: easy to forget, worth a heads-up
   const bigRenewal = useMemo(() => {
@@ -84,7 +128,7 @@ export default function Overview() {
     let best: { charge: (typeof charges)[number]; converted: number } | null = null;
     for (const charge of charges) {
       if (charge.payment.frequency !== 'yearly') continue;
-      const converted = convert(charge.payment.amount, charge.payment.currency, displayCurrency, rates);
+      const converted = convert(charge.amount, charge.payment.currency, displayCurrency, rates);
       if (!best || converted > best.converted) best = { charge, converted };
     }
     return best ? { ...best, share: Math.round((best.converted / chargesTotal) * 100) } : null;
@@ -108,6 +152,10 @@ export default function Overview() {
     );
   }
 
+  const money = (amount: number | null) => (amount === null ? '…' : formatMoney(amount, displayCurrency));
+  const nativeAmount = (charge: (typeof charges)[number]) =>
+    `${charge.estimated ? '~' : ''}${formatMoney(charge.amount, charge.payment.currency)}`;
+
   return (
     <div>
       {error && (
@@ -125,19 +173,52 @@ export default function Overview() {
         <div className="relative flex-[999_1_420px] min-w-0">
           <p className="font-semibold text-[15px] text-ink-soft mb-2.5">Hey! You spend about</p>
           <p className="font-display font-extrabold tnum leading-[0.95] tracking-[-0.035em] text-[clamp(44px,8vw,84px)]">
-            {monthlyTotal === null ? '…' : formatMoney(monthlyTotal, displayCurrency)}
+            {money(monthlyTotal)}
             <span className="font-sans font-semibold text-[clamp(15px,2vw,20px)] tracking-normal text-ink-soft ml-2.5">
               a month
             </span>
           </p>
-          <p className="text-[15px] text-ink-soft mt-4">
-            That&apos;s{' '}
-            <b className="font-mono font-medium tnum text-ink">
-              {monthlyTotal === null ? '…' : formatMoney(monthlyTotal * 12, displayCurrency)}
-            </b>{' '}
-            a year across <b className="font-mono font-medium tnum text-ink">{recurringPayments.length}</b>{' '}
-            subscription{recurringPayments.length === 1 ? '' : 's'}.
-          </p>
+          {billCount === 0 ? (
+            <p className="text-[15px] text-ink-soft mt-4">
+              That&apos;s{' '}
+              <b className="font-mono font-medium tnum text-ink">
+                {money(monthlyTotal === null ? null : monthlyTotal * 12)}
+              </b>{' '}
+              a year across <b className="font-mono font-medium tnum text-ink">{recurringPayments.length}</b>{' '}
+              subscription{recurringPayments.length === 1 ? '' : 's'}.
+            </p>
+          ) : (
+            <>
+              <p className="text-[15px] text-ink-soft mt-4">
+                In {year} that comes to{' '}
+                <b className="font-mono font-medium tnum text-ink">
+                  {money(monthlyTotal === null ? null : monthlyTotal * 12)}
+                </b>{' '}
+                across {plural(subscriptionCount, 'subscription')} and {plural(billCount, 'bill')}.
+              </p>
+              {rates && (
+                <div className="flex flex-wrap gap-2 mt-4.5 text-[13px]">
+                  {subscriptionCount > 0 && (
+                    <span className="rounded-full bg-hero-chip px-3.5 py-1.5">
+                      Subscriptions{' '}
+                      <b className="font-mono font-medium tnum">
+                        {money((monthlyTotal ?? 0) * 12 - billsActual - billsEstimated)}
+                      </b>
+                    </span>
+                  )}
+                  <span className="rounded-full bg-hero-chip px-3.5 py-1.5">
+                    Bills <b className="font-mono font-medium tnum">{money(billsActual)}</b>
+                  </span>
+                  {billsEstimated > 0 && (
+                    <span className="rounded-full border-[1.5px] border-dashed border-accent px-3.5 py-1">
+                      Bills still to come, est.{' '}
+                      <b className="font-mono font-medium tnum">{money(billsEstimated)}</b>
+                    </span>
+                  )}
+                </div>
+              )}
+            </>
+          )}
           {perCurrency.length > 1 && (
             <div className="flex flex-wrap items-center gap-2 mt-5">
               <span className="text-[13px] text-ink-soft font-medium">billed as</span>
@@ -170,16 +251,15 @@ export default function Overview() {
                 <span className="block text-[12.5px] text-muted font-medium">Next up</span>
                 <span className="block font-bold truncate">{charges[0].payment.name}</span>
               </span>
-              <span className="font-mono tnum font-medium">
-                {formatMoney(charges[0].payment.amount, charges[0].payment.currency)}
-              </span>
+              <span className="font-mono tnum font-medium">{nativeAmount(charges[0])}</span>
             </button>
             <div className="bg-hero-chip rounded-[22px] px-4.5 py-3.5 flex justify-between gap-3 text-[13.5px] text-ink-soft whitespace-nowrap">
               <span>
                 Next 30 days · {charges.length} charge{charges.length === 1 ? '' : 's'}
               </span>
               <b className="font-mono font-medium tnum text-ink">
-                {chargesTotal === null ? '…' : formatMoney(chargesTotal, displayCurrency)}
+                {charges.some((charge) => charge.estimated) ? '≈ ' : ''}
+                {money(chargesTotal)}
               </b>
             </div>
           </div>
@@ -200,50 +280,75 @@ export default function Overview() {
                 const isToday = charge.date.getTime() === today.getTime();
                 const converted =
                   rates && charge.payment.currency !== displayCurrency
-                    ? convert(charge.payment.amount, charge.payment.currency, displayCurrency, rates)
+                    ? convert(charge.amount, charge.payment.currency, displayCurrency, rates)
                     : null;
+                const note = [
+                  charge.estimated ? 'last bill' : charge.variable ? 'posted' : null,
+                  converted !== null ? `≈ ${formatMoney(converted, displayCurrency)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
                 return (
-                  <button
+                  <div
                     key={`${charge.payment.id}-${charge.date.toISOString()}`}
-                    type="button"
-                    onClick={() => openEdit(charge.payment)}
-                    className="w-full grid grid-cols-[56px_1fr_auto] items-center gap-4 px-3.5 py-2.5 rounded-[20px] text-left cursor-pointer hover:bg-hover transition-colors max-sm:gap-3"
+                    className="flex items-center rounded-[20px] hover:bg-hover transition-colors"
                   >
-                    <DateTile date={charge.date} highlight={isToday} category={charge.payment.category} />
-                    <span className="min-w-0">
-                      <span className="block font-bold text-[15.5px] truncate">{charge.payment.name}</span>
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[12.5px] text-muted">
-                        <span>
-                          {isToday
-                            ? 'today'
-                            : charge.date.toLocaleDateString('en-IN', { weekday: 'short' }).toLowerCase()}
+                    <button
+                      type="button"
+                      onClick={() => openEdit(charge.payment)}
+                      className="flex-1 min-w-0 grid grid-cols-[56px_1fr_auto] items-center gap-4 px-3.5 py-2.5 rounded-[20px] text-left cursor-pointer max-sm:gap-3"
+                    >
+                      <DateTile date={charge.date} highlight={isToday} category={charge.payment.category} />
+                      <span className="min-w-0">
+                        <span className="block font-bold text-[15.5px] truncate">{charge.payment.name}</span>
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[12.5px] text-muted">
+                          <span>
+                            {isToday
+                              ? 'today'
+                              : charge.date.toLocaleDateString('en-IN', { weekday: 'short' }).toLowerCase()}
+                          </span>
+                          <span
+                            className="rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold"
+                            style={{
+                              background: categorySoft(charge.payment.category),
+                              color: categoryInk(charge.payment.category),
+                            }}
+                          >
+                            {categoryLabel(charge.payment.category)}
+                          </span>
+                          {charge.payment.kind === 'bill' && (
+                            <span className="rounded-full border-[1.5px] border-line px-2 py-px text-[11.5px] font-semibold text-ink-soft">
+                              bill · {charge.variable ? 'varies' : 'fixed'}
+                            </span>
+                          )}
+                          <span>{FREQUENCY_LABEL[charge.payment.frequency].toLowerCase()}</span>
                         </span>
-                        <span
-                          className="rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold"
-                          style={{
-                            background: categorySoft(charge.payment.category),
-                            color: categoryInk(charge.payment.category),
-                          }}
-                        >
-                          {categoryLabel(charge.payment.category)}
-                        </span>
-                        <span>{FREQUENCY_LABEL[charge.payment.frequency].toLowerCase()}</span>
                       </span>
-                    </span>
-                    <span className="text-right font-mono tnum">
-                      <span className="block font-medium text-[15.5px]">
-                        {formatMoney(charge.payment.amount, charge.payment.currency)}
+                      <span className="text-right font-mono tnum">
+                        <span className="block font-medium text-[15.5px]">{nativeAmount(charge)}</span>
+                        {note && <span className="block text-xs text-muted mt-0.5">{note}</span>}
                       </span>
-                      {converted !== null && (
-                        <span className="block text-xs text-muted mt-0.5">
-                          ≈ {formatMoney(converted, displayCurrency)}
-                        </span>
-                      )}
-                    </span>
-                  </button>
+                    </button>
+                    {charge.estimated && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="mr-3 shrink-0"
+                        onClick={() => openPost(charge.payment, charge.date)}
+                        aria-label={`Post a bill for ${charge.payment.name}`}
+                      >
+                        Post bill
+                      </Button>
+                    )}
+                  </div>
                 );
               })}
             </div>
+          )}
+          {charges.some((charge) => charge.estimated) && (
+            <p className="text-xs text-muted mt-2.5 mx-1.5">
+              Bills that vary show <b className="text-ink">~</b> and use your last bill until the new one is posted.
+            </p>
           )}
         </section>
 
@@ -295,6 +400,53 @@ export default function Overview() {
             </section>
           )}
 
+          {billRows.length > 0 && (
+            <section aria-labelledby="bills-year-heading">
+              <h2 id="bills-year-heading" className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
+                Bills in {year}
+              </h2>
+              <div className="card px-5.5 py-4">
+                <ul>
+                  {billRows.map(({ payment, stats, total, estimated }) => {
+                    const native = (amount: number) => formatMoney(amount, payment.currency);
+                    const pending = Math.max(0, stats.expected - stats.posted);
+                    const detail = isVariable(payment)
+                      ? [
+                          `Varies · ${stats.posted} posted`,
+                          pending > 0
+                            ? `${pending} est. at ${stats.posted > 0 ? 'avg' : 'last bill'} ${native(stats.average)}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(', ')
+                      : `Fixed · ${native(payment.amount)} ${FREQUENCY_LABEL[payment.frequency].toLowerCase()}`;
+                    return (
+                      <li
+                        key={payment.id}
+                        className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 py-2.5 border-b border-line"
+                      >
+                        <span className="font-bold text-[14.5px] min-w-0 truncate">{payment.name}</span>
+                        <span className="font-mono tnum text-sm text-right">{formatMoney(total, displayCurrency)}</span>
+                        <span className="text-[12.5px] text-muted">{detail}</span>
+                        <span className="font-mono tnum text-xs text-muted text-right">
+                          {estimated > 0 ? `${formatMoney(estimated, displayCurrency)} est.` : ''}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="flex justify-between pt-3 font-bold">
+                  <span>All bills</span>
+                  <span className="font-mono font-medium tnum">{money(billsActual + billsEstimated)}</span>
+                </p>
+                <p className="text-[12.5px] leading-snug text-muted mt-2.5">
+                  Posted bills count as they are. Charges without one are estimated from this year&apos;s
+                  average for that bill.
+                </p>
+              </div>
+            </section>
+          )}
+
           {bigRenewal && (
             <section aria-labelledby="big-one-heading" className="bg-note rounded-[28px] p-5.5 flex gap-3.5 items-start">
               <span aria-hidden className="shrink-0 w-10 h-10 rounded-[14px] bg-surface text-note-ink flex items-center justify-center">
@@ -311,9 +463,7 @@ export default function Overview() {
                     {bigRenewal.charge.date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                   </b>{' '}
                   —{' '}
-                  <b className="font-mono font-medium tnum">
-                    {formatMoney(bigRenewal.charge.payment.amount, bigRenewal.charge.payment.currency)}
-                  </b>
+                  <b className="font-mono font-medium tnum">{nativeAmount(bigRenewal.charge)}</b>
                   . That&apos;s {bigRenewal.share}% of the next 30 days.
                 </p>
               </div>

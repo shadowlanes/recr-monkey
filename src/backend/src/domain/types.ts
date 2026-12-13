@@ -1,6 +1,7 @@
 // Row shapes as the API returns them. DATE columns arrive as 'YYYY-MM-DD'
 // strings and NUMERIC as numbers (see db/Database.ts).
 
+import type { AmountType, PaymentKind } from '../lib/bills.ts';
 import type { Frequency } from '../lib/money.ts';
 
 export type CreatedVia = 'web' | 'api' | 'mcp';
@@ -26,6 +27,10 @@ export interface Subscription {
   payment_source_id: string | null;
   start_date: string;
   category: string | null;
+  /** A subscription, or a bill (utilities and the like). */
+  kind: PaymentKind;
+  /** 'variable' only for bills: amount is then the latest posted bill. */
+  amount_type: AmountType;
   created_via: CreatedVia;
   created_at: string;
 }
@@ -33,8 +38,26 @@ export interface Subscription {
 /** The fields a user sets on a subscription. */
 export type SubscriptionFields = Pick<
   Subscription,
-  'name' | 'amount' | 'currency' | 'frequency' | 'start_date' | 'payment_source_id' | 'category'
+  | 'name'
+  | 'amount'
+  | 'currency'
+  | 'frequency'
+  | 'start_date'
+  | 'payment_source_id'
+  | 'category'
+  | 'kind'
+  | 'amount_type'
 >;
+
+/** One posted bill of a variable bill, in the payment's billing currency. */
+export interface BillAmount {
+  id: string;
+  user_id: string;
+  payment_id: string;
+  due_date: string;
+  amount: number;
+  created_at: string;
+}
 
 /** The fields a user sets on a payment source. */
 export type PaymentSourceFields = Pick<PaymentSource, 'name' | 'type' | 'identifier'>;

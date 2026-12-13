@@ -7,6 +7,7 @@ import { useAuth } from '../components/auth/auth-provider';
 import { DataProvider } from '../contexts/data-context';
 import { SettingsProvider, useSettings } from '../contexts/settings-context';
 import { PaymentDialogProvider, usePaymentDialog } from './payment-dialog';
+import { BillDialogProvider } from './bill-dialog';
 import { DISPLAY_CURRENCIES } from '../lib/money';
 import Button from '../components/ui/button';
 import Logo from '../components/ui/logo';
@@ -154,9 +155,11 @@ export default function DashboardGate({ children }: { children: React.ReactNode 
   return (
     <DataProvider>
       <SettingsProvider>
-        <PaymentDialogProvider>
-          <DashboardShell>{children}</DashboardShell>
-        </PaymentDialogProvider>
+        <BillDialogProvider>
+          <PaymentDialogProvider>
+            <DashboardShell>{children}</DashboardShell>
+          </PaymentDialogProvider>
+        </BillDialogProvider>
       </SettingsProvider>
     </DataProvider>
   );

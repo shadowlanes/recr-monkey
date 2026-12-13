@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { billInput } from '../services/BillService.ts';
 import { paymentSourceInput } from '../services/PaymentSourceService.ts';
 import { subscriptionInput } from '../services/SubscriptionService.ts';
 
@@ -49,7 +50,23 @@ export class OpenApiDocument {
               start_date: { type: 'string', example: '2026-01-15' },
               payment_source_id: { type: 'string', nullable: true },
               category: { type: 'string', nullable: true },
+              kind: { type: 'string', enum: ['subscription', 'bill'] },
+              amount_type: {
+                type: 'string',
+                enum: ['fixed', 'variable'],
+                description: 'variable (bills only): amount is the latest posted bill',
+              },
               created_via: { type: 'string', enum: ['web', 'api', 'mcp'] },
+            },
+          },
+          BillInput: this.#schema(billInput.zod),
+          Bill: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              payment_id: { type: 'string' },
+              due_date: { type: 'string', example: '2027-01-09' },
+              amount: { type: 'number', description: 'Billing currency of the payment' },
             },
           },
           PaymentSourceInput: this.#schema(paymentSourceInput.zod),
@@ -81,6 +98,12 @@ export class OpenApiDocument {
                     currency: { type: 'string' },
                     amount_in_display_currency: { type: 'number' },
                     category: { type: 'string', nullable: true },
+                    kind: { type: 'string', enum: ['subscription', 'bill'] },
+                    amount_type: { type: 'string', enum: ['fixed', 'variable'] },
+                    estimated: {
+                      type: 'boolean',
+                      description: 'A variable bill with no bill posted for this date: amount is its last bill',
+                    },
                   },
                 },
               },
@@ -90,9 +113,19 @@ export class OpenApiDocument {
             type: 'object',
             properties: {
               display_currency: { type: 'string' },
-              subscription_count: { type: 'integer' },
+              subscription_count: { type: 'integer', description: 'Every recurring payment, bills included' },
+              bill_count: { type: 'integer' },
               monthly_total: { type: 'number' },
               yearly_total: { type: 'number' },
+              year: { type: 'integer', description: 'Calendar year variable bills are projected over' },
+              yearly_breakdown: {
+                type: 'object',
+                properties: {
+                  subscriptions: { type: 'number' },
+                  bills: { type: 'number', description: 'Fixed bills plus variable bills posted this year' },
+                  bills_estimated: { type: 'number', description: "Variable bills' other charges at this year's average" },
+                },
+              },
               by_category: {
                 type: 'array',
                 items: {
@@ -147,6 +180,43 @@ export class OpenApiDocument {
             summary: 'Permanently delete a subscription',
             parameters: [ID_PARAM],
             responses: { '200': this.#ok('Deleted', { nullable: true }), ...ERRORS },
+          },
+        },
+        '/api/bills': {
+          get: {
+            summary: 'List posted bills of variable bills, newest due date first',
+            parameters: [
+              { name: 'payment_id', in: 'query', schema: { type: 'string' } },
+              { name: 'year', in: 'query', schema: { type: 'integer', minimum: 2000, maximum: 2100 } },
+            ],
+            responses: { '200': this.#ok('Bills', this.#arrayOf('Bill')), '400': ERRORS['400'], '401': ERRORS['401'] },
+          },
+          post: {
+            summary: "Post a variable bill's amount for a due date (replaces one already posted for that date)",
+            requestBody: this.#jsonBody({ $ref: '#/components/schemas/BillInput' }),
+            responses: {
+              '200': this.#ok('The bill and its payment, amount synced to the latest bill', {
+                type: 'object',
+                properties: {
+                  bill: { $ref: '#/components/schemas/Bill' },
+                  subscription: { $ref: '#/components/schemas/Subscription' },
+                },
+              }),
+              ...ERRORS,
+            },
+          },
+        },
+        '/api/bills/{id}': {
+          delete: {
+            summary: "Delete a posted bill; the payment's amount falls back to its latest remaining bill",
+            parameters: [ID_PARAM],
+            responses: {
+              '200': this.#ok('Deleted', {
+                type: 'object',
+                properties: { subscription: { $ref: '#/components/schemas/Subscription' } },
+              }),
+              ...ERRORS,
+            },
           },
         },
         '/api/payment-sources': {
