@@ -159,6 +159,7 @@ members; avoid free functions and static methods. The one exception is
 # Frontend (src/web)
 npm run dev          # next dev --turbopack on :3000
 npm run build        # production build (verify before committing)
+npm run typecheck    # TypeScript 7 (native) check; Next/ESLint/ts-jest still use TS 6.0
 npx jest             # unit tests (lib/*, api-client with mocked fetch)
 npm run lint         # eslint (flat config; build output ignored)
 npx knip             # dead code (backend too; both should report nothing)
@@ -167,7 +168,7 @@ npm run e2e:ui       # same, in Playwright's UI mode
 
 # Backend (src/backend)
 npm run dev          # loads .env, runs on :3001
-npm run typecheck    # tsc --noEmit (Node runs the .ts directly; no build)
+npm run typecheck    # TypeScript 7 tsc --noEmit (Node runs the .ts directly; no build)
 npm test             # node:test unit tests (lib, services, consent token)
 npm run e2e:cleanup  # delete leftover e2e-…@test.local users (the suite does this itself)
 
@@ -233,6 +234,12 @@ prefer it to browser-driving by hand for regression checks.
 
 - A transient Turbopack error ("next/font/google queries have exactly one
   entry") can appear on stale caches — `rm -rf .next` and rebuild.
+- **TypeScript versions differ by app.** Backend: TypeScript 7 (it only
+  typechecks). Web: `typescript` is 6.0.x because eslint-config-next (<6.1)
+  and ts-jest (<7) load it as a library; TypeScript 7 sits beside it as
+  `typescript-native` for `npm run typecheck`. Move the web to 7 once those
+  ranges allow it. ESLint is held on 9.x for the same reason
+  (eslint-plugin-react/import/jsx-a11y).
 - Git: user prefers commits **without** Claude co-author attribution.
 
 ## Not built yet (ideas discussed)
