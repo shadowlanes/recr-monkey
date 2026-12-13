@@ -15,11 +15,6 @@ services:
     ports:
       - "3001:3001"
     environment:
-      - DB_HOST=host.docker.internal
-      - DB_PORT=5432
-      - DB_USER=user
-      - DB_PASSWORD=password
-      - DB_NAME=recr_monkey_db
       - PORT=3001
       - DATABASE_URL=postgresql://user:password@host.docker.internal:5432/recr_monkey_db
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-your-secret-key-change-in-production}

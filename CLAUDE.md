@@ -63,7 +63,8 @@ members; avoid free functions and static methods. The one exception is
 - `main.ts` → `Application.ts` — the composition root: builds config, pool,
   repositories, services, auth and controllers once and wires them. Scripts
   in `scripts/` reuse `Application` for the same services.
-- `config/AppConfig.ts` — every env var, read in one place.
+- `config/AppConfig.ts` — every env var, read in one place. The database
+  is one `DATABASE_URL` (no `DB_HOST`-style vars; `pg` itself reads none).
 - `db/` — `Database` (pool + DATE/NUMERIC parsers), `MigrationRunner`
   (better-auth tables, then `migrations/*.sql`), and one
   repository per table (`SubscriptionRepository`, `PaymentSourceRepository`,
@@ -240,6 +241,9 @@ prefer it to browser-driving by hand for regression checks.
   `typescript-native` for `npm run typecheck`. Move the web to 7 once those
   ranges allow it. ESLint is held on 9.x for the same reason
   (eslint-plugin-react/import/jsx-a11y).
+- The backend image has no npm (it is removed to keep the image lean and
+  scanner-clean): run scripts in a container with `node scripts/x.ts`, not
+  `npm run`.
 - Git: user prefers commits **without** Claude co-author attribution.
 
 ## Not built yet (ideas discussed)
