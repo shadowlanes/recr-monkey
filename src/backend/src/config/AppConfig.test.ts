@@ -26,7 +26,7 @@ describe('AppConfig', () => {
 
   it('reads deployed URLs without a trailing slash and keeps localhost allowed', () => {
     const config = new AppConfig({
-      NEXT_PUBLIC_URL: 'https://recr.example.com/',
+      FRONTEND_URL: 'https://recr.example.com/',
       BETTER_AUTH_URL: 'https://api.recr.example.com/',
     });
     assert.equal(config.webUrl, 'https://recr.example.com');

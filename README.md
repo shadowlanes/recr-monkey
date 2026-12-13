@@ -180,7 +180,7 @@ GOOGLE_REDIRECT_URI=http://localhost:3001/api/auth/callback/google
 # Better Auth
 BETTER_AUTH_SECRET=your-random-secret-key
 BETTER_AUTH_URL=http://localhost:3001   # public origin of the API
-NEXT_PUBLIC_URL=http://localhost:3000   # public origin of the web app (CORS, consent page)
+FRONTEND_URL=http://localhost:3000      # public origin of the web app (CORS, consent page)
 TZ=Asia/Kolkata                         # what "today" means for upcoming charges
 ```
 
@@ -239,6 +239,6 @@ migration; add a new numbered file.
 
 ### CORS Configuration
 
-The web app's API accepts credentialed requests from `NEXT_PUBLIC_URL` and
+The web app's API accepts credentialed requests from `FRONTEND_URL` and
 `http://localhost:3000`. `/mcp` and the OAuth discovery, token and
 registration endpoints accept any origin and never use cookies.
