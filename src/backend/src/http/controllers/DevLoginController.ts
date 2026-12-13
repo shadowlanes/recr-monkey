@@ -1,0 +1,56 @@
+import express from 'express';
+import type { Auth } from '../../auth/AuthFactory.ts';
+import { Controller } from '../Controller.ts';
+
+/**
+ * The fixed password dev-login accounts really have. It is in the source, so
+ * an instance holding such accounts must never be public.
+ */
+export const DEV_PASSWORD = 'dev-bypass-password-not-secret';
+
+/**
+ * LOCAL DEV ONLY: POST /api/auth/dev-login. Any email "signs in": the user is
+ * auto-created on first use, then signed in with DEV_PASSWORD, so the
+ * supplied password is ignored. Mounted only when AppConfig.devAuthEnabled.
+ */
+export class DevLoginController extends Controller {
+  readonly #auth: Auth;
+
+  constructor(auth: Auth) {
+    super();
+    this.#auth = auth;
+    // Parses its own body: it is mounted ahead of the global JSON parser.
+    this.router.post('/dev-login', express.json(), async (req, res) => {
+      const email = String(req.body?.email ?? '').trim().toLowerCase();
+      const name = String(req.body?.name ?? '').trim() || email.split('@')[0] || 'Dev User';
+      if (!email) {
+        res.status(400).json({ message: 'Email is required' });
+        return;
+      }
+
+      try {
+        await this.#ensureUser(email, name);
+        const response = await this.#auth.api.signInEmail({
+          body: { email, password: DEV_PASSWORD },
+          asResponse: true,
+        });
+        for (const cookie of response.headers.getSetCookie()) res.append('Set-Cookie', cookie);
+        res.status(response.status).json(await response.json());
+      } catch (error) {
+        console.error('dev-login failed:', error);
+        res.status(500).json({
+          message:
+            'Dev login failed (a user created with a real password via normal sign-up cannot use dev login)',
+        });
+      }
+    });
+  }
+
+  async #ensureUser(email: string, name: string): Promise<void> {
+    try {
+      await this.#auth.api.signUpEmail({ body: { email, password: DEV_PASSWORD, name } });
+    } catch {
+      // Already exists.
+    }
+  }
+}

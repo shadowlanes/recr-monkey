@@ -1,0 +1,194 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
+import type { Principal } from '../domain/types.ts';
+import { formatDateOnly } from '../lib/upcoming.ts';
+import type { PaymentSourceService } from '../services/PaymentSourceService.ts';
+import { ServiceError } from '../services/ServiceError.ts';
+import type { SubscriptionService } from '../services/SubscriptionService.ts';
+import { MCP_INSTRUCTIONS } from './instructions.ts';
+
+const CATEGORIES =
+  'Subscription, Entertainment, Housing, Utilities, Health, Insurance, Transport, Other';
+
+const fields = {
+  name: z.string().describe('What the payment is for, e.g. "Netflix"'),
+  amount: z.number().positive().describe('Amount per charge, in the billing currency'),
+  currency: z.string().describe('3-letter ISO currency code, e.g. INR, USD, AED'),
+  start_date: z
+    .string()
+    .describe('YYYY-MM-DD. First or most recent charge date; anchors future charge dates'),
+  category: z.string().nullable().describe(`One of: ${CATEGORIES}. null clears it`),
+  payment_source_id: z
+    .string()
+    .nullable()
+    .describe('Id from list_payment_sources. null detaches the source'),
+  id: z.string().describe('Subscription id from list_subscriptions'),
+};
+
+/**
+ * Builds an MCP server scoped to one authenticated caller (one per request).
+ * Tools are thin wrappers over the services; write tools are registered only
+ * for callers that can write.
+ */
+export class McpServerFactory {
+  readonly #subscriptions: SubscriptionService;
+  readonly #sources: PaymentSourceService;
+
+  constructor(subscriptions: SubscriptionService, sources: PaymentSourceService) {
+    this.#subscriptions = subscriptions;
+    this.#sources = sources;
+  }
+
+  create(principal: Principal): McpServer {
+    const server = new McpServer(
+      { name: 'recr', version: '1.0.0' },
+      { instructions: MCP_INSTRUCTIONS },
+    );
+    this.#registerReadTools(server, principal.userId);
+    // Read-only keys do not see the write tools at all.
+    if (principal.canWrite) this.#registerWriteTools(server, principal.userId);
+    return server;
+  }
+
+  #registerReadTools(server: McpServer, userId: string): void {
+    server.registerTool(
+      'list_subscriptions',
+      {
+        title: 'List subscriptions',
+        description:
+          "List all of the user's recurring payments and subscriptions with their native billing amount, currency, frequency and start date. Use this to find a subscription's id before updating or deleting it.",
+        inputSchema: {},
+        annotations: { readOnlyHint: true },
+      },
+      () => this.#run(async () => (await this.#subscriptions.list(userId)).map((row) => this.#withoutOwner(row))),
+    );
+
+    server.registerTool(
+      'get_upcoming_charges',
+      {
+        title: 'Upcoming charges',
+        description:
+          "List every charge due in the next N days (default 30), in date order, with the amount in its billing currency and converted to the user's display currency. Use this for 'what is due next' or 'what do I pay this week'.",
+        inputSchema: {
+          days: z.number().int().min(1).max(365).optional().describe('Window in days, default 30'),
+        },
+        annotations: { readOnlyHint: true },
+      },
+      ({ days }) => this.#run(() => this.#subscriptions.upcoming(userId, days ?? 30)),
+    );
+
+    server.registerTool(
+      'get_spend_summary',
+      {
+        title: 'Spend summary',
+        description:
+          "Total monthly and yearly spend across all subscriptions, converted to the user's display currency, with a per-category breakdown.",
+        inputSchema: {},
+        annotations: { readOnlyHint: true },
+      },
+      () => this.#run(() => this.#subscriptions.summary(userId)),
+    );
+
+    server.registerTool(
+      'list_payment_sources',
+      {
+        title: 'List payment sources',
+        description:
+          "List the user's payment sources (cards and bank accounts, identified by name and last 4 digits) that subscriptions can be attached to.",
+        inputSchema: {},
+        annotations: { readOnlyHint: true },
+      },
+      () => this.#run(async () => (await this.#sources.list(userId)).map((row) => this.#withoutOwner(row))),
+    );
+  }
+
+  #registerWriteTools(server: McpServer, userId: string): void {
+    server.registerTool(
+      'add_subscription',
+      {
+        title: 'Add subscription',
+        description: `Add a recurring payment. amount is in the billing currency (3-letter ISO code such as INR, USD, AED). frequency is weekly, monthly or yearly. start_date (YYYY-MM-DD) is the first or most recent charge date and anchors future charge dates; it defaults to today. category is optional, one of: ${CATEGORIES}.`,
+        inputSchema: {
+          name: fields.name,
+          amount: fields.amount,
+          currency: fields.currency,
+          // '4weeks' is legacy: editable, but not offered when adding.
+          frequency: z.enum(['weekly', 'monthly', 'yearly']),
+          start_date: fields.start_date.optional(),
+          category: fields.category.optional(),
+          payment_source_id: fields.payment_source_id.optional(),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false },
+      },
+      (input) =>
+        this.#run(async () =>
+          this.#withoutOwner(
+            await this.#subscriptions.create(
+              userId,
+              { ...input, start_date: input.start_date ?? formatDateOnly(new Date()) },
+              'mcp',
+            ),
+          ),
+        ),
+    );
+
+    server.registerTool(
+      'update_subscription',
+      {
+        title: 'Update subscription',
+        description:
+          'Change fields on an existing subscription. Only pass the fields to change. Get the id from list_subscriptions.',
+        inputSchema: {
+          id: fields.id,
+          name: fields.name.optional(),
+          amount: fields.amount.optional(),
+          currency: fields.currency.optional(),
+          frequency: z.enum(['weekly', 'monthly', '4weeks', 'yearly']).optional(),
+          start_date: fields.start_date.optional(),
+          category: fields.category.optional(),
+          payment_source_id: fields.payment_source_id.optional(),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      },
+      ({ id, ...patch }) =>
+        this.#run(async () => this.#withoutOwner(await this.#subscriptions.update(userId, id, patch))),
+    );
+
+    server.registerTool(
+      'delete_subscription',
+      {
+        title: 'Delete subscription',
+        description:
+          'Permanently delete a subscription. This cannot be undone. Confirm with the user before calling.',
+        inputSchema: { id: fields.id },
+        annotations: { readOnlyHint: false, destructiveHint: true },
+      },
+      ({ id }) =>
+        this.#run(async () => {
+          await this.#subscriptions.delete(userId, id);
+          return { deleted: true, id };
+        }),
+    );
+  }
+
+  /**
+   * Returns the action's result as JSON text. Expected failures go back to
+   * the model as a readable tool error; anything else is logged and reported
+   * generically.
+   */
+  async #run(action: () => Promise<unknown>): Promise<CallToolResult> {
+    try {
+      return { content: [{ type: 'text', text: JSON.stringify(await action(), null, 2) }] };
+    } catch (error) {
+      if (!(error instanceof ServiceError)) console.error('MCP tool error:', error);
+      const message = error instanceof ServiceError ? error.message : 'Internal error';
+      return { content: [{ type: 'text', text: message }], isError: true };
+    }
+  }
+
+  /** The caller already knows who they are; never echo the owner id. */
+  #withoutOwner<T extends { user_id: string }>({ user_id: _owner, ...rest }: T): Omit<T, 'user_id'> {
+    return rest;
+  }
+}

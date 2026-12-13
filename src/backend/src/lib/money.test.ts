@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { convert, monthlyAmount, Rates } from './money';
+import { convert, monthlyAmount, type Rates } from './money.ts';
 const rates: Rates = {
   base: 'USD',
   rates: { USD: 1, INR: 88, AED: 3.67, EUR: 0.9 },

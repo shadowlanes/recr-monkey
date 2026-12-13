@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly } from './upcoming';
-import { Frequency } from './money';
+import { nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly } from './upcoming.ts';
+import type { Frequency } from './money.ts';
 const payment = (start_date: string, frequency: Frequency) => ({ start_date, frequency });
 
 describe('parseDateOnly', () => {

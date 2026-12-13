@@ -18,7 +18,7 @@ Two apps in one repo, deployed separately:
 
 - `src/web/` — Next.js 16 (App Router, Tailwind v4, TypeScript). Static pages,
   all client-rendered behind auth. Talks to the backend with `credentials:
-  'include'` (cookie sessions, CORS allowlist in backend `index.ts`).
+  'include'` (cookie sessions, CORS allowlist in backend `http/CorsPolicy.ts`).
 - `src/backend/` — Express + TypeScript + node-postgres. Runs its own SQL
   migrations from `src/backend/migrations/` on startup (tracked in a
   `migrations` table; files run in filename order, never edit an applied one —
@@ -48,25 +48,48 @@ via USD-based rates from `GET /api/rates` (backend fetches open.er-api.com,
 
 ## Backend map (src/backend/src/)
 
-- `services/` — the only place business logic lives: `subscriptions.ts`
-  (CRUD, zod validation, upcoming charges, spend summary),
-  `paymentSources.ts`, `preferences.ts`, `apiKeys.ts`. Every function takes
-  `userId` first.
-  REST routes and MCP tools are thin wrappers over these; add behaviour here,
-  not in a route.
-- `principal.ts` — `resolvePrincipal(headers)`: the single place a caller is
-  identified. Bearer `recr_…` API key, OAuth access token, or session cookie
-  → `{ userId, via, canWrite }`. A failed bearer never falls back to cookies.
-- `middleware.ts` — `requireAuth` (any credential; read-only keys get 403 on
-  writes) and `requireSession` (browser session only; used for managing keys,
-  OAuth consent and connections).
-- `mcp/server.ts` — tool definitions (write tools registered only when
-  `canWrite`); `mcp/route.ts` — transport, bearer-only (cookies refused).
-- `oauthConsent.ts` — consent gate in front of better-auth's
-  `/api/auth/mcp/authorize`, plus consent/connection routes.
+ESM TypeScript run directly by Node (built-in type stripping, Node ≥ 22.18):
+no build step, no `dist/`, no `.js` sources. Relative imports spell out
+`.ts`; type-only imports use `import type` (`verbatimModuleSyntax`); only
+erasable syntax (`erasableSyntaxOnly`: no enums or parameter properties).
+`tsc` only typechecks.
+
+Code is classes with constructor-injected dependencies and `#private`
+members; avoid free functions and static methods. The one exception is
+`lib/` (pure math shared with the web app).
+
+- `main.ts` → `Application.ts` — the composition root: builds config, pool,
+  repositories, services, auth and controllers once and wires them. Scripts
+  in `scripts/` reuse `Application` for the same services.
+- `config/AppConfig.ts` — every env var, read in one place.
+- `db/` — `Database` (pool + DATE/NUMERIC parsers), `MigrationRunner`, and one
+  repository per table (`SubscriptionRepository`, `PaymentSourceRepository`,
+  `PreferencesRepository`, `ApiKeyRepository`, `OAuthRepository` for
+  better-auth's OAuth tables). All SQL lives here; every query is user-scoped.
+- `services/` — the only place business logic lives: `SubscriptionService`
+  (CRUD, validation, upcoming charges, spend summary), `PaymentSourceService`,
+  `PreferencesService`, `ApiKeyService`, `RatesService` (24h cache). Every
+  method takes `userId` first. Input is validated by `InputSchema` (a zod
+  schema whose `parse` throws a 400 `ServiceError` naming the field).
+  Controllers and MCP tools are thin wrappers; add behaviour here.
+- `auth/` — `AuthFactory` (better-auth instance; `cli-config.ts` exports it
+  for the better-auth CLI), `PrincipalResolver` (the single place a caller is
+  identified: bearer `recr_…` key, OAuth token, or session cookie →
+  `{ userId, via, canWrite }`; a failed bearer never falls back to cookies),
+  `AuthMiddleware` (`requireAuth`: any credential, read-only keys get 403 on
+  writes; `requireSession`: browser session only, for keys/consent/
+  connections), `ConsentGate` + `ConsentTokenSigner` (see Gotchas).
+- `http/` — `Controller` base class (`respond` = `{ data, error }` envelope +
+  ServiceError mapping), one controller per route group in `controllers/`,
+  `CorsPolicy`, and `HttpServer`, which owns the (load-bearing) mount order.
+- `mcp/` — `McpServerFactory` (tool definitions; write tools only when
+  `canWrite`), `McpController` (stateless transport, bearer-only).
+- `openapi/OpenApiDocument.ts` — `/openapi.json`, bodies from the zod schemas.
 - `lib/money.ts`, `lib/upcoming.ts` — **duplicated** from `src/web/app/lib`.
   Change both copies together; both are unit-tested. `upcoming.ts` must stay
   byte-identical (`diff` the two); the web `money.ts` adds formatting extras.
+- Unit tests sit next to the code (`*.test.ts`, `node:test`); services are
+  tested against in-memory fake repositories.
 
 ## Frontend map (src/web/app/)
 
@@ -140,7 +163,7 @@ npm run e2e:ui       # same, in Playwright's UI mode
 
 # Backend (src/backend)
 npm run dev          # loads .env, runs on :3001
-npx tsc --noEmit     # typecheck
+npm run typecheck    # tsc --noEmit (Node runs the .ts directly; no build)
 npm test             # node:test unit tests (lib, services, consent token)
 npm run e2e:cleanup  # delete leftover e2e-…@test.local users (the suite does this itself)
 
@@ -178,16 +201,18 @@ prefer it to browser-driving by hand for regression checks.
 ## Gotchas
 
 - **Do not upgrade better-auth** (pinned to exactly 1.3.29) or the MCP SDK
-  (1.32.2) casually. Newer better-auth is ESM-only and moved the MCP plugin;
-  the backend is CommonJS. `npm install <anything>` can bump a caret range,
+  (1.32.2) casually. Newer better-auth moved the MCP plugin into a separate
+  package and changed its OAuth flow, so the consent gate must be re-checked
+  on any upgrade (the old CommonJS blocker is gone: the backend is ESM).
+  `npm install <anything>` can bump a caret range,
   so check `node_modules/better-auth/package.json` after installing.
 - **The OAuth consent gate is security-critical.** The pinned better-auth MCP
   plugin issues a code to any self-registered client as soon as a signed-in
   user reaches `/api/auth/mcp/authorize`, with no consent screen.
-  `consentGate` (mounted before better-auth in `index.ts`) only lets a request
+  `ConsentGate` (mounted before better-auth in `http/HttpServer.ts`) only lets a request
   through with a short-lived HMAC token bound to user, client and redirect
   URI, minted when the user clicks Allow. The plugin also does not check
-  access-token expiry; `principal.ts` does.
+  access-token expiry; `auth/PrincipalResolver.ts` does.
 - better-auth must stay mounted **before** `express.json()`: it reads the raw
   body, and the OAuth token endpoint is form-encoded.
 - Public mode (`docker-compose.public.yml`): dev login off, sign-up closed,

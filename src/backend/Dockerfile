@@ -1,22 +1,14 @@
-# Build stage: needs dev dependencies (typescript) to compile.
-FROM node:24-alpine AS build
-WORKDIR /app
-COPY package*.json tsconfig.json ./
-RUN npm ci
-COPY src ./src
-RUN npm run build
-
-# Runtime stage: production dependencies only, unprivileged user.
+# Node runs the TypeScript sources directly (built-in type stripping), so
+# there is no build step: install production dependencies and copy src.
 FROM node:24-alpine
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY --from=build /app/dist ./dist
-# src/auth-config.ts is read by the better-auth CLI (npm run startDocker).
 COPY tsconfig.json ./
 COPY src ./src
+COPY scripts ./scripts
 COPY migrations ./migrations
-COPY migrate.js ./
 USER node
 EXPOSE 3001
+# `npm run startDocker` (docker-compose) also runs migrations first.
 CMD ["npm", "start"]

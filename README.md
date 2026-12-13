@@ -104,7 +104,7 @@ curl -H "Authorization: Bearer recr_..." http://localhost:3001/api/recurring-pay
 
 ### MCP tools
 
-Assistants discover these automatically: each tool describes itself, and the server sends a short rules-of-use text on connect (`src/backend/src/mcp/instructions.ts`). For plain HTTP clients, the REST API is described at `GET /openapi.json` (OpenAPI 3.0, public, no data). Request bodies in the spec come from the same zod schemas the services validate with; paths and responses are written by hand in `src/backend/src/openapi.ts`, so update it when you change a route.
+Assistants discover these automatically: each tool describes itself, and the server sends a short rules-of-use text on connect (`src/backend/src/mcp/instructions.ts`). For plain HTTP clients, the REST API is described at `GET /openapi.json` (OpenAPI 3.0, public, no data). Request bodies in the spec come from the same zod schemas the services validate with; paths and responses are written by hand in `src/backend/src/openapi/OpenApiDocument.ts`, so update it when you change a route.
 
 | Tool | What it does | Needs write |
 |---|---|---|
@@ -150,7 +150,7 @@ that with a Cloudflare tunnel:
 > - **Dev login is off in public mode, and must stay off.** With
 >   `DEV_AUTH_BYPASS=true` on a public URL anyone can sign in as anyone.
 > - **Accounts created through dev login have a password that is in this
->   repository** (`src/backend/src/dev-auth.ts`). Do not expose an instance
+>   repository** (`src/backend/src/http/controllers/DevLoginController.ts`). Do not expose an instance
 >   that holds such accounts: sign in with Google, or create a fresh account
 >   with a real password and delete the dev one
 >   (`DELETE FROM "user" WHERE email = '...'`; its data is removed with it).
@@ -220,7 +220,7 @@ are limited to `GET`.
 ## Tech Stack
 
 - **Frontend:** Next.js 16, React, TypeScript, TailwindCSS
-- **Backend:** Node.js 24, Express, TypeScript
+- **Backend:** Node.js 24 (22.18+ locally), Express, TypeScript run directly by Node (ESM, no build step)
 - **Database:** PostgreSQL
 - **Authentication:** better-auth
 - **Containerization:** Docker, Docker Compose
