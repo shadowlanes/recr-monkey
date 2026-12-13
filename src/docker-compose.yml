@@ -22,7 +22,7 @@ services:
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
       - GOOGLE_REDIRECT_URI=${GOOGLE_REDIRECT_URI:-http://localhost:3001/api/auth/callback/google}
       - BETTER_AUTH_URL=http://localhost:3001
-      - NEXT_PUBLIC_URL=http://localhost:3000
+      - FRONTEND_URL=http://localhost:3000
       - DEV_AUTH_BYPASS=true
       # Decides what "today" means for upcoming charges
       - TZ=${TZ:-Asia/Kolkata}

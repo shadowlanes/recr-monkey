@@ -36,7 +36,7 @@ export class AppConfig {
     this.port = Number.parseInt(env.PORT || '3001', 10);
     this.isProduction = env.NODE_ENV === 'production';
     this.database = { connectionString: env.DATABASE_URL || LOCAL_DATABASE_URL };
-    this.webUrl = this.#origin(env.NEXT_PUBLIC_URL, LOCAL_WEB_URL);
+    this.webUrl = this.#origin(env.FRONTEND_URL, LOCAL_WEB_URL);
     this.apiUrl = this.#origin(env.BETTER_AUTH_URL, LOCAL_API_URL);
     this.webOrigins = [...new Set([this.webUrl, LOCAL_WEB_URL])];
     this.google = {
