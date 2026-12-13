@@ -135,13 +135,13 @@ export class McpServerFactory {
       'add_subscription',
       {
         title: 'Add subscription',
-        description: `Add a recurring payment: a subscription, or a bill (kind bill) for utilities and the like. amount is in the billing currency (3-letter ISO code such as INR, USD, AED). frequency is weekly, monthly or yearly. start_date (YYYY-MM-DD) is the first or most recent charge date and anchors future charge dates; it defaults to today. category is optional, one of: ${CATEGORIES}. A bill whose amount changes with usage is amount_type variable: give its latest bill as amount and its due date as start_date.`,
+        description: `Add a recurring payment: a subscription, or a bill (kind bill) for utilities and the like. amount is in the billing currency (3-letter ISO code such as INR, USD, AED). frequency is weekly, monthly, quarterly or yearly. start_date (YYYY-MM-DD) is the first or most recent charge date and anchors future charge dates; it defaults to today. category is optional, one of: ${CATEGORIES}. A bill whose amount changes with usage is amount_type variable: give its latest bill as amount and its due date as start_date.`,
         inputSchema: {
           name: fields.name,
           amount: fields.amount,
           currency: fields.currency,
           // '4weeks' is legacy: editable, but not offered when adding.
-          frequency: z.enum(['weekly', 'monthly', 'yearly']),
+          frequency: z.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
           start_date: fields.start_date.optional(),
           category: fields.category.optional(),
           payment_source_id: fields.payment_source_id.optional(),
@@ -173,7 +173,7 @@ export class McpServerFactory {
           name: fields.name.optional(),
           amount: fields.amount.optional(),
           currency: fields.currency.optional(),
-          frequency: z.enum(['weekly', 'monthly', '4weeks', 'yearly']).optional(),
+          frequency: z.enum(['weekly', 'monthly', '4weeks', 'quarterly', 'yearly']).optional(),
           start_date: fields.start_date.optional(),
           category: fields.category.optional(),
           payment_source_id: fields.payment_source_id.optional(),

@@ -21,7 +21,7 @@ const subscriptionFields = z.object({
     .trim()
     .toUpperCase()
     .regex(/^[A-Z]{3}$/, 'must be a 3-letter currency code'),
-  frequency: z.enum(['weekly', 'monthly', '4weeks', 'yearly']),
+  frequency: z.enum(['weekly', 'monthly', '4weeks', 'quarterly', 'yearly']),
   start_date: dateOnly,
   payment_source_id: z
     .string()

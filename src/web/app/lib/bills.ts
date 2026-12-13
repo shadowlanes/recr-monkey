@@ -43,6 +43,12 @@ function anchorOnOrBefore(payment: RecurringLike, day: Date): string {
     case 'monthly':
       // December has 31 days, so the anchor keeps any day of the month.
       return `${day.getFullYear() - 1}-12-${pad(start.getDate())}`;
+    case 'quarterly': {
+      // A 31-day month of the previous year on the same quarterly cycle
+      // (Oct, Aug or Dec), so the anchor keeps any day of the month.
+      const month = [10, 8, 12][start.getMonth() % 3];
+      return `${day.getFullYear() - 1}-${pad(month)}-${pad(start.getDate())}`;
+    }
     case 'yearly': {
       // The same day in an earlier year (Feb 29 needs a leap year).
       let year = day.getFullYear() - 1;

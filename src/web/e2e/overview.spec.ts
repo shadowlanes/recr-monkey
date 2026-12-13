@@ -100,6 +100,16 @@ test.describe('overview', () => {
     );
   });
 
+  test('warns about a big quarterly renewal too', async ({ page, user }) => {
+    await user.addPayment({ name: 'Rent', amount: 1000, currency: 'INR', frequency: 'monthly', start_date: '2027-02-20' });
+    await user.addPayment({ name: 'Property tax', amount: 3000, currency: 'INR', frequency: 'quarterly', start_date: '2026-12-01' });
+    await gotoDashboard(page);
+
+    await expect(page.getByRole('region', { name: 'Big one ahead' })).toContainText(
+      "Property tax renews on 1 Mar — ₹3,000. That's 75% of the next 30 days.",
+    );
+  });
+
   test('no renewal warning without a yearly charge in the window', async ({ page, user }) => {
     await user.addPayment({
       name: 'Rent',

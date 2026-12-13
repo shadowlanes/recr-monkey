@@ -52,6 +52,21 @@ describe('nextChargeDate', () => {
     assert.deepEqual(after, new Date(2026, 2, 31));
   });
 
+  it('advances quarterly payments by 3-month steps', () => {
+    // Started 20 Jan 2025; quarters fall on 20 Jan/Apr/Jul/Oct
+    assert.deepEqual(nextChargeDate(payment('2025-01-20', 'quarterly'), from), new Date(2027, 0, 20));
+    assert.deepEqual(nextChargeDate(payment('2025-02-13', 'quarterly'), from), new Date(2026, 10, 13));
+    assert.deepEqual(nextChargeDate(payment('2025-02-12', 'quarterly'), from), new Date(2027, 1, 12));
+  });
+
+  it('clamps quarterly day 31 without drifting', () => {
+    const p = payment('2026-05-31', 'quarterly');
+    assert.deepEqual(nextChargeDate(p, new Date(2026, 6, 1)), new Date(2026, 7, 31));
+    assert.deepEqual(nextChargeDate(p, new Date(2026, 9, 1)), new Date(2026, 10, 30));
+    assert.deepEqual(nextChargeDate(p, new Date(2026, 11, 1)), new Date(2027, 1, 28));
+    assert.deepEqual(nextChargeDate(p, new Date(2027, 2, 1)), new Date(2027, 4, 31));
+  });
+
   it('handles yearly payments across year boundaries', () => {
     const next = nextChargeDate(payment('2024-03-12', 'yearly'), from);
     assert.deepEqual(next, new Date(2027, 2, 12));

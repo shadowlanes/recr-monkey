@@ -46,7 +46,7 @@ export class OpenApiDocument {
               name: { type: 'string' },
               amount: { type: 'number' },
               currency: { type: 'string', example: 'USD' },
-              frequency: { type: 'string', enum: ['weekly', 'monthly', '4weeks', 'yearly'] },
+              frequency: { type: 'string', enum: ['weekly', 'monthly', '4weeks', 'quarterly', 'yearly'] },
               start_date: { type: 'string', example: '2026-01-15' },
               payment_source_id: { type: 'string', nullable: true },
               category: { type: 'string', nullable: true },

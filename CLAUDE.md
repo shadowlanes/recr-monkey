@@ -37,7 +37,7 @@ Two apps in one repo, deployed separately:
 - `payment_sources` — optional metadata (name, type, last-4). FK from payments
   is `ON DELETE SET NULL`: deleting a source detaches, never deletes payments.
 - `recurring_payments` — name, amount, **currency** (billing currency, kept
-  native), frequency (`weekly|monthly|4weeks|yearly`), nullable
+  native), frequency (`weekly|monthly|4weeks|quarterly|yearly`), nullable
   `payment_source_id` and `category`, `start_date`, `kind`
   (`subscription|bill`) and `amount_type` (`fixed|variable`; only bills
   vary, the service forces subscriptions to `fixed`).

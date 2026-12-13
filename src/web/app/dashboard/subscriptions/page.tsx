@@ -16,7 +16,7 @@ import LoadingAnimation from '../../components/loading-animation';
 type SortKey = 'name' | 'monthly' | 'next';
 
 export default function Subscriptions() {
-  const { recurringPayments, paymentSources, bills, isLoading, error } = useData();
+  const { recurringPayments, bills, isLoading, error } = useData();
   const { rates, displayCurrency } = useSettings();
   const { openAdd, openEdit } = usePaymentDialog();
 
@@ -24,6 +24,8 @@ export default function Subscriptions() {
   const [sortDir, setSortDir] = useState<1 | -1>(-1);
 
   const today = startOfDay(new Date());
+  // Charges up to here are "coming soon" (the overview's 30-day window).
+  const soon = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 30);
 
   const rows = useMemo(() => {
     const billsByPayment = groupBills(bills);
@@ -34,7 +36,6 @@ export default function Subscriptions() {
       payment,
       monthly: rates ? convert(native, payment.currency, displayCurrency, rates) : native,
       next: nextChargeDate(payment, today),
-      source: paymentSources.find((source) => source.id === payment.payment_source_id) || null,
       };
     });
     withDerived.sort((a, b) => {
@@ -50,7 +51,7 @@ export default function Subscriptions() {
     });
     return withDerived;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recurringPayments, paymentSources, bills, rates, displayCurrency, sortKey, sortDir]);
+  }, [recurringPayments, bills, rates, displayCurrency, sortKey, sortDir]);
 
   const total = rates
     ? rows.reduce((sum, row) => sum + row.monthly, 0)
@@ -114,7 +115,6 @@ export default function Subscriptions() {
                 </button>
               </th>
               <th className={headerClass}>Category</th>
-              <th className={headerClass}>Source</th>
               <th className={`${headerClass} text-right`}>Billed</th>
               <th className={`${headerClass} text-right`} aria-sort={ariaSort('monthly')}>
                 <button type="button" className={sortButtonClass} onClick={() => toggleSort('monthly')}>
@@ -129,7 +129,8 @@ export default function Subscriptions() {
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ payment, monthly, next, source }) => {
+            {rows.map(({ payment, monthly, next }) => {
+              const comingSoon = next <= soon;
               return (
                 <tr
                   key={payment.id}
@@ -152,9 +153,6 @@ export default function Subscriptions() {
                       {categoryLabel(payment.category)}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-[13px] text-muted whitespace-nowrap">
-                    {source ? `${source.name} ···${source.identifier}` : '—'}
-                  </td>
                   <td className="px-4 py-3 text-right font-mono tnum whitespace-nowrap">
                     <span className="font-medium text-sm">
                       {payment.kind === 'bill' && isVariable(payment) ? '~' : ''}
@@ -167,8 +165,12 @@ export default function Subscriptions() {
                   <td className="px-4 py-3 text-right font-mono tnum text-sm font-medium text-muted whitespace-nowrap">
                     {rates ? formatMoney(monthly, displayCurrency) : '…'}
                   </td>
-                  <td className="px-4 py-3 font-mono tnum text-[13px] text-muted whitespace-nowrap">
-                    {next.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                  <td
+                    className={`px-4 py-3 font-mono tnum text-[13px] whitespace-nowrap ${
+                      comingSoon ? 'text-accent font-medium' : 'text-muted'
+                    }`}
+                  >
+                    {next.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                   </td>
                 </tr>
               );
@@ -176,7 +178,7 @@ export default function Subscriptions() {
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={4} className="px-4 py-3 text-sm font-bold">
+              <td colSpan={3} className="px-4 py-3 text-sm font-bold">
                 Total
               </td>
               <td className="px-4 py-3 text-right font-mono tnum text-sm font-medium whitespace-nowrap">
@@ -190,7 +192,7 @@ export default function Subscriptions() {
       <p className="text-xs text-muted mt-2.5">
         “Billed” is each subscription in its own currency; “/ month” normalizes the billing cycle
         and converts to {displayCurrency}. A bill that varies shows its last bill (~), and its / month
-        is this year&apos;s bills averaged. Click a row to edit.
+        is this year&apos;s bills averaged. Charges in the next 30 days are highlighted. Click a row to edit.
       </p>
     </section>
   );

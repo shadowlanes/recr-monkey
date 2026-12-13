@@ -45,6 +45,18 @@ describe('chargeDatesInYear', () => {
     expect(dates[12]).toBe('2027-12-10');
   });
 
+  it('projects quarterly charges back from a later start, keeping day 31', () => {
+    expect(days(chargeDatesInYear(payment('2027-05-31', 'quarterly'), 2027))).toEqual([
+      '2027-02-28', '2027-05-31', '2027-08-31', '2027-11-30',
+    ]);
+    expect(days(chargeDatesInYear(payment('2025-01-15', 'quarterly'), 2027))).toEqual([
+      '2027-01-15', '2027-04-15', '2027-07-15', '2027-10-15',
+    ]);
+    expect(days(chargeDatesInYear(payment('2028-03-31', 'quarterly'), 2027))).toEqual([
+      '2027-03-31', '2027-06-30', '2027-09-30', '2027-12-31',
+    ]);
+  });
+
   it('puts a yearly charge on its day, clamping Feb 29 in a common year', () => {
     expect(days(chargeDatesInYear(payment('2025-06-01', 'yearly'), 2027))).toEqual(['2027-06-01']);
     expect(days(chargeDatesInYear(payment('2028-02-29', 'yearly'), 2027))).toEqual(['2027-02-28']);
