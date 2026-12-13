@@ -175,7 +175,6 @@ DATABASE_URL=postgresql://user:password@localhost:5432/recr_monkey_db
 # Google OAuth (optional)
 GOOGLE_CLIENT_ID=your-google-client-id
 GOOGLE_CLIENT_SECRET=your-google-client-secret
-GOOGLE_REDIRECT_URI=http://localhost:3001/api/auth/callback/google
 
 # Better Auth
 BETTER_AUTH_SECRET=your-random-secret-key

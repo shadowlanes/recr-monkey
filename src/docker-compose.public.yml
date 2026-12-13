@@ -25,7 +25,6 @@ services:
       - BETTER_AUTH_URL=https://${API_HOST:-api.recr.shadowlanes.com}
       - FRONTEND_URL=https://${WEB_HOST:-recr.shadowlanes.com}
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:?set a real BETTER_AUTH_SECRET in src/.env}
-      - GOOGLE_REDIRECT_URI=https://${API_HOST:-api.recr.shadowlanes.com}/api/auth/callback/google
 
   tunnel:
     image: cloudflare/cloudflared:latest
