@@ -3,11 +3,13 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../components/auth/auth-provider';
 import { api } from '../lib/api-client';
-import { RecurringPayment, PaymentSource } from '../types';
+import { RecurringPayment, PaymentSource, BillAmount } from '../types';
 
 interface DataContextType {
   recurringPayments: RecurringPayment[];
   paymentSources: PaymentSource[];
+  // Posted bills of variable bills, newest due date first.
+  bills: BillAmount[];
   isLoading: boolean;
   error: string | null;
   updatePaymentSource: (updatedSource: PaymentSource) => Promise<void>;
@@ -16,6 +18,8 @@ interface DataContextType {
   updateRecurringPayment: (paymentId: string, updatedPayment: Omit<RecurringPayment, 'id' | 'user_id' | 'created_at'>) => Promise<boolean>;
   addRecurringPayment: (newPayment: Omit<RecurringPayment, 'id' | 'user_id' | 'created_at'>) => Promise<boolean>;
   deleteRecurringPayment: (paymentId: string) => Promise<boolean>;
+  postBill: (bill: { payment_id: string; amount: number; due_date: string }) => Promise<void>;
+  deleteBill: (billId: string) => Promise<void>;
   refreshData: () => Promise<void>;
 }
 
@@ -25,6 +29,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [recurringPayments, setRecurringPayments] = useState<RecurringPayment[]>([]);
   const [paymentSources, setPaymentSources] = useState<PaymentSource[]>([]);
+  const [bills, setBills] = useState<BillAmount[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,14 +41,16 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       return Promise.resolve().then(() => {
         setRecurringPayments([]);
         setPaymentSources([]);
+        setBills([]);
         setIsLoading(false);
       });
     }
-    return Promise.all([api.getPaymentSources(), api.getRecurringPayments()])
+    return Promise.all([api.getPaymentSources(), api.getRecurringPayments(), api.getBills()])
       .then(
-        ([sources, payments]) => {
+        ([sources, payments, postedBills]) => {
           setPaymentSources(sources);
           setRecurringPayments(payments);
+          setBills(postedBills);
           setError(null);
         },
         (error: unknown) => {
@@ -134,7 +141,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         frequency: updatedPayment.frequency,
         payment_source_id: updatedPayment.payment_source_id,
         start_date: updatedPayment.start_date,
-        category: updatedPayment.category
+        category: updatedPayment.category,
+        kind: updatedPayment.kind,
+        amount_type: updatedPayment.amount_type
       });
       
       if (data) {
@@ -143,6 +152,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             payment.id === paymentId ? data : payment
           )
         );
+        await reloadBillsFor(data);
         return true;
       }
       return false;
@@ -165,11 +175,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         frequency: newPayment.frequency,
         payment_source_id: newPayment.payment_source_id,
         start_date: newPayment.start_date,
-        category: newPayment.category
+        category: newPayment.category,
+        kind: newPayment.kind,
+        amount_type: newPayment.amount_type
       });
       
       if (data) {
         setRecurringPayments([...recurringPayments, data]);
+        await reloadBillsFor(data);
         return true;
       }
       return false;
@@ -190,12 +203,45 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setRecurringPayments(
         recurringPayments.filter(payment => payment.id !== paymentId)
       );
+      setBills((current) => current.filter((bill) => bill.payment_id !== paymentId));
       return true;
     } catch (error: unknown) {
       console.error('Error deleting recurring payment:', error);
       setError('Failed to delete recurring payment. Please try again.');
       throw error;
     }
+  };
+
+  // Saving a variable bill records or corrects its latest bill server-side.
+  const reloadBillsFor = async (payment: RecurringPayment) => {
+    if (payment.amount_type !== 'variable') return;
+    try {
+      setBills(await api.getBills());
+    } catch (error: unknown) {
+      console.error('Error reloading bills:', error);
+    }
+  };
+
+  const replacePayment = (payment: RecurringPayment | null) => {
+    if (!payment) return;
+    setRecurringPayments((current) => current.map((row) => (row.id === payment.id ? payment : row)));
+  };
+
+  // Post a variable bill's amount; the payment's amount follows the latest bill.
+  const postBill = async (input: { payment_id: string; amount: number; due_date: string }) => {
+    const { bill, subscription } = await api.postBill(input);
+    setBills((current) =>
+      [...current.filter((row) => row.id !== bill.id), bill].sort((a, b) =>
+        b.due_date.localeCompare(a.due_date),
+      ),
+    );
+    replacePayment(subscription);
+  };
+
+  const deleteBill = async (billId: string) => {
+    const { subscription } = await api.deleteBill(billId);
+    setBills((current) => current.filter((bill) => bill.id !== billId));
+    replacePayment(subscription);
   };
 
   // Refresh all data
@@ -209,6 +255,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       value={{
         recurringPayments,
         paymentSources,
+        bills,
         isLoading,
         error,
         updatePaymentSource,
@@ -217,6 +264,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         updateRecurringPayment,
         addRecurringPayment,
         deleteRecurringPayment,
+        postBill,
+        deleteBill,
         refreshData
       }}
     >

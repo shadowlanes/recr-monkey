@@ -1,4 +1,5 @@
 import { Frequency } from '../lib/money';
+import { AmountType, PaymentKind } from '../lib/bills';
 
 // Types for payment sources
 export interface PaymentSource {
@@ -22,6 +23,20 @@ export interface RecurringPayment {
   payment_source_id: string | null;
   start_date: string;
   category: string | null;
+  // A subscription, or a bill (utilities). Only bills vary: a variable
+  // bill's amount is its latest posted bill.
+  kind: PaymentKind;
+  amount_type: AmountType;
   created_via?: string;
+  created_at?: string;
+}
+
+// One posted bill of a variable bill, in the payment's billing currency.
+export interface BillAmount {
+  id: string;
+  user_id: string;
+  payment_id: string;
+  due_date: string;
+  amount: number;
   created_at?: string;
 }

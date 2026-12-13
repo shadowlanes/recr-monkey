@@ -20,6 +20,14 @@ export interface PaymentInput {
   start_date: string;
   category?: string | null;
   payment_source_id?: string | null;
+  kind?: 'subscription' | 'bill';
+  amount_type?: 'fixed' | 'variable';
+}
+
+export interface BillInput {
+  payment_id: string;
+  amount: number;
+  due_date?: string;
 }
 
 export interface SourceInput {
@@ -58,12 +66,21 @@ export class TestUser {
     return row;
   }
 
+  /** Posts a variable bill's amount (the payment's amount follows the latest bill). */
+  async postBill(input: BillInput): Promise<{ id: string }> {
+    return (await this.call<{ bill: { id: string } }>('POST', '/api/bills', input)).bill;
+  }
+
+  async bills(): Promise<{ id: string; payment_id: string; due_date: string; amount: number }[]> {
+    return this.call('GET', '/api/bills');
+  }
+
   async addSource(input: SourceInput): Promise<{ id: string }> {
     const [row] = await this.call<{ id: string }[]>('POST', '/api/payment-sources', input);
     return row;
   }
 
-  async payments(): Promise<(PaymentInput & { id: string })[]> {
+  async payments(): Promise<(Required<PaymentInput> & { id: string })[]> {
     return this.call('GET', '/api/recurring-payments');
   }
 

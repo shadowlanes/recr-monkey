@@ -2,7 +2,7 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 // Import types
-import { PaymentSource, RecurringPayment } from '../types';
+import { BillAmount, PaymentSource, RecurringPayment } from '../types';
 import { Rates } from './money';
 
 export interface UserPreferences {
@@ -151,7 +151,11 @@ type PaymentInput = {
   payment_source_id: string | null;
   start_date: string;
   category: string | null;
+  kind: RecurringPayment['kind'];
+  amount_type: RecurringPayment['amount_type'];
 };
+
+type BillInput = { payment_id: string; amount: number; due_date: string };
 
 export const api = {
   // Auth (better-auth)
@@ -246,6 +250,21 @@ export const api = {
   async deleteRecurringPayment(id: string): Promise<void> {
     await request(`/api/recurring-payments/${id}`, 'Failed to delete subscription', { method: 'DELETE' });
   },
+
+  // Posted bills of variable bills, newest due date first. Posting or
+  // deleting one also returns the payment, its amount synced to the latest bill.
+  getBills: () => list<BillAmount>('/api/bills', 'Failed to load bills'),
+
+  postBill: (bill: BillInput) =>
+    requireData<{ bill: BillAmount; subscription: RecurringPayment }>('/api/bills', 'Failed to post bill', {
+      method: 'POST',
+      body: bill,
+    }),
+
+  deleteBill: (id: string) =>
+    requireData<{ subscription: RecurringPayment | null }>(`/api/bills/${id}`, 'Failed to delete bill', {
+      method: 'DELETE',
+    }),
 
   // Exchange rates (USD-based, cached server-side; public, so no cookies)
   getRates: () => requireData<Rates>('/api/rates', 'Failed to load exchange rates', { credentials: 'omit' }),

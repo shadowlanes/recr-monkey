@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useCallback } from 'react';
 import { useData } from '../contexts/data-context';
 import { RecurringPayment } from '../types';
 import { Frequency, SUPPORTED_CURRENCIES, FREQUENCY_LABEL } from '../lib/money';
+import { AmountType, PaymentKind } from '../lib/bills';
 import { CATEGORIES } from '../lib/categories';
 import { suggestCategory } from '../lib/autoCategory';
 import { formatDateOnly } from '../lib/upcoming';
@@ -11,6 +12,7 @@ import Dialog from '../components/ui/dialog';
 import Button from '../components/ui/button';
 import ChipGroup from '../components/ui/chip-group';
 import { Field, Input, Select } from '../components/ui/field';
+import { useBillDialog } from './bill-dialog';
 
 interface PaymentDialogContextType {
   openAdd: () => void;
@@ -49,6 +51,8 @@ interface FormState {
   category: string;
   sourceId: string;
   startDate: string;
+  kind: PaymentKind;
+  amountType: AmountType;
 }
 
 const EMPTY_FORM: FormState = {
@@ -59,7 +63,19 @@ const EMPTY_FORM: FormState = {
   category: '',
   sourceId: '',
   startDate: formatDateOnly(new Date()),
+  kind: 'subscription',
+  amountType: 'fixed',
 };
+
+const KIND_OPTIONS: { value: PaymentKind; label: string }[] = [
+  { value: 'subscription', label: 'Subscription' },
+  { value: 'bill', label: 'Bill' },
+];
+
+const AMOUNT_TYPES: { value: AmountType; label: string; description: string }[] = [
+  { value: 'fixed', label: 'Fixed', description: 'Same amount each time, like a phone plan or rent.' },
+  { value: 'variable', label: 'Varies', description: 'Changes with usage, like gas or electricity.' },
+];
 
 export function PaymentDialogProvider({ children }: { children: React.ReactNode }) {
   const {
@@ -69,6 +85,7 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
     deleteRecurringPayment,
     addPaymentSource,
   } = useData();
+  const { openPost } = useBillDialog();
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<RecurringPayment | null>(null);
@@ -109,6 +126,8 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
       category: payment.category || '',
       sourceId: payment.payment_source_id || '',
       startDate: payment.start_date.slice(0, 10),
+      kind: payment.kind,
+      amountType: payment.amount_type,
     });
     setCategoryTouched(Boolean(payment.category));
     setDetailsOpen(true);
@@ -130,6 +149,25 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
 
   const autoCategory = !categoryTouched && form.category ? form.category : null;
 
+  // Bills are mostly utilities: suggest that until a category is picked.
+  const handleKindChange = (kind: PaymentKind) => {
+    set(
+      kind === 'bill' && !categoryTouched && !form.category
+        ? { kind, category: 'Utilities' }
+        : { kind },
+    );
+  };
+
+  const isBill = form.kind === 'bill';
+  const isVariable = isBill && form.amountType === 'variable';
+  const editingVariable = editing?.kind === 'bill' && editing.amount_type === 'variable';
+
+  const postNewBill = () => {
+    if (!editing) return;
+    close();
+    openPost(editing);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -148,6 +186,9 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
       payment_source_id: form.sourceId || null,
       start_date: form.startDate,
       category: form.category || null,
+      kind: form.kind,
+      // Only bills vary.
+      amount_type: isBill ? form.amountType : ('fixed' as const),
     };
 
     setSaving(true);
@@ -236,13 +277,62 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
       <Dialog
         open={open}
         onClose={close}
-        title={editing ? 'Edit subscription' : 'Add a subscription'}
+        title={editing ? (isBill ? 'Edit bill' : 'Edit subscription') : isBill ? 'Add a bill' : 'Add a subscription'}
       >
         <form onSubmit={handleSubmit}>
           {error && (
             <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
               {error}
             </p>
+          )}
+
+          <Field label="What is it?" htmlFor="payment-kind">
+            <ChipGroup
+              aria-label="What is it?"
+              options={KIND_OPTIONS}
+              value={form.kind}
+              onChange={handleKindChange}
+            />
+          </Field>
+
+          {isBill && (
+            <fieldset className="mb-4">
+              <legend className="block text-[13px] font-semibold text-ink-soft mb-1.5">
+                Is the amount the same every time?
+              </legend>
+              <div className="grid grid-cols-2 gap-2.5">
+                {AMOUNT_TYPES.map((option) => {
+                  const selected = form.amountType === option.value;
+                  return (
+                    <label
+                      key={option.value}
+                      className={`flex gap-2.5 items-start rounded-[18px] border-[1.5px] px-3.5 py-3 cursor-pointer transition-colors ${
+                        selected ? 'border-accent bg-hover' : 'border-line bg-surface hover:bg-hover'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="payment-amount-type"
+                        value={option.value}
+                        checked={selected}
+                        onChange={() => {
+                          set({ amountType: option.value });
+                          // The latest bill's due date sits under details.
+                          if (option.value === 'variable') setDetailsOpen(true);
+                        }}
+                        className="mt-0.5 w-4.5 h-4.5 accent-accent shrink-0"
+                      />
+                      <span>
+                        <span className="block font-bold text-sm">{option.label}</span>
+                        <span className="block text-xs text-muted mt-0.5 leading-snug">
+                          {option.description}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
           )}
 
           <Field
@@ -255,7 +345,7 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
               list="payment-name-suggestions"
               value={form.name}
               onChange={(e) => handleNameChange(e.target.value)}
-              placeholder="Netflix, rent, gym…"
+              placeholder={isBill ? 'Phone, internet, gas…' : 'Netflix, rent, gym…'}
               autoComplete="off"
               required
               autoFocus
@@ -269,7 +359,7 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
 
           <div className="flex gap-3">
             <div className="flex-1 min-w-0">
-              <Field label="Amount" htmlFor="payment-amount">
+              <Field label={isVariable ? 'Latest bill amount' : 'Amount'} htmlFor="payment-amount">
                 <Input
                   id="payment-amount"
                   type="number"
@@ -299,6 +389,25 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
               </Field>
             </div>
           </div>
+
+          {isVariable && (
+            <div className="-mt-2 mb-4 text-xs text-muted">
+              {editingVariable ? (
+                <>
+                  Changing this corrects your latest bill.{' '}
+                  <button
+                    type="button"
+                    onClick={postNewBill}
+                    className="font-bold text-accent hover:text-accent-deep cursor-pointer"
+                  >
+                    Post a new bill
+                  </button>
+                </>
+              ) : (
+                'Enter your most recent bill. Upcoming charges use it until you post the next one.'
+              )}
+            </div>
+          )}
 
           <Field label="Billed" htmlFor="payment-frequency">
             <ChipGroup
@@ -356,7 +465,8 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
               </Field>
 
               <Field
-                label="First / next charge date"
+                // Only a new bill starts at its latest bill; an existing one keeps its own history.
+                label={isVariable && !editing ? 'Latest bill due on' : 'First / next charge date'}
                 htmlFor="payment-date"
                 hint="Future charges are projected from this date."
               >
@@ -382,7 +492,7 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
               Cancel
             </Button>
             <Button type="submit" disabled={saving}>
-              {editing ? 'Save changes' : 'Add subscription'}
+              {editing ? 'Save changes' : isBill ? 'Add bill' : 'Add subscription'}
             </Button>
           </div>
         </form>
