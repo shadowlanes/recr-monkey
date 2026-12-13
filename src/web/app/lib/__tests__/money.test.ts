@@ -42,6 +42,10 @@ describe('monthlyAmount', () => {
     expect(monthlyAmount(12, '4weeks')).toBeCloseTo(13);
   });
 
+  it('normalizes quarterly as four charges across 12 months', () => {
+    expect(monthlyAmount(300, 'quarterly')).toBe(100);
+  });
+
   it('normalizes yearly as one charge across 12 months', () => {
     expect(monthlyAmount(1200, 'yearly')).toBe(100);
   });

@@ -58,4 +58,18 @@ test.describe('subscriptions table', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   });
+
+  test('shows the next charge with its year, highlighting the next 30 days', async ({ page, user }) => {
+    // Clock: 10 Feb 2027, so the window ends 12 Mar 2027.
+    await user.addPayment({ name: 'Soon', amount: 100, currency: 'INR', frequency: 'yearly', start_date: '2027-03-12' });
+    await user.addPayment({ name: 'Later', amount: 100, currency: 'INR', frequency: 'yearly', start_date: '2027-03-13' });
+    await gotoDashboard(page, '/dashboard/subscriptions');
+
+    await expect(page.getByRole('columnheader', { name: 'Source' })).toHaveCount(0);
+    const nextCell = (name: string) => page.getByRole('row', { name: new RegExp(name) }).locator('td').last();
+    await expect(nextCell('Soon')).toHaveText('12 Mar 2027');
+    await expect(nextCell('Soon')).toHaveClass(/text-accent/);
+    await expect(nextCell('Later')).toHaveText('13 Mar 2027');
+    await expect(nextCell('Later')).not.toHaveClass(/text-accent/);
+  });
 });

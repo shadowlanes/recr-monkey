@@ -54,12 +54,15 @@ export function nextChargeDate(payment: RecurringLike, from: Date = new Date()):
       next.setDate(next.getDate() + steps * stepDays);
       return next;
     }
-    case 'monthly': {
+    case 'monthly':
+    case 'quarterly': {
+      const stepMonths = payment.frequency === 'monthly' ? 1 : 3;
       const months =
         (fromDay.getFullYear() - start.getFullYear()) * 12 +
         (fromDay.getMonth() - start.getMonth());
-      let next = addMonthsClamped(start, months);
-      if (next < fromDay) next = addMonthsClamped(start, months + 1);
+      const steps = Math.floor(months / stepMonths);
+      let next = addMonthsClamped(start, steps * stepMonths);
+      if (next < fromDay) next = addMonthsClamped(start, (steps + 1) * stepMonths);
       return next;
     }
     case 'yearly': {

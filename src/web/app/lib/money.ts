@@ -3,7 +3,7 @@
 // Pure money utilities: conversion, normalization, formatting.
 // Rates are USD-based: rates[CUR] = units of CUR per 1 USD.
 
-export type Frequency = 'weekly' | 'monthly' | '4weeks' | 'yearly';
+export type Frequency = 'weekly' | 'monthly' | '4weeks' | 'quarterly' | 'yearly';
 
 export interface Rates {
   base: 'USD';
@@ -19,6 +19,7 @@ export const FREQUENCY_LABEL: Record<Frequency, string> = {
   weekly: 'Weekly',
   monthly: 'Monthly',
   '4weeks': 'Every 4 weeks',
+  quarterly: 'Quarterly',
   yearly: 'Yearly',
 };
 
@@ -26,6 +27,7 @@ export const FREQUENCY_SHORT: Record<Frequency, string> = {
   weekly: 'wk',
   monthly: 'mo',
   '4weeks': '4wk',
+  quarterly: 'qtr',
   yearly: 'yr',
 };
 
@@ -44,6 +46,8 @@ export function monthlyAmount(amount: number, frequency: Frequency): number {
       return (amount * 52) / 12;
     case '4weeks':
       return (amount * 13) / 12;
+    case 'quarterly':
+      return amount / 3;
     case 'yearly':
       return amount / 12;
     case 'monthly':

@@ -10,7 +10,7 @@ const RATES = { USD: 1, INR: 80, AED: 4, EUR: 0.9, GBP: 0.8, JPY: 150, CAD: 1.4,
 // The 30-day window therefore runs 10 Feb – 12 Mar 2027.
 const TODAY = new Date('2027-02-10T10:00:00+05:30');
 
-type Frequency = 'weekly' | 'monthly' | '4weeks' | 'yearly';
+type Frequency = 'weekly' | 'monthly' | '4weeks' | 'quarterly' | 'yearly';
 
 export interface PaymentInput {
   name: string;

@@ -51,6 +51,27 @@ test.describe('subscription dialog', () => {
     expect(Number(saved.amount)).toBe(20);
   });
 
+  test('adds a quarterly payment, a third of it per month', async ({ page, user }) => {
+    await gotoDashboard(page, '/dashboard/subscriptions');
+
+    await page.locator('header').getByRole('button', { name: 'Add' }).click();
+    const dialog = addDialog(page);
+    await dialog.getByLabel('Name').fill('Property tax');
+    await dialog.getByLabel('Amount').fill('3000');
+    await dialog.getByLabel('Currency').selectOption('INR');
+    await dialog.getByRole('radio', { name: 'Quarterly' }).click();
+    await dialog.getByRole('button', { name: 'Add subscription' }).click();
+    await expect(dialog).toBeHidden();
+
+    const row = page.getByRole('row', { name: /Property tax/ });
+    await expect(row).toContainText('₹3,000 /qtr');
+    await expect(row).toContainText('₹1,000');
+    await expect(page.locator('tfoot')).toContainText('₹1,000 /mo');
+
+    const [saved] = await user.payments();
+    expect(saved).toMatchObject({ name: 'Property tax', frequency: 'quarterly' });
+  });
+
   test('suggests a category from the name until one is picked by hand', async ({ page, user }) => {
     await gotoDashboard(page);
     await page.getByRole('button', { name: 'Add your first subscription' }).click();
@@ -137,8 +158,6 @@ test.describe('subscription dialog', () => {
     await dialog.getByRole('button', { name: 'Add subscription' }).click();
     await expect(dialog).toBeHidden();
 
-    await page.getByRole('link', { name: 'Subscriptions' }).click();
-    await expect(page.getByRole('row', { name: /Internet/ })).toContainText('HDFC Credit Card ···4521');
     const [saved] = await user.payments();
     expect(saved.payment_source_id).toBeTruthy();
   });

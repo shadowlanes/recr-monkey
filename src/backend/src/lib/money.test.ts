@@ -43,6 +43,10 @@ describe('monthlyAmount', () => {
     assert.ok(Math.abs(monthlyAmount(12, '4weeks') - 13) < 0.005);
   });
 
+  it('normalizes quarterly as four charges across 12 months', () => {
+    assert.equal(monthlyAmount(300, 'quarterly'), 100);
+  });
+
   it('normalizes yearly as one charge across 12 months', () => {
     assert.equal(monthlyAmount(1200, 'yearly'), 100);
   });

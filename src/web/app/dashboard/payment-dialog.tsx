@@ -267,6 +267,7 @@ export function PaymentDialogProvider({ children }: { children: React.ReactNode 
     ...(editing?.frequency === '4weeks' || form.frequency === '4weeks'
       ? [{ value: '4weeks' as Frequency, label: FREQUENCY_LABEL['4weeks'] }]
       : []),
+    { value: 'quarterly', label: FREQUENCY_LABEL.quarterly },
     { value: 'yearly', label: FREQUENCY_LABEL.yearly },
   ];
 

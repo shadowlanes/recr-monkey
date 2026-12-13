@@ -122,12 +122,12 @@ export default function Overview() {
   const billCount = recurringPayments.filter((payment) => payment.kind === 'bill').length;
   const subscriptionCount = recurringPayments.length - billCount;
 
-  // The biggest yearly renewal in the window: easy to forget, worth a heads-up
+  // The biggest yearly or quarterly renewal in the window: easy to forget, worth a heads-up
   const bigRenewal = useMemo(() => {
     if (!rates || chargesTotal === null || chargesTotal <= 0) return null;
     let best: { charge: (typeof charges)[number]; converted: number } | null = null;
     for (const charge of charges) {
-      if (charge.payment.frequency !== 'yearly') continue;
+      if (charge.payment.frequency !== 'yearly' && charge.payment.frequency !== 'quarterly') continue;
       const converted = convert(charge.amount, charge.payment.currency, displayCurrency, rates);
       if (!best || converted > best.converted) best = { charge, converted };
     }
