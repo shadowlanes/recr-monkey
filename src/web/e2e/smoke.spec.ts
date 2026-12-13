@@ -13,6 +13,7 @@ test.describe('smoke', () => {
     ['/dashboard', 'Overview · recr', 'Coming up'],
     ['/dashboard/subscriptions', 'Subscriptions · recr', 'All subscriptions'],
     ['/dashboard/settings', 'Settings · recr', 'Payment sources'],
+    ['/dashboard/payment/new', 'Add · recr', 'New subscription'],
   ] as const) {
     test(`${path} has its title and no console errors`, async ({ page, user, consoleErrors }) => {
       await seedPortfolio(user);
@@ -22,4 +23,20 @@ test.describe('smoke', () => {
       expect(consoleErrors).toEqual([]);
     });
   }
+
+  test("a payment's page has its title and no console errors", async ({ page, user, consoleErrors }) => {
+    const gas = await user.addPayment({
+      name: 'Gas',
+      amount: 120,
+      currency: 'AED',
+      frequency: 'monthly',
+      start_date: '2027-01-09',
+      kind: 'bill',
+      amount_type: 'variable',
+    });
+    await gotoDashboard(page, `/dashboard/payment?id=${gas.id}`);
+    await expect(page.getByRole('heading', { name: 'Gas', level: 1 })).toBeVisible();
+    await expect(page).toHaveTitle('Payment · recr');
+    expect(consoleErrors).toEqual([]);
+  });
 });

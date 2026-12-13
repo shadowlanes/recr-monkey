@@ -1,4 +1,4 @@
-import { test, expect, editDialog, gotoDashboard } from './fixtures';
+import { test, expect, detailsForm, gotoDashboard } from './fixtures';
 import { seedPortfolio } from './seed';
 
 // The numbers below are worked out in seed.ts.
@@ -13,19 +13,19 @@ test.describe('overview', () => {
     await expect(hero).toContainText('billed as₹25,000/moAED 217/mo$22/mo');
 
     // Next charge and the 30-day sum
-    await expect(hero.getByRole('button', { name: /Next up/ })).toContainText('Gym');
-    await expect(hero.getByRole('button', { name: /Next up/ })).toContainText('AED 50');
+    await expect(hero.getByRole('link', { name: /Next up/ })).toContainText('Gym');
+    await expect(hero.getByRole('link', { name: /Next up/ })).toContainText('AED 50');
     await expect(hero).toContainText('Next 30 days · 8 charges₹41,320');
 
-    await hero.getByRole('button', { name: /Next up/ }).click();
-    await expect(editDialog(page).getByLabel('Name')).toHaveValue('Gym');
+    await hero.getByRole('link', { name: /Next up/ }).click();
+    await expect(detailsForm(page).getByLabel('Name')).toHaveValue('Gym');
   });
 
   test('agenda lists the next 30 days in date order', async ({ page, user }) => {
     await seedPortfolio(user);
     await gotoDashboard(page);
 
-    const rows = page.getByRole('region', { name: 'Coming up' }).getByRole('button');
+    const rows = page.getByRole('region', { name: 'Coming up' }).getByRole('link');
     // Day + month tile, then the name. Weekly Gym repeats; Rent's 31st clamps
     // to 28 Feb; Insurance (June) is outside the window.
     await expect(rows).toHaveText([
@@ -55,7 +55,7 @@ test.describe('overview', () => {
     });
     await gotoDashboard(page);
     // Today's charge, then the next one a month later, still inside the window.
-    const rows = page.getByRole('region', { name: 'Coming up' }).getByRole('button');
+    const rows = page.getByRole('region', { name: 'Coming up' }).getByRole('link');
     await expect(rows).toHaveText([/^10today\s*Newspaper\s*today/, /^10Mar\s*Newspaper\s*wed/]);
   });
 

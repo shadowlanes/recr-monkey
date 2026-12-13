@@ -1,4 +1,4 @@
-import { test, expect, editDialog, gotoDashboard, type TestUser } from './fixtures';
+import { test, expect, detailsForm, gotoDashboard, type TestUser } from './fixtures';
 import type { Page } from '@playwright/test';
 import { seedPortfolio } from './seed';
 
@@ -46,17 +46,28 @@ test.describe('subscriptions table', () => {
     await expect(names(page)).toHaveText(['Domain', 'Gym', 'Insurance', 'Rent', 'Spotify']);
   });
 
-  test('clicking a row opens it for editing', async ({ page, user }) => {
+  test('clicking a row opens its page, and back returns to the table', async ({ page, user }) => {
     await open(page, user);
     await page.getByRole('row', { name: /Insurance/ }).click();
-    const dialog = editDialog(page);
-    await expect(dialog.getByLabel('Name')).toHaveValue('Insurance');
-    await expect(dialog.getByLabel('Amount')).toHaveValue('12000');
-    await expect(dialog.getByRole('radio', { name: 'Yearly' })).toHaveAttribute('aria-checked', 'true');
-    await expect(dialog.getByLabel('First / next charge date')).toHaveValue('2026-06-01');
+    await expect(page.getByRole('heading', { name: 'Insurance', level: 1 })).toBeVisible();
+    const form = detailsForm(page);
+    await expect(form.getByLabel('Name')).toHaveValue('Insurance');
+    await expect(form.getByLabel('Amount')).toHaveValue('12000');
+    await expect(form.getByRole('radio', { name: 'Yearly' })).toHaveAttribute('aria-checked', 'true');
+    await expect(form.getByLabel('First / next charge date')).toHaveValue('2026-06-01');
 
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
+    await page.goBack();
+    await expect(page.getByRole('row', { name: /Insurance/ })).toBeVisible();
+    await page.getByRole('link', { name: 'Insurance' }).click();
+    await page.getByRole('link', { name: 'Subscriptions' }).last().click();
+    await expect(page).toHaveURL(/\/dashboard\/subscriptions$/);
+  });
+
+  test('a row’s name is a link, so the keyboard can open it', async ({ page, user }) => {
+    await open(page, user);
+    await page.getByRole('link', { name: 'Rent' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Rent', level: 1 })).toBeVisible();
   });
 
   test('shows the next charge with its year, highlighting the next 30 days', async ({ page, user }) => {

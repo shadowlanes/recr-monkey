@@ -1,0 +1,217 @@
+'use client';
+
+import { Suspense, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useData } from '../../contexts/data-context';
+import { RecurringPayment } from '../../types';
+import { formatMoney, FREQUENCY_LABEL } from '../../lib/money';
+import { billOn, isVariable } from '../../lib/bills';
+import { categoryInk, categoryLabel, categorySoft } from '../../lib/categories';
+import { nextChargeDate, startOfDay } from '../../lib/upcoming';
+import Button, { buttonClass } from '../../components/ui/button';
+import EmptyState from '../../components/ui/empty-state';
+import LoadingAnimation from '../../components/loading-animation';
+import { useNotice } from '../../components/ui/notice';
+import PostBillForm from '../post-bill-form';
+import { backLabel, safeFrom } from '../routes';
+import PaymentForm from './payment-form';
+import { BillHistory, BillStats } from './bill-sections';
+import BackLink from './back-link';
+
+const cardHeading = 'font-display font-extrabold text-xl tracking-tight';
+
+function PaymentPage() {
+  const params = useSearchParams();
+  const id = params.get('id');
+  const from = safeFrom(params.get('from'));
+  const { recurringPayments, paymentSources, bills, isLoading } = useData();
+  const { notify } = useNotice();
+  // Set while deleting, so the page doesn't flash "not found" on its way out.
+  const [leaving, setLeaving] = useState(false);
+
+  const payment = recurringPayments.find((row) => row.id === id) ?? null;
+  const history = useMemo(() => bills.filter((bill) => bill.payment_id === id), [bills, id]);
+
+  if (isLoading || leaving) {
+    return (
+      <div className="text-center py-16">
+        <LoadingAnimation size="large" />
+      </div>
+    );
+  }
+
+  if (!payment) {
+    return (
+      <EmptyState
+        title="Not found"
+        message="This subscription doesn't exist any more, or the link is wrong."
+        action={
+          <Link href={from} className={buttonClass()}>
+            Back to {backLabel(from)}
+          </Link>
+        }
+      />
+    );
+  }
+
+  const variable = payment.kind === 'bill' && isVariable(payment);
+  const source = paymentSources.find((row) => row.id === payment.payment_source_id);
+  const next = nextChargeDate(payment, startOfDay(new Date()));
+  const postedNext = variable ? billOn(history, next) : undefined;
+  const estimate = variable && !postedNext;
+
+  const details = (
+    <section aria-labelledby="details-heading" className="card px-6 py-5.5">
+      <h2 id="details-heading" className={`${cardHeading} mb-4`}>
+        Details
+      </h2>
+      <PaymentForm payment={payment} formId="payment-details" label="Details" onSaved={() => notify('Saved')} />
+    </section>
+  );
+
+  return (
+    <div className="pb-20">
+      <BackLink from={from} />
+
+      <header className="flex flex-wrap items-end gap-x-8 gap-y-4 mt-2 mb-6">
+        <div className="flex-[1_1_320px] min-w-0">
+          <div className="flex flex-wrap gap-1.5 mb-2.5 text-xs font-semibold">
+            <span
+              className="rounded-full px-2.5 py-0.5"
+              style={{ background: categorySoft(payment.category), color: categoryInk(payment.category) }}
+            >
+              {categoryLabel(payment.category)}
+            </span>
+            {payment.kind === 'bill' && (
+              <span className="rounded-full border-[1.5px] border-line px-2 py-px text-ink-soft">
+                bill · {variable ? 'varies' : 'fixed'}
+              </span>
+            )}
+            <span className="rounded-full border-[1.5px] border-line px-2 py-px text-ink-soft">
+              {FREQUENCY_LABEL[payment.frequency].toLowerCase()}
+            </span>
+          </div>
+          <h1 className="font-display font-extrabold text-[clamp(32px,5vw,44px)] leading-[1.05] tracking-[-0.03em] break-words">
+            {payment.name}
+          </h1>
+          {source && (
+            <p className="text-sm text-muted mt-2">
+              Paid from {source.name} <span className="font-mono tnum">···{source.identifier}</span>
+            </p>
+          )}
+        </div>
+        <div className="sm:text-right">
+          <p className="text-[13px] font-semibold text-muted">
+            Next charge ·{' '}
+            {next.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
+          </p>
+          <p className="font-mono tnum font-medium text-[32px] leading-tight mt-1">
+            {estimate ? '~' : ''}
+            {formatMoney(postedNext?.amount ?? payment.amount, payment.currency)}
+          </p>
+          {variable && (
+            <p className="text-xs text-muted mt-0.5">{estimate ? 'estimate from your last bill' : 'posted'}</p>
+          )}
+        </div>
+      </header>
+
+      {variable ? (
+        <div className="flex flex-wrap gap-6 items-start">
+          <div className="flex-[999_1_520px] min-w-0 flex flex-col gap-6">
+            <section aria-labelledby="post-bill-heading" className="bg-hero rounded-[28px] px-6 pt-5.5 pb-1.5">
+              <h2 id="post-bill-heading" className={cardHeading}>
+                Post a bill
+              </h2>
+              <p className="text-sm text-ink-soft mt-1 mb-4">
+                Got the bill? It replaces the estimate for that date.
+              </p>
+              <PostBillForm key={history.length} payment={payment} idPrefix="post-bill" />
+            </section>
+            <BillStats payment={payment} history={history} />
+            <BillHistory payment={payment} history={history} />
+          </div>
+          <div className="flex-[1_1_320px] min-w-0 flex flex-col gap-6">
+            {details}
+            <DeleteSection payment={payment} billCount={history.length} from={from} onLeaving={() => setLeaving(true)} />
+          </div>
+        </div>
+      ) : (
+        <div className="max-w-2xl flex flex-col gap-6">
+          {details}
+          <DeleteSection payment={payment} billCount={0} from={from} onLeaving={() => setLeaving(true)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DeleteSection({
+  payment,
+  billCount,
+  from,
+  onLeaving,
+}: {
+  payment: RecurringPayment;
+  billCount: number;
+  from: string;
+  onLeaving: () => void;
+}) {
+  const { deleteRecurringPayment } = useData();
+  const { notify } = useNotice();
+  const router = useRouter();
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const noun = payment.kind === 'bill' ? 'bill' : 'subscription';
+
+  const handleDelete = async () => {
+    if (!confirming) {
+      setConfirming(true);
+      return;
+    }
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteRecurringPayment(payment.id);
+      onLeaving();
+      notify(`Deleted ${payment.name}`);
+      router.push(from);
+    } catch {
+      setError('Deleting failed. Try again.');
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <section
+      aria-labelledby="delete-heading"
+      className="border-[1.5px] border-dashed border-line rounded-[28px] px-6 py-5"
+    >
+      <h2 id="delete-heading" className="font-bold text-[15px]">
+        Delete this {noun}
+      </h2>
+      <p className="text-[13px] text-muted mt-1 mb-3.5">
+        Removes {payment.name}
+        {billCount > 0 ? ` and its ${billCount} posted bill${billCount === 1 ? '' : 's'}` : ''}. This
+        can&apos;t be undone.
+      </p>
+      {error && (
+        <p role="alert" className="mb-3 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
+          {error}
+        </p>
+      )}
+      <Button variant="danger" onClick={handleDelete} disabled={deleting}>
+        {confirming ? 'Confirm delete' : 'Delete'}
+      </Button>
+    </section>
+  );
+}
+
+export default function Page() {
+  return (
+    <Suspense>
+      <PaymentPage />
+    </Suspense>
+  );
+}

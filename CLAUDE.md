@@ -132,21 +132,31 @@ members; avoid free functions and static methods. The one exception is
   `components/ui/logo.tsx` — re-render the .ico/.png with `rsvg-convert` +
   `magick` if the mark changes. `manifest.ts` → `/manifest.webmanifest`.
 - `dashboard/layout.tsx` — server layout (metadata) wrapping
-  `dashboard-gate.tsx`: auth gate, providers (Data, Settings, BillDialog, PaymentDialog)
-  and the header shell (nav, currency switch, + Add, account menu).
+  `dashboard-gate.tsx`: auth gate, providers (Data, Settings, Notice)
+  and the header shell (nav, currency switch, + Add link, account menu).
 - `dashboard/page.tsx` — Overview: spend hero (with the year's
   subscriptions / bills / estimated split once there are bills), 30-day
-  agenda (`~` estimates + Post bill), category bar, "Bills in {year}" card.
-- `dashboard/subscriptions/page.tsx` — sortable table, rows open edit dialog.
-- `dashboard/settings/page.tsx` — payment sources CRUD + display currency.
-- `dashboard/settings/ai-access.tsx` — API keys and connected assistants.
+  agenda (rows link to the payment's page; `~` estimates get a Post bill
+  button that expands the row in place), category bar, "Bills in {year}" card.
+- `dashboard/subscriptions/page.tsx` — sortable table; a row (its name is the
+  real link) opens the payment's page.
+- `dashboard/payment/page.tsx` — a payment's page (`?id=…&from=…`): header
+  with the next charge, Details (`payment-form.tsx`, saved through the
+  floating SaveBar), Delete section; a variable bill adds Post a bill, the
+  last 12 months and every posted bill (`bill-sections.tsx`).
+- `dashboard/payment/new/page.tsx` — the add page (`?from=…`). Saving goes
+  back to `from` with the new row highlighted; a new **variable** bill opens
+  its own page instead. `dashboard/routes.ts` builds these URLs; `safeFrom`
+  only ever returns one of our three dashboard pages.
+- `dashboard/source-form.tsx`, `dashboard/post-bill-form.tsx` — the in-place
+  forms (Settings rows, the payment form's "+ New payment source…", the
+  agenda row and the bill page).
+- `dashboard/settings/page.tsx` — payment sources (rows edit in place) +
+  display currency.
+- `dashboard/settings/ai-access.tsx` — API keys (created in place; the new
+  key's card stays until Done) and connected assistants.
 - `authorize/page.tsx` — public OAuth consent screen (sign-in if needed, then
   Allow/Cancel). Must not redirect signed-in users away.
-- `dashboard/payment-dialog.tsx` — global quick-add/edit dialog (context:
-  `usePaymentDialog().openAdd/openEdit`), Subscription/Bill + Fixed/Varies,
-  inline source creation, 2-step delete.
-- `dashboard/bill-dialog.tsx` — "Post a bill" dialog (`useBillDialog().openPost`):
-  amount + due date, this year's chart and stats, recent bills (2-step remove).
 - `contexts/data-context.tsx` — payments, sources and posted bills over the API.
 - `contexts/settings-context.tsx` — rates + display currency (optimistic,
   localStorage warm start, persisted via /api/preferences).
@@ -161,8 +171,10 @@ members; avoid free functions and static methods. The one exception is
   endpoints with its helpers (`list`, `requireData`, `saved`), not raw fetch.
 - `lib/categories.ts` — category list + token-based colors.
 - `e2e/` — Playwright suite (see "E2E tests").
-- `components/ui/` — Button, Dialog, Field/Input/Select, ChipGroup, DateTile,
-  EmptyState. Build screens from these; don't hand-roll modals or buttons.
+- `components/ui/` — Button (+ `buttonClass` for links), Field/Input/Select,
+  ChipGroup, DateTile, EmptyState, InlinePanel, SaveBar, Notice
+  (`useNotice().notify/highlight`). Build screens from these; don't
+  hand-roll buttons.
 
 ## Conventions
 
@@ -170,6 +182,10 @@ members; avoid free functions and static methods. The one exception is
   (rounded, borderless, soft shadow), periwinkle accent. Each category has a
   token triple — `--cat-x` (bar/dot), `--cat-x-soft` (fill), `--cat-x-ink`
   (text on fill) — via `categoryColor/categorySoft/categoryInk`.
+- **No popups (Dec 2026).** There are no modal dialogs: a heavy task gets
+  its own page with a URL, a light one opens in place (`InlinePanel`), a
+  list row becomes its own form. Confirm destructive actions with the
+  two-click inline pattern; report outcomes with `notify`, never a modal.
 - **No hardcoded colors.** All color/type comes from tokens in `globals.css`,
   mapped to Tailwind utilities via `@theme inline` (`bg-surface`, `text-ink`,
   `text-muted`, `bg-accent`, `border-line`, …). Light only — there is
@@ -221,8 +237,9 @@ prefer it to browser-driving by hand for regression checks.
 - Every page has `/api/rates` stubbed (1 USD = 80 INR = 4 AED) and the clock
   pinned to Wed 10 Feb 2027 IST, so money and agenda assertions are exact.
   `e2e/seed.ts` is the shared portfolio; its header works out every number.
-- Select by role/label. Dialogs are `role="dialog"` named by their title;
-  error banners are `p[role="alert"]` (`errorBanner()`: Next renders its own
+- Select by role/label. Forms are named (`newPaymentForm`, `detailsForm`
+  in `fixtures.ts`), in-place panels are `role="region"` named by their
+  label, notices are `role="status"`; error banners are `p[role="alert"]` (`errorBanner()`: Next renders its own
   empty alert); overview panels are named regions. Keep these when editing UI.
 - AI access: `api-keys.spec.ts` (scopes, revoke, bearer never falls back to
   cookies) and `oauth-consent.spec.ts` (consent screen, Allow/Cancel, connected

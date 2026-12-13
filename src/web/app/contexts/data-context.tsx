@@ -15,8 +15,9 @@ interface DataContextType {
   updatePaymentSource: (updatedSource: PaymentSource) => Promise<void>;
   addPaymentSource: (newSource: Omit<PaymentSource, 'id' | 'user_id' | 'created_at'>) => Promise<PaymentSource>;
   deletePaymentSource: (sourceId: string) => Promise<void>;
-  updateRecurringPayment: (paymentId: string, updatedPayment: Omit<RecurringPayment, 'id' | 'user_id' | 'created_at'>) => Promise<boolean>;
-  addRecurringPayment: (newPayment: Omit<RecurringPayment, 'id' | 'user_id' | 'created_at'>) => Promise<boolean>;
+  // Both resolve to the saved row (null if the server returned none).
+  updateRecurringPayment: (paymentId: string, updatedPayment: Omit<RecurringPayment, 'id' | 'user_id' | 'created_at'>) => Promise<RecurringPayment | null>;
+  addRecurringPayment: (newPayment: Omit<RecurringPayment, 'id' | 'user_id' | 'created_at'>) => Promise<RecurringPayment | null>;
   deleteRecurringPayment: (paymentId: string) => Promise<boolean>;
   postBill: (bill: { payment_id: string; amount: number; due_date: string }) => Promise<void>;
   deleteBill: (billId: string) => Promise<void>;
@@ -153,9 +154,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           )
         );
         await reloadBillsFor(data);
-        return true;
+        return data;
       }
-      return false;
+      return null;
     } catch (error: unknown) {
       console.error('Error updating recurring payment:', error);
       setError('Failed to update recurring payment. Please try again.');
@@ -183,9 +184,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       if (data) {
         setRecurringPayments([...recurringPayments, data]);
         await reloadBillsFor(data);
-        return true;
+        return data;
       }
-      return false;
+      return null;
     } catch (error: unknown) {
       console.error('Error adding recurring payment:', error);
       setError('Failed to add recurring payment. Please try again.');
