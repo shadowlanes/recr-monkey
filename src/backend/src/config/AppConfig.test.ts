@@ -1,0 +1,41 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { AppConfig } from './AppConfig.ts';
+
+describe('AppConfig', () => {
+  it('defaults to local development', () => {
+    const config = new AppConfig({});
+    assert.equal(config.port, 3001);
+    assert.equal(config.webUrl, 'http://localhost:3000');
+    assert.equal(config.apiUrl, 'http://localhost:3001');
+    assert.deepEqual(config.webOrigins, ['http://localhost:3000']);
+    assert.equal(config.authorizePage, 'http://localhost:3000/authorize');
+    assert.equal(config.database.database, 'recr_monkey_db');
+    assert.equal(config.disableSignUp, false);
+    assert.equal(config.devAuthEnabled, false);
+  });
+
+  it('reads deployed URLs without a trailing slash and keeps localhost allowed', () => {
+    const config = new AppConfig({
+      NEXT_PUBLIC_URL: 'https://recr.example.com/',
+      BETTER_AUTH_URL: 'https://api.recr.example.com/',
+    });
+    assert.equal(config.webUrl, 'https://recr.example.com');
+    assert.equal(config.apiUrl, 'https://api.recr.example.com');
+    assert.deepEqual(config.webOrigins, ['https://recr.example.com', 'http://localhost:3000']);
+  });
+
+  it('never enables dev login in production', () => {
+    assert.equal(new AppConfig({ DEV_AUTH_BYPASS: 'true' }).devAuthEnabled, true);
+    assert.equal(
+      new AppConfig({ DEV_AUTH_BYPASS: 'true', NODE_ENV: 'production' }).devAuthEnabled,
+      false,
+    );
+  });
+
+  it('requires the auth secret only when it is used', () => {
+    const config = new AppConfig({});
+    assert.throws(() => config.authSecret, /BETTER_AUTH_SECRET/);
+    assert.equal(new AppConfig({ BETTER_AUTH_SECRET: 's3cret' }).authSecret, 's3cret');
+  });
+});

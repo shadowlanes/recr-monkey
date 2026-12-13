@@ -10,15 +10,9 @@
  *   NODE_ENV=local npm run setup
  *   NODE_ENV=local SETUP_EMAIL=someone@example.com npm run setup
  */
-import { pool } from '../src/database';
-import { auth } from '../src/auth-config';
-import { DEV_PASSWORD } from '../src/dev-auth';
-import { createSource, listSources, updateSource } from '../src/services/paymentSources';
-import {
-  createSubscription,
-  listSubscriptions,
-  updateSubscription,
-} from '../src/services/subscriptions';
+import { Application } from '../src/Application.ts';
+import { AppConfig } from '../src/config/AppConfig.ts';
+import { DEV_PASSWORD } from '../src/http/controllers/DevLoginController.ts';
 
 if (process.env.NODE_ENV !== 'local') {
   console.error(
@@ -26,8 +20,6 @@ if (process.env.NODE_ENV !== 'local') {
   );
   process.exit(1);
 }
-
-const EMAIL = (process.env.SETUP_EMAIL || 'user@example.com').trim().toLowerCase();
 
 const SOURCES = [
   { name: 'HDFC Regalia', type: 'credit_card', identifier: '4821' },
@@ -57,53 +49,74 @@ const SUBSCRIPTIONS: Array<{
   { name: 'Car insurance', amount: 14200, currency: 'INR', frequency: 'yearly', category: 'Insurance', start_date: '2024-12-15', source: 'ICICI Savings' },
 ];
 
-async function ensureUser(email: string): Promise<string> {
-  const existing = await pool.query('SELECT id FROM "user" WHERE email = $1', [email]);
-  if (existing.rows[0]) return existing.rows[0].id;
-  // Same password dev-login uses, so this account can sign in through it.
-  const result = await auth.api.signUpEmail({
-    body: { email, password: DEV_PASSWORD, name: email.split('@')[0] },
-  });
-  return result.user.id;
-}
+/** Seeds one user's sources and subscriptions, matching existing rows by name. */
+class SeedData {
+  readonly #app: Application;
+  readonly #counts = { created: 0, updated: 0 };
 
-async function main() {
-  const userId = await ensureUser(EMAIL);
-  const counts = { created: 0, updated: 0 };
-
-  const sourceIds = new Map<string, string>();
-  const existingSources = await listSources(userId);
-  for (const seed of SOURCES) {
-    const match = existingSources.find((s) => s.name === seed.name);
-    const source = match
-      ? await updateSource(userId, match.id, seed)
-      : await createSource(userId, seed);
-    counts[match ? 'updated' : 'created']++;
-    sourceIds.set(seed.name, source.id);
+  constructor(app: Application) {
+    this.#app = app;
   }
 
-  const existingSubs = await listSubscriptions(userId);
-  for (const { source, ...seed } of SUBSCRIPTIONS) {
-    const body = { ...seed, payment_source_id: sourceIds.get(source) };
-    const match = existingSubs.find((s) => s.name === seed.name);
-    if (match) await updateSubscription(userId, match.id, body);
-    else await createSubscription(userId, body, 'api');
-    counts[match ? 'updated' : 'created']++;
+  async run(email: string): Promise<void> {
+    const userId = await this.#ensureUser(email);
+    const sourceIds = await this.#seedSources(userId);
+    await this.#seedSubscriptions(userId, sourceIds);
+    console.log(
+      `Setup done for ${email}: ${this.#counts.created} created, ${this.#counts.updated} updated ` +
+        `(${SOURCES.length} payment sources, ${SUBSCRIPTIONS.length} subscriptions).`,
+    );
   }
 
-  console.log(
-    `Setup done for ${EMAIL}: ${counts.created} created, ${counts.updated} updated ` +
-      `(${SOURCES.length} payment sources, ${SUBSCRIPTIONS.length} subscriptions).`,
-  );
+  async #ensureUser(email: string): Promise<string> {
+    const existing = await this.#app.database.pool.query<{ id: string }>(
+      'SELECT id FROM "user" WHERE email = $1',
+      [email],
+    );
+    if (existing.rows[0]) return existing.rows[0].id;
+    // Same password dev-login uses, so this account can sign in through it.
+    const result = await this.#app.auth.api.signUpEmail({
+      body: { email, password: DEV_PASSWORD, name: email.split('@')[0] },
+    });
+    return result.user.id;
+  }
+
+  async #seedSources(userId: string): Promise<Map<string, string>> {
+    const service = this.#app.paymentSources;
+    const ids = new Map<string, string>();
+    const existing = await service.list(userId);
+    for (const seed of SOURCES) {
+      const match = existing.find((source) => source.name === seed.name);
+      const source = match
+        ? await service.update(userId, match.id, seed)
+        : await service.create(userId, seed);
+      this.#counts[match ? 'updated' : 'created']++;
+      ids.set(seed.name, source.id);
+    }
+    return ids;
+  }
+
+  async #seedSubscriptions(userId: string, sourceIds: Map<string, string>): Promise<void> {
+    const service = this.#app.subscriptions;
+    const existing = await service.list(userId);
+    for (const { source, ...seed } of SUBSCRIPTIONS) {
+      const body = { ...seed, payment_source_id: sourceIds.get(source) };
+      const match = existing.find((subscription) => subscription.name === seed.name);
+      if (match) await service.update(userId, match.id, body);
+      else await service.create(userId, body, 'api');
+      this.#counts[match ? 'updated' : 'created']++;
+    }
+  }
 }
 
-main()
-  .catch((error) => {
-    console.error('Setup failed:', error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await pool.end();
-    // better-auth holds its own pg pool; don't wait for its idle timeout.
-    process.exit(process.exitCode ?? 0);
-  });
+const app = new Application(new AppConfig(process.env));
+try {
+  await new SeedData(app).run((process.env.SETUP_EMAIL || 'user@example.com').trim().toLowerCase());
+} catch (error) {
+  console.error('Setup failed:', error);
+  process.exitCode = 1;
+} finally {
+  await app.database.close();
+  // better-auth holds its own pg pool; don't wait for its idle timeout.
+  process.exit(process.exitCode ?? 0);
+}

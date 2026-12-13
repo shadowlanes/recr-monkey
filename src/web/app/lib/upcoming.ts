@@ -2,7 +2,7 @@
 // Change both copies together; both have unit tests.
 // Charge-date math for recurring payments. All dates are local.
 
-import { Frequency } from './money';
+import type { Frequency } from './money.ts';
 
 export interface RecurringLike {
   start_date: string; // YYYY-MM-DD

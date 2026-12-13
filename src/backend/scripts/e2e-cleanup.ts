@@ -7,25 +7,39 @@
  *
  *   npm run e2e:cleanup
  */
-import { pool } from '../src/database';
+import type pg from 'pg';
+import { AppConfig } from '../src/config/AppConfig.ts';
+import { Database } from '../src/db/Database.ts';
 
-if (process.env.NODE_ENV === 'production') {
+class E2eCleanup {
+  readonly #pool: pg.Pool;
+
+  constructor(pool: pg.Pool) {
+    this.#pool = pool;
+  }
+
+  async run(): Promise<void> {
+    const users = await this.#pool.query(`DELETE FROM "user" WHERE email LIKE 'e2e-%@test.local'`);
+    // Dynamically registered clients belong to no user, so they need their own pass.
+    const clients = await this.#pool.query(`DELETE FROM "oauthApplication" WHERE name LIKE 'e2e-%'`);
+    console.log(
+      `e2e cleanup: removed ${users.rowCount ?? 0} test user(s), ${clients.rowCount ?? 0} OAuth client(s).`,
+    );
+  }
+}
+
+const config = new AppConfig(process.env);
+if (config.isProduction) {
   console.error('Refusing to run e2e cleanup with NODE_ENV=production.');
   process.exit(1);
 }
 
-async function main() {
-  const users = await pool.query(`DELETE FROM "user" WHERE email LIKE 'e2e-%@test.local'`);
-  // Dynamically registered clients belong to no user, so they need their own pass.
-  const clients = await pool.query(`DELETE FROM "oauthApplication" WHERE name LIKE 'e2e-%'`);
-  console.log(
-    `e2e cleanup: removed ${users.rowCount ?? 0} test user(s), ${clients.rowCount ?? 0} OAuth client(s).`,
-  );
+const database = new Database(config.database);
+try {
+  await new E2eCleanup(database.pool).run();
+} catch (error) {
+  console.error('e2e cleanup failed:', error);
+  process.exitCode = 1;
+} finally {
+  await database.close();
 }
-
-main()
-  .catch((error) => {
-    console.error('e2e cleanup failed:', error);
-    process.exitCode = 1;
-  })
-  .finally(() => pool.end());

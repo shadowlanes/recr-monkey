@@ -1,0 +1,234 @@
+import { z } from 'zod';
+import { paymentSourceInput } from '../services/PaymentSourceService.ts';
+import { subscriptionInput } from '../services/SubscriptionService.ts';
+
+const ID_PARAM = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
+const ERRORS = {
+  '400': { description: 'Validation failed; error.message says which field' },
+  '401': { description: 'Missing or invalid credentials' },
+  '403': { description: 'Read-only key used for a write' },
+  '404': { description: 'Not found, or not owned by the caller' },
+};
+
+/**
+ * The REST API's OpenAPI 3 description. Request bodies come straight from
+ * the zod schemas the services validate with, so the spec cannot drift from
+ * the real rules. Paths and response shapes are written out here: change
+ * them together with the controllers.
+ */
+export class OpenApiDocument {
+  readonly #baseUrl: string;
+
+  constructor(baseUrl: string) {
+    this.#baseUrl = baseUrl;
+  }
+
+  toJSON() {
+    return {
+      openapi: '3.0.3',
+      info: {
+        title: 'recr API',
+        version: '1.0.0',
+        description:
+          'Personal subscription tracker. Authenticate with `Authorization: Bearer recr_...` (API key from Settings -> AI access) or an OAuth access token. Every response is `{ data, error }`; on success `error` is null. Each subscription keeps its own billing currency; totals are converted to the user display currency. Read-only keys get 403 on POST/PUT/DELETE. Assistants should prefer the MCP endpoint (POST /mcp), which describes its own tools.',
+      },
+      servers: [{ url: this.#baseUrl }],
+      security: [{ bearer: [] }],
+      components: {
+        securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
+        schemas: {
+          SubscriptionInput: this.#schema(subscriptionInput.zod),
+          Subscription: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string' },
+              amount: { type: 'number' },
+              currency: { type: 'string', example: 'USD' },
+              frequency: { type: 'string', enum: ['weekly', 'monthly', '4weeks', 'yearly'] },
+              start_date: { type: 'string', example: '2026-01-15' },
+              payment_source_id: { type: 'string', nullable: true },
+              category: { type: 'string', nullable: true },
+              created_via: { type: 'string', enum: ['web', 'api', 'mcp'] },
+            },
+          },
+          PaymentSourceInput: this.#schema(paymentSourceInput.zod),
+          PaymentSource: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string' },
+              type: { type: 'string', enum: ['bank_account', 'debit_card', 'credit_card'] },
+              identifier: { type: 'string', description: 'Last 4 digits' },
+            },
+          },
+          UpcomingCharges: {
+            type: 'object',
+            properties: {
+              from: { type: 'string' },
+              to: { type: 'string' },
+              display_currency: { type: 'string' },
+              total_in_display_currency: { type: 'number' },
+              charges: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    date: { type: 'string' },
+                    subscription_id: { type: 'string' },
+                    name: { type: 'string' },
+                    amount: { type: 'number', description: 'Billing currency' },
+                    currency: { type: 'string' },
+                    amount_in_display_currency: { type: 'number' },
+                    category: { type: 'string', nullable: true },
+                  },
+                },
+              },
+            },
+          },
+          SpendSummary: {
+            type: 'object',
+            properties: {
+              display_currency: { type: 'string' },
+              subscription_count: { type: 'integer' },
+              monthly_total: { type: 'number' },
+              yearly_total: { type: 'number' },
+              by_category: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    category: { type: 'string' },
+                    monthly_total: { type: 'number' },
+                    count: { type: 'integer' },
+                  },
+                },
+              },
+              rates_fetched_at: { type: 'string' },
+            },
+          },
+        },
+      },
+      paths: {
+        '/api/recurring-payments': {
+          get: {
+            summary: 'List all subscriptions',
+            responses: { '200': this.#ok('Subscriptions', this.#arrayOf('Subscription')), '401': ERRORS['401'] },
+          },
+          post: {
+            summary: 'Add a subscription',
+            requestBody: this.#jsonBody({ $ref: '#/components/schemas/SubscriptionInput' }),
+            responses: { '200': this.#ok('Created, as a one-item array', this.#arrayOf('Subscription')), ...ERRORS },
+          },
+        },
+        '/api/recurring-payments/upcoming': {
+          get: {
+            summary: 'Charges due in the next N days, in date order',
+            parameters: [
+              { name: 'days', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 365, default: 30 } },
+            ],
+            responses: { '200': this.#ok('Charges', { $ref: '#/components/schemas/UpcomingCharges' }), '401': ERRORS['401'] },
+          },
+        },
+        '/api/recurring-payments/summary': {
+          get: {
+            summary: 'Monthly and yearly spend by category, in the display currency',
+            responses: { '200': this.#ok('Summary', { $ref: '#/components/schemas/SpendSummary' }), '401': ERRORS['401'] },
+          },
+        },
+        '/api/recurring-payments/{id}': {
+          put: {
+            summary: 'Replace a subscription (send every field)',
+            parameters: [ID_PARAM],
+            requestBody: this.#jsonBody({ $ref: '#/components/schemas/SubscriptionInput' }),
+            responses: { '200': this.#ok('Updated, as a one-item array', this.#arrayOf('Subscription')), ...ERRORS },
+          },
+          delete: {
+            summary: 'Permanently delete a subscription',
+            parameters: [ID_PARAM],
+            responses: { '200': this.#ok('Deleted', { nullable: true }), ...ERRORS },
+          },
+        },
+        '/api/payment-sources': {
+          get: {
+            summary: 'List payment sources',
+            responses: { '200': this.#ok('Sources', this.#arrayOf('PaymentSource')), '401': ERRORS['401'] },
+          },
+          post: {
+            summary: 'Add a payment source',
+            requestBody: this.#jsonBody({ $ref: '#/components/schemas/PaymentSourceInput' }),
+            responses: { '200': this.#ok('Created, as a one-item array', this.#arrayOf('PaymentSource')), ...ERRORS },
+          },
+        },
+        '/api/payment-sources/{id}': {
+          put: {
+            summary: 'Replace a payment source',
+            parameters: [ID_PARAM],
+            requestBody: this.#jsonBody({ $ref: '#/components/schemas/PaymentSourceInput' }),
+            responses: { '200': this.#ok('Updated', this.#arrayOf('PaymentSource')), ...ERRORS },
+          },
+          delete: {
+            summary: 'Delete a payment source; its subscriptions are detached, not deleted',
+            parameters: [ID_PARAM],
+            responses: { '200': this.#ok('Deleted', { nullable: true }), ...ERRORS },
+          },
+        },
+        '/api/preferences': {
+          get: {
+            summary: 'Get the display currency',
+            responses: {
+              '200': this.#ok('Preferences', { type: 'object', properties: { display_currency: { type: 'string' } } }),
+              '401': ERRORS['401'],
+            },
+          },
+          put: {
+            summary: 'Set the display currency',
+            requestBody: this.#jsonBody({
+              type: 'object',
+              required: ['display_currency'],
+              properties: { display_currency: { type: 'string', pattern: '^[A-Z]{3}$' } },
+            }),
+            responses: { '200': this.#ok('Updated', { type: 'object' }), ...ERRORS },
+          },
+        },
+        '/api/rates': {
+          get: {
+            summary: 'USD-based exchange rates (cached 24h)',
+            responses: { '200': this.#ok('Rates', { type: 'object' }), '401': ERRORS['401'] },
+          },
+        },
+      },
+    };
+  }
+
+  #schema(schema: z.ZodType): Record<string, unknown> {
+    const { $schema: _ignored, ...json } = z.toJSONSchema(schema, {
+      io: 'input',
+      target: 'openapi-3.0',
+      unrepresentable: 'any',
+    }) as Record<string, unknown>;
+    return json;
+  }
+
+  #envelope(data: unknown) {
+    return {
+      type: 'object',
+      properties: {
+        data,
+        error: { nullable: true, type: 'object', properties: { message: { type: 'string' } } },
+      },
+    };
+  }
+
+  #ok(description: string, data: unknown) {
+    return { description, content: { 'application/json': { schema: this.#envelope(data) } } };
+  }
+
+  #jsonBody(schema: unknown) {
+    return { required: true, content: { 'application/json': { schema } } };
+  }
+
+  #arrayOf(ref: string) {
+    return { type: 'array', items: { $ref: `#/components/schemas/${ref}` } };
+  }
+}
