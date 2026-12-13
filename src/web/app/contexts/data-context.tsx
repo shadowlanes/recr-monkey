@@ -28,31 +28,30 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Load all data initially and when user changes
-  const loadAllData = useCallback(async () => {
+  // Loads everything for the signed-in user. State is only set once the
+  // requests settle, never synchronously, so the initial-load effect does not
+  // cascade renders.
+  const loadAllData = useCallback((): Promise<void> => {
     if (!user) {
-      setRecurringPayments([]);
-      setPaymentSources([]);
-      setIsLoading(false);
-      return;
+      return Promise.resolve().then(() => {
+        setRecurringPayments([]);
+        setPaymentSources([]);
+        setIsLoading(false);
+      });
     }
-
-    try {
-      setIsLoading(true);
-      setError(null);
-
-      const [sources, payments] = await Promise.all([
-        api.getPaymentSources(),
-        api.getRecurringPayments(),
-      ]);
-      setPaymentSources(sources);
-      setRecurringPayments(payments);
-    } catch (error: unknown) {
-      console.error('Error loading data:', error);
-      setError('Failed to load data. Please try again.');
-    } finally {
-      setIsLoading(false);
-    }
+    return Promise.all([api.getPaymentSources(), api.getRecurringPayments()])
+      .then(
+        ([sources, payments]) => {
+          setPaymentSources(sources);
+          setRecurringPayments(payments);
+          setError(null);
+        },
+        (error: unknown) => {
+          console.error('Error loading data:', error);
+          setError('Failed to load data. Please try again.');
+        },
+      )
+      .finally(() => setIsLoading(false));
   }, [user]);
 
   // Initial data load
@@ -201,6 +200,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   // Refresh all data
   const refreshData = async () => {
+    setIsLoading(true);
     await loadAllData();
   };
 

@@ -63,19 +63,19 @@ export default function AiAccess() {
   // Set once, right after creation; the secret is never retrievable again.
   const [createdKey, setCreatedKey] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const [nextKeys, nextConnections] = await Promise.all([
-        api.listApiKeys(),
-        api.listOAuthConnections(),
-      ]);
-      setKeys(nextKeys);
-      setConnections(nextConnections);
-      setLoadError(null);
-    } catch {
-      setLoadError('Could not load AI access settings.');
-    }
-  }, []);
+  // State is only set once the requests settle, never synchronously.
+  const load = useCallback(
+    () =>
+      Promise.all([api.listApiKeys(), api.listOAuthConnections()]).then(
+        ([nextKeys, nextConnections]) => {
+          setKeys(nextKeys);
+          setConnections(nextConnections);
+          setLoadError(null);
+        },
+        () => setLoadError('Could not load AI access settings.'),
+      ),
+    [],
+  );
 
   useEffect(() => {
     load();

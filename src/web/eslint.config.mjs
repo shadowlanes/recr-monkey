@@ -1,20 +1,12 @@
-import { dirname } from "path";
-import { fileURLToPath } from "url";
-import { FlatCompat } from "@eslint/eslintrc";
+import { defineConfig, globalIgnores } from "eslint/config";
+import nextVitals from "eslint-config-next/core-web-vitals";
+import nextTs from "eslint-config-next/typescript";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-const compat = new FlatCompat({
-  baseDirectory: __dirname,
-});
-
-const eslintConfig = [
-  // Build output: the static export (out/) and Next's cache.
-  { ignores: [".next/**", "out/**", "coverage/**", "next-env.d.ts", "playwright-report/**", "test-results/**"] },
-  ...compat.extends("next/core-web-vitals", "next/typescript"),
+export default defineConfig([
+  ...nextVitals,
+  ...nextTs,
+  // Build output: the static export (out/), Next's cache and test reports.
+  globalIgnores([".next/**", "out/**", "coverage/**", "next-env.d.ts", "playwright-report/**", "test-results/**"]),
   // Playwright fixtures call `use()`, which the React hooks rule mistakes for a hook.
   { files: ["e2e/**"], rules: { "react-hooks/rules-of-hooks": "off" } },
-];
-
-export default eslintConfig;
+]);

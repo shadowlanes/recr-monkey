@@ -43,16 +43,15 @@ function Consent() {
   const signed = params.has('sig');
   const redirectHost = hostOf(params.get('redirect_uri') || '');
 
+  const linkComplete = !!clientId && signed;
+
   const [clientName, setClientName] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+  const error = linkComplete ? failure : 'This link is missing the application it is for.';
 
   useEffect(() => {
-    if (!user) return;
-    if (!clientId || !signed) {
-      setError('This link is missing the application it is for.');
-      return;
-    }
+    if (!user || !linkComplete) return;
     let cancelled = false;
     api
       .getOAuthClient(clientId)
@@ -60,12 +59,12 @@ function Consent() {
         if (!cancelled) setClientName(info.client_name || 'An assistant');
       })
       .catch(() => {
-        if (!cancelled) setError('This application is not recognised.');
+        if (!cancelled) setFailure('This application is not recognised.');
       });
     return () => {
       cancelled = true;
     };
-  }, [user, clientId, signed]);
+  }, [user, clientId, linkComplete]);
 
   // Allow sends the assistant a code; Cancel sends it error=access_denied.
   const answer = async (accept: boolean) => {
@@ -73,7 +72,7 @@ function Consent() {
     try {
       window.location.href = await api.answerOAuthConsent(oauthQuery, accept);
     } catch {
-      setError('Could not complete the connection. Try again from the assistant.');
+      setFailure('Could not complete the connection. Try again from the assistant.');
       setWorking(false);
     }
   };
