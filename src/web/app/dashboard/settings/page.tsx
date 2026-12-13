@@ -5,10 +5,10 @@ import { useData } from '../../contexts/data-context';
 import { useSettings } from '../../contexts/settings-context';
 import { PaymentSource } from '../../types';
 import { DISPLAY_CURRENCIES } from '../../lib/money';
-import Dialog from '../../components/ui/dialog';
 import Button from '../../components/ui/button';
 import ChipGroup from '../../components/ui/chip-group';
-import { Field, Input, Select } from '../../components/ui/field';
+import { FLASH_CLASS, useNotice } from '../../components/ui/notice';
+import SourceForm from '../source-form';
 import LoadingAnimation from '../../components/loading-animation';
 import AiAccess from './ai-access';
 
@@ -19,90 +19,16 @@ const TYPE_LABEL: Record<PaymentSource['type'], string> = {
 };
 
 export default function Settings() {
-  const {
-    paymentSources,
-    recurringPayments,
-    isLoading,
-    error,
-    addPaymentSource,
-    updatePaymentSource,
-    deletePaymentSource,
-  } = useData();
+  const { paymentSources, recurringPayments, isLoading, error } = useData();
   const { rates, displayCurrency, setDisplayCurrency } = useSettings();
-
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<PaymentSource | null>(null);
-  const [form, setForm] = useState({ name: '', type: 'credit_card', identifier: '' });
-  const [formError, setFormError] = useState<string | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  const openAdd = () => {
-    setEditing(null);
-    setForm({ name: '', type: 'credit_card', identifier: '' });
-    setFormError(null);
-    setConfirmingDelete(false);
-    setDialogOpen(true);
-  };
-
-  const openEdit = (source: PaymentSource) => {
-    setEditing(source);
-    setForm({ name: source.name, type: source.type, identifier: source.identifier });
-    setFormError(null);
-    setConfirmingDelete(false);
-    setDialogOpen(true);
-  };
+  const { notify, highlight, highlightedId } = useNotice();
+  // The source being edited in place, 'new' while adding one; one at a time.
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const subscriptionCount = (sourceId: string) =>
     recurringPayments.filter((payment) => payment.payment_source_id === sourceId).length;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-    if (!form.name.trim() || !/^\d{4}$/.test(form.identifier)) {
-      setFormError('A name and the last 4 digits are required.');
-      return;
-    }
-    setSaving(true);
-    try {
-      if (editing) {
-        await updatePaymentSource({
-          ...editing,
-          name: form.name.trim(),
-          type: form.type as PaymentSource['type'],
-          identifier: form.identifier,
-        });
-      } else {
-        await addPaymentSource({
-          name: form.name.trim(),
-          type: form.type as PaymentSource['type'],
-          identifier: form.identifier,
-        });
-      }
-      setDialogOpen(false);
-    } catch {
-      setFormError('Saving failed. Try again.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!editing) return;
-    if (!confirmingDelete) {
-      setConfirmingDelete(true);
-      return;
-    }
-    setSaving(true);
-    try {
-      await deletePaymentSource(editing.id);
-      setDialogOpen(false);
-    } catch {
-      setFormError('Deleting failed. Try again.');
-    } finally {
-      setSaving(false);
-    }
-  };
+  const done = () => setEditingId(null);
 
   if (isLoading) {
     return (
@@ -126,22 +52,58 @@ export default function Settings() {
         <h2 className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
           Payment sources
         </h2>
+        {editingId === 'new' && (
+          <div className="mb-3.5">
+            <SourceForm
+              idPrefix="new-source"
+              onSaved={(created) => {
+                done();
+                notify(`Added ${created.name}`);
+                highlight(created.id);
+              }}
+              onCancel={done}
+            />
+          </div>
+        )}
         {paymentSources.length === 0 ? (
-          <p className="text-muted text-sm card px-5 py-6 mb-3.5">
-            No payment sources yet. They are optional — a subscription never requires one.
-          </p>
+          editingId !== 'new' && (
+            <p className="text-muted text-sm card px-5 py-6 mb-3.5">
+              No payment sources yet. They are optional — a subscription never requires one.
+            </p>
+          )
         ) : (
-          <div className="card overflow-hidden mb-3.5">
+          <div className="card p-1.5 mb-3.5">
             {paymentSources.map((source, index) => {
               const count = subscriptionCount(source.id);
+              if (editingId === source.id) {
+                return (
+                  <div key={source.id} className="p-1">
+                    <SourceForm
+                      source={source}
+                      idPrefix={`source-${source.id}`}
+                      onSaved={(saved) => {
+                        done();
+                        notify('Saved');
+                        highlight(saved.id);
+                      }}
+                      onCancel={done}
+                      onDeleted={() => {
+                        done();
+                        notify(`Deleted ${source.name}`);
+                      }}
+                    />
+                  </div>
+                );
+              }
               return (
                 <button
                   key={source.id}
                   type="button"
-                  onClick={() => openEdit(source)}
-                  className={`w-full grid grid-cols-[44px_1fr_auto] items-center gap-3.5 px-4.5 py-3.5 text-left cursor-pointer hover:bg-hover transition-colors ${
-                    index > 0 ? 'border-t border-line' : ''
-                  }`}
+                  onClick={() => setEditingId(source.id)}
+                  aria-label={`${source.name}, ${TYPE_LABEL[source.type]} ···${source.identifier}. Edit`}
+                  className={`w-full grid grid-cols-[44px_1fr_auto] items-center gap-3.5 px-3.5 py-3 rounded-[20px] text-left cursor-pointer hover:bg-hover transition-colors ${
+                    index > 0 ? 'mt-0.5' : ''
+                  } ${highlightedId === source.id ? FLASH_CLASS : ''}`}
                 >
                   <span className="w-11 h-11 rounded-[14px] bg-accent-soft text-accent-deep font-mono font-medium text-[10px] tracking-widest flex items-center justify-center">
                     {source.type === 'bank_account' ? 'BANK' : 'CARD'}
@@ -160,9 +122,11 @@ export default function Settings() {
             })}
           </div>
         )}
-        <Button variant="ghost" onClick={openAdd}>
-          + Add payment source
-        </Button>
+        {editingId !== 'new' && (
+          <Button variant="ghost" onClick={() => setEditingId('new')}>
+            + Add payment source
+          </Button>
+        )}
         <p className="text-xs text-muted mt-2.5">
           Deleting a source detaches it from its subscriptions; the subscriptions stay.
         </p>
@@ -191,73 +155,6 @@ export default function Settings() {
 
       <AiAccess />
 
-      <Dialog
-        open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-        title={editing ? 'Edit payment source' : 'Add a payment source'}
-      >
-        <form onSubmit={handleSubmit}>
-          {formError && (
-            <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-              {formError}
-            </p>
-          )}
-          <Field label="Name" htmlFor="settings-source-name">
-            <Input
-              id="settings-source-name"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="HDFC Credit Card"
-              autoComplete="off"
-              required
-              autoFocus
-            />
-          </Field>
-          <div className="flex gap-3">
-            <div className="flex-1 min-w-0">
-              <Field label="Type" htmlFor="settings-source-type">
-                <Select
-                  id="settings-source-type"
-                  value={form.type}
-                  onChange={(e) => setForm({ ...form, type: e.target.value })}
-                >
-                  <option value="credit_card">Credit card</option>
-                  <option value="debit_card">Debit card</option>
-                  <option value="bank_account">Bank account</option>
-                </Select>
-              </Field>
-            </div>
-            <div className="w-28 shrink-0">
-              <Field label="Last 4" htmlFor="settings-source-identifier">
-                <Input
-                  id="settings-source-identifier"
-                  inputMode="numeric"
-                  pattern="[0-9]{4}"
-                  maxLength={4}
-                  value={form.identifier}
-                  onChange={(e) => setForm({ ...form, identifier: e.target.value })}
-                  placeholder="4521"
-                  required
-                />
-              </Field>
-            </div>
-          </div>
-          <div className="flex items-center gap-2.5 pt-2">
-            {editing && (
-              <Button variant="danger" onClick={handleDelete} disabled={saving}>
-                {confirmingDelete ? 'Confirm delete' : 'Delete'}
-              </Button>
-            )}
-            <span className="flex-1" />
-            <Button variant="ghost" onClick={() => setDialogOpen(false)} disabled={saving}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={saving}>
-              {editing ? 'Save changes' : 'Add source'}
-            </Button>
-          </div>
-        </form>
-      </Dialog>
     </div>
   );
 }

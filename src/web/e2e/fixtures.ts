@@ -156,12 +156,26 @@ export { expect };
 
 // ---- Page helpers ---------------------------------------------------------
 
-export function addDialog(page: Page) {
-  return page.getByRole('dialog', { name: 'Add a subscription' });
+/** The add page's form, named after its heading ("New subscription" or "New bill"). */
+export function newPaymentForm(page: Page, kind: 'subscription' | 'bill' = 'subscription') {
+  return page.getByRole('form', { name: `New ${kind}` });
 }
 
-export function editDialog(page: Page) {
-  return page.getByRole('dialog', { name: 'Edit subscription' });
+/** A payment's own page: its Details form. */
+export function detailsForm(page: Page) {
+  return page.getByRole('form', { name: 'Details' });
+}
+
+/** The header's "+ Add" link. */
+export function headerAdd(page: Page) {
+  return page.locator('header').getByRole('link', { name: 'Add' });
+}
+
+/** Saves a payment page's Details through the floating save bar. */
+export async function saveDetails(page: Page) {
+  const bar = page.getByRole('region', { name: 'Unsaved changes' });
+  await bar.getByRole('button', { name: 'Save changes' }).click();
+  await expect(bar).toBeHidden();
 }
 
 /** The display-currency switch in the dashboard header. */

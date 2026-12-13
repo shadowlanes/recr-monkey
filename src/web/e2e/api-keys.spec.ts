@@ -21,12 +21,14 @@ const newPayment = {
 async function createKeyInUi(page: Page, name: string, access: 'Read and write' | 'Read only') {
   const section = keysSection(page);
   await section.getByRole('button', { name: '+ Create API key' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Create an API key' });
-  await dialog.getByLabel('Name').fill(name);
-  await dialog.getByRole('radio', { name: access }).click();
-  await dialog.getByRole('button', { name: 'Create key' }).click();
+  const panel = section.getByRole('region', { name: 'Create an API key' });
+  await panel.getByLabel('Name').fill(name);
+  await panel.getByRole('radio', { name: access }).click();
+  await panel.getByRole('button', { name: 'Create key' }).click();
+  await expect(panel).toBeHidden();
 
-  const created = page.getByRole('dialog', { name: 'Your new API key' });
+  // Shown in place, and it stays until Done: nothing else can hide it.
+  const created = section.getByRole('region', { name: 'Your new API key' });
   await expect(created).toBeVisible();
   const key = (await created.locator('code').first().textContent())!.trim();
   expect(key).toMatch(KEY_PATTERN);
@@ -57,6 +59,8 @@ test.describe('API keys', () => {
     await expect(created.locator('code').nth(1)).toHaveText(
       `claude mcp add --transport http recr ${API_URL}/mcp --header "Authorization: Bearer ${key}"`,
     );
+    await page.keyboard.press('Escape');
+    await expect(created).toBeVisible();
     await created.getByRole('button', { name: 'Done' }).click();
     await expect(created).toBeHidden();
 
@@ -72,10 +76,10 @@ test.describe('API keys', () => {
     void user;
     await gotoDashboard(page, '/dashboard/settings');
     await keysSection(page).getByRole('button', { name: '+ Create API key' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Create an API key' });
-    await dialog.getByLabel('Name').fill('   ');
-    await dialog.getByRole('button', { name: 'Create key' }).click();
-    await expect(errorBanner(dialog)).toHaveText(
+    const panel = keysSection(page).getByRole('region', { name: 'Create an API key' });
+    await panel.getByLabel('Name').fill('   ');
+    await panel.getByRole('button', { name: 'Create key' }).click();
+    await expect(errorBanner(panel)).toHaveText(
       'Give the key a name, such as the assistant that will use it.',
     );
   });

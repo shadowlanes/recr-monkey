@@ -1,0 +1,428 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { useData } from '../../contexts/data-context';
+import { RecurringPayment } from '../../types';
+import { Frequency, SUPPORTED_CURRENCIES, FREQUENCY_LABEL } from '../../lib/money';
+import { AmountType, PaymentKind } from '../../lib/bills';
+import { CATEGORIES } from '../../lib/categories';
+import { suggestCategory } from '../../lib/autoCategory';
+import { formatDateOnly } from '../../lib/upcoming';
+import Button, { buttonClass } from '../../components/ui/button';
+import ChipGroup from '../../components/ui/chip-group';
+import SaveBar from '../../components/ui/save-bar';
+import { Field, Input, Select } from '../../components/ui/field';
+import SourceForm from '../source-form';
+
+const NAME_SUGGESTIONS = [
+  'Netflix',
+  'Spotify',
+  'YouTube Premium',
+  'iCloud+',
+  'Amazon Prime',
+  'Disney+ Hotstar',
+  'Claude Pro',
+  'Gym membership',
+  'Rent',
+];
+
+const NEW_SOURCE = '__new__';
+
+interface FormState {
+  name: string;
+  amount: string;
+  currency: string;
+  frequency: Frequency;
+  category: string;
+  sourceId: string;
+  startDate: string;
+  kind: PaymentKind;
+  amountType: AmountType;
+}
+
+function toForm(payment: RecurringPayment): FormState {
+  return {
+    name: payment.name,
+    amount: String(payment.amount),
+    currency: payment.currency,
+    frequency: payment.frequency,
+    category: payment.category || '',
+    sourceId: payment.payment_source_id || '',
+    startDate: payment.start_date.slice(0, 10),
+    kind: payment.kind,
+    amountType: payment.amount_type,
+  };
+}
+
+function emptyForm(): FormState {
+  const lastCurrency = typeof window !== 'undefined' ? localStorage.getItem('lastBillingCurrency') : null;
+  return {
+    name: '',
+    amount: '',
+    currency: lastCurrency || 'INR',
+    frequency: 'monthly',
+    category: '',
+    sourceId: '',
+    startDate: formatDateOnly(new Date()),
+    kind: 'subscription',
+    amountType: 'fixed',
+  };
+}
+
+const sameForm = (a: FormState, b: FormState) =>
+  (Object.keys(a) as (keyof FormState)[]).every((key) => a[key] === b[key]);
+
+const KIND_OPTIONS: { value: PaymentKind; label: string }[] = [
+  { value: 'subscription', label: 'Subscription' },
+  { value: 'bill', label: 'Bill' },
+];
+
+const AMOUNT_TYPES: { value: AmountType; label: string; description: string }[] = [
+  { value: 'fixed', label: 'Fixed', description: 'Same amount each time, like a phone plan or rent.' },
+  { value: 'variable', label: 'Varies', description: 'Changes with usage, like gas or electricity.' },
+];
+
+interface PaymentFormProps {
+  /** Edit this payment (changes go through the save bar); omit to add one. */
+  payment?: RecurringPayment;
+  formId: string;
+  /** The form's accessible name. */
+  label: string;
+  /** Where Cancel goes when adding. */
+  cancelHref?: string;
+  /** Lets the add page retitle itself as the kind changes. */
+  onKindChange?: (kind: PaymentKind) => void;
+  onSaved: (saved: RecurringPayment) => void;
+}
+
+/** Every field of a subscription or bill, all on the page: the add page and a payment's page share it. */
+export default function PaymentForm({ payment, formId, label, cancelHref, onKindChange, onSaved }: PaymentFormProps) {
+  const { paymentSources, addRecurringPayment, updateRecurringPayment } = useData();
+  const editing = Boolean(payment);
+
+  const [baseline, setBaseline] = useState<FormState>(() => (payment ? toForm(payment) : emptyForm()));
+  const [form, setForm] = useState<FormState>(baseline);
+  // True once the category was chosen by hand (or already set on an edited
+  // payment); until then, typing a name auto-fills it.
+  const [categoryTouched, setCategoryTouched] = useState(Boolean(payment?.category));
+  const [addingSource, setAddingSource] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // The payment can change under the form (posting a bill moves its amount).
+  // Follow it, keeping any edits the user has made.
+  const [syncedWith, setSyncedWith] = useState(payment);
+  if (payment && payment !== syncedWith) {
+    const next = toForm(payment);
+    setSyncedWith(payment);
+    setBaseline(next);
+    setForm((current) => {
+      if (sameForm(current, baseline)) return next;
+      return current.amount === baseline.amount ? { ...current, amount: next.amount } : current;
+    });
+  }
+
+  const dirty = editing && !sameForm(form, baseline);
+
+  const set = (patch: Partial<FormState>) => setForm((prev) => ({ ...prev, ...patch }));
+
+  const handleNameChange = (name: string) => {
+    set(categoryTouched ? { name } : { name, category: suggestCategory(name) ?? '' });
+  };
+
+  // Bills are mostly utilities: suggest that until a category is picked.
+  const handleKindChange = (kind: PaymentKind) => {
+    set(
+      kind === 'bill' && !categoryTouched && !form.category
+        ? { kind, category: 'Utilities' }
+        : { kind },
+    );
+    onKindChange?.(kind);
+  };
+
+  const isBill = form.kind === 'bill';
+  const isVariable = isBill && form.amountType === 'variable';
+  const editingVariable = payment?.kind === 'bill' && payment.amount_type === 'variable';
+  const autoCategory = !categoryTouched && form.category ? form.category : null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const amount = parseFloat(form.amount);
+    if (!form.name.trim() || isNaN(amount) || amount <= 0) {
+      setError('A name and a positive amount are required.');
+      return;
+    }
+
+    const input = {
+      name: form.name.trim(),
+      amount,
+      currency: form.currency,
+      frequency: form.frequency,
+      payment_source_id: form.sourceId || null,
+      start_date: form.startDate,
+      category: form.category || null,
+      kind: form.kind,
+      // Only bills vary.
+      amount_type: isBill ? form.amountType : ('fixed' as const),
+    };
+
+    setSaving(true);
+    try {
+      const saved = payment
+        ? await updateRecurringPayment(payment.id, input)
+        : await addRecurringPayment(input);
+      if (saved) {
+        try {
+          localStorage.setItem('lastBillingCurrency', form.currency);
+        } catch {}
+        if (payment) {
+          setBaseline(toForm(saved));
+          setForm(toForm(saved));
+        }
+        onSaved(saved);
+      }
+    } catch (err) {
+      setError(
+        err instanceof TypeError
+          ? 'Saving failed. Check your connection and try again.'
+          : `Saving failed: ${err instanceof Error ? err.message : 'unknown error'}`,
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const discard = () => {
+    setForm(baseline);
+    setCategoryTouched(Boolean(payment?.category));
+    setAddingSource(false);
+    setError(null);
+  };
+
+  // '4weeks' stays selectable only on payments that already use it
+  const frequencyOptions: { value: Frequency; label: string }[] = [
+    { value: 'weekly', label: FREQUENCY_LABEL.weekly },
+    { value: 'monthly', label: FREQUENCY_LABEL.monthly },
+    ...(payment?.frequency === '4weeks' || form.frequency === '4weeks'
+      ? [{ value: '4weeks' as Frequency, label: FREQUENCY_LABEL['4weeks'] }]
+      : []),
+    { value: 'quarterly', label: FREQUENCY_LABEL.quarterly },
+    { value: 'yearly', label: FREQUENCY_LABEL.yearly },
+  ];
+
+  return (
+    <form id={formId} aria-label={label} onSubmit={handleSubmit}>
+      {error && (
+        <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
+          {error}
+        </p>
+      )}
+
+      <Field label="What is it?" htmlFor={`${formId}-kind`}>
+        <ChipGroup aria-label="What is it?" options={KIND_OPTIONS} value={form.kind} onChange={handleKindChange} />
+      </Field>
+
+      {isBill && (
+        <fieldset className="mb-4">
+          <legend className="block text-[13px] font-semibold text-ink-soft mb-1.5">
+            Is the amount the same every time?
+          </legend>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2.5">
+            {AMOUNT_TYPES.map((option) => {
+              const selected = form.amountType === option.value;
+              return (
+                <label
+                  key={option.value}
+                  className={`flex gap-2.5 items-start rounded-[18px] border-[1.5px] px-3.5 py-3 cursor-pointer transition-colors ${
+                    selected ? 'border-accent bg-hover' : 'border-line bg-surface hover:bg-hover'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name={`${formId}-amount-type`}
+                    value={option.value}
+                    checked={selected}
+                    onChange={() => set({ amountType: option.value })}
+                    className="mt-0.5 w-4.5 h-4.5 accent-accent shrink-0"
+                  />
+                  <span>
+                    <span className="block font-bold text-sm">{option.label}</span>
+                    <span className="block text-xs text-muted mt-0.5 leading-snug">{option.description}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+
+      <Field
+        label="Name"
+        htmlFor={`${formId}-name`}
+        hint={autoCategory ? `Category: ${autoCategory} (picked from the name)` : undefined}
+      >
+        <Input
+          id={`${formId}-name`}
+          list={`${formId}-name-suggestions`}
+          value={form.name}
+          onChange={(e) => handleNameChange(e.target.value)}
+          placeholder={isBill ? 'Phone, internet, gas…' : 'Netflix, rent, gym…'}
+          autoComplete="off"
+          required
+          autoFocus={!editing}
+        />
+        <datalist id={`${formId}-name-suggestions`}>
+          {NAME_SUGGESTIONS.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+      </Field>
+
+      <div className="flex gap-3">
+        <div className="flex-1 min-w-0">
+          <Field label={isVariable ? 'Latest bill amount' : 'Amount'} htmlFor={`${formId}-amount`}>
+            <Input
+              id={`${formId}-amount`}
+              type="number"
+              min="0.01"
+              step="0.01"
+              inputMode="decimal"
+              value={form.amount}
+              onChange={(e) => set({ amount: e.target.value })}
+              placeholder="649"
+              className="font-mono tnum"
+              required
+            />
+          </Field>
+        </div>
+        <div className="w-28 shrink-0">
+          <Field label="Currency" htmlFor={`${formId}-currency`}>
+            <Select
+              id={`${formId}-currency`}
+              value={form.currency}
+              onChange={(e) => set({ currency: e.target.value })}
+            >
+              {SUPPORTED_CURRENCIES.map((currency) => (
+                <option key={currency} value={currency}>
+                  {currency}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+      </div>
+
+      {isVariable && (
+        <p className="-mt-2 mb-4 text-xs text-muted">
+          {editingVariable
+            ? 'Changing this corrects your latest bill. To add a new bill, use Post a bill on this page.'
+            : 'Enter your most recent bill. Upcoming charges use it until you post the next one.'}
+        </p>
+      )}
+
+      <Field label="Billed" htmlFor={`${formId}-frequency`}>
+        <ChipGroup
+          aria-label="Billing frequency"
+          options={frequencyOptions}
+          value={form.frequency}
+          onChange={(frequency) => set({ frequency })}
+        />
+      </Field>
+
+      <Field
+        // Only a new bill starts at its latest bill; an existing one keeps its own history.
+        label={isVariable && !editing ? 'Latest bill due on' : 'First / next charge date'}
+        htmlFor={`${formId}-date`}
+        hint="Future charges are projected from this date."
+      >
+        <Input
+          id={`${formId}-date`}
+          type="date"
+          value={form.startDate}
+          onChange={(e) => set({ startDate: e.target.value })}
+          required
+        />
+      </Field>
+
+      <Field label="Category" htmlFor={`${formId}-category`}>
+        <Select
+          id={`${formId}-category`}
+          value={form.category}
+          onChange={(e) => {
+            setCategoryTouched(true);
+            set({ category: e.target.value });
+          }}
+        >
+          <option value="">None</option>
+          {CATEGORIES.map((category) => (
+            <option key={category} value={category}>
+              {category}
+            </option>
+          ))}
+          {form.category && !CATEGORIES.includes(form.category as never) && (
+            <option value={form.category}>{form.category}</option>
+          )}
+        </Select>
+      </Field>
+
+      <Field label="Payment source" htmlFor={`${formId}-source`}>
+        <Select
+          id={`${formId}-source`}
+          value={addingSource ? NEW_SOURCE : form.sourceId}
+          onChange={(e) => {
+            if (e.target.value === NEW_SOURCE) {
+              setAddingSource(true);
+            } else {
+              setAddingSource(false);
+              set({ sourceId: e.target.value });
+            }
+          }}
+        >
+          <option value="">None</option>
+          {paymentSources.map((source) => (
+            <option key={source.id} value={source.id}>
+              {source.name} ···{source.identifier}
+            </option>
+          ))}
+          <option value={NEW_SOURCE}>+ New payment source…</option>
+        </Select>
+        {addingSource && (
+          <div className="mt-2.5">
+            <SourceForm
+              nested
+              idPrefix={`${formId}-new-source`}
+              onSaved={(created) => {
+                set({ sourceId: created.id });
+                setAddingSource(false);
+              }}
+              onCancel={() => setAddingSource(false)}
+            />
+          </div>
+        )}
+      </Field>
+
+      {editing ? (
+        <SaveBar formId={formId} dirty={dirty} saving={saving} onDiscard={discard} />
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t-[1.5px] border-line mt-2 pt-5">
+          <span className="flex-[1_1_220px] text-[13px] text-muted">
+            {isVariable
+              ? 'Next, its page opens so you can post earlier bills.'
+              : 'You’ll go back where you started, with the new row highlighted.'}
+          </span>
+          {cancelHref && (
+            <Link href={cancelHref} className={buttonClass('ghost')}>
+              Cancel
+            </Link>
+          )}
+          <Button type="submit" disabled={saving}>
+            {isBill ? 'Add bill' : 'Add subscription'}
+          </Button>
+        </div>
+      )}
+    </form>
+  );
+}

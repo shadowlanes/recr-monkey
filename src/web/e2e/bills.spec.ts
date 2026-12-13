@@ -1,4 +1,13 @@
-import { test, expect, addDialog, gotoDashboard, type TestUser } from './fixtures';
+import {
+  test,
+  expect,
+  detailsForm,
+  gotoDashboard,
+  headerAdd,
+  newPaymentForm,
+  saveDetails,
+  type TestUser,
+} from './fixtures';
 
 // Bills, on TODAY = Wed 10 Feb 2027 with 1 USD = 80 INR = 4 AED (AED 1 = ₹20).
 //
@@ -52,7 +61,7 @@ function comingUpRow(page: import('@playwright/test').Page, name: string) {
   // Accessible names read "09 Mar Gas tue …": the date tile, then the name.
   return page
     .getByRole('region', { name: 'Coming up' })
-    .getByRole('button', { name: new RegExp(`^\\d+\\s*\\w+\\s+${name}\\s`) });
+    .getByRole('link', { name: new RegExp(`^\\d+\\s*\\w+\\s+${name}\\s`) });
 }
 
 test.describe('bills', () => {
@@ -108,29 +117,30 @@ test.describe('bills', () => {
     ]);
   });
 
-  test('posts a new bill from the agenda', async ({ page, user }) => {
+  test('posts a new bill in place, from the agenda row', async ({ page, user }) => {
     const gas = await seedBills(user);
     await gotoDashboard(page);
 
-    await page.getByRole('button', { name: 'Post a bill for Gas' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Post a bill: Gas' });
-    await expect(dialog.getByLabel('Due on')).toHaveValue('2027-03-09');
-    await expect(dialog.getByLabel('Amount on this bill (AED)')).toBeFocused();
+    const toggle = page.getByRole('button', { name: 'Post a bill for Gas' });
+    await toggle.click();
+    await expect(page.getByRole('button', { name: 'Cancel posting a bill for Gas' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    const panel = page.getByRole('region', { name: 'Post a bill: Gas' });
+    await expect(panel.getByLabel('Due on')).toHaveValue('2027-03-09');
+    await expect(panel.getByLabel('Amount on this bill (AED)')).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    // This year so far, and the history
-    const year = dialog.getByRole('region', { name: '2027 bills' });
-    await expect(year).toContainText('Last billAED 100');
-    await expect(year).toContainText('2027 averageAED 110');
-    await expect(year).toContainText('2027 so farAED 220');
-    await expect(year.getByRole('img')).toHaveAccessibleName('2 bills posted in 2027, averaging AED 110');
-    await expect(dialog.getByRole('region', { name: 'Recent bills' }).getByRole('listitem')).toHaveText([
-      /^9\sFeb\s2027\s*AED\s100/,
-      /^9\sJan\s2027\s*AED\s120/,
-    ]);
+    // Esc closes it; opening again starts fresh.
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await toggle.click();
 
-    await dialog.getByLabel('Amount on this bill (AED)').fill('95');
-    await dialog.getByRole('button', { name: 'Post bill' }).click();
-    await expect(dialog).toBeHidden();
+    await panel.getByLabel('Amount on this bill (AED)').fill('95');
+    await panel.getByRole('button', { name: 'Post bill' }).click();
+    await expect(panel).toBeHidden();
+    await expect(page.getByRole('status')).toContainText('Bill posted for 9 Mar');
 
     // The posted amount replaces the estimate...
     const row = comingUpRow(page, 'Gas');
@@ -152,24 +162,7 @@ test.describe('bills', () => {
     expect(Number(saved?.amount)).toBe(95);
   });
 
-  test('removing a bill falls back to the one before', async ({ page, user }) => {
-    await seedBills(user);
-    await gotoDashboard(page);
-
-    await page.getByRole('button', { name: 'Post a bill for Gas' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Post a bill: Gas' });
-    await dialog.getByRole('button', { name: 'Remove the 9 Feb 2027 bill' }).click();
-    await dialog.getByRole('button', { name: 'Confirm removing the 9 Feb 2027 bill' }).click();
-    await expect(dialog.getByRole('region', { name: 'Recent bills' }).getByRole('listitem')).toHaveText([
-      /^9\sJan\s2027\s*AED\s120/,
-    ]);
-    await expect(dialog.getByRole('region', { name: '2027 bills' })).toContainText('Last billAED 120');
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-
-    await expect(comingUpRow(page, 'Gas')).toContainText('~AED 120');
-  });
-
-  test('recent bills lists the latest four', async ({ page, user }) => {
+  test("a bill's page shows its numbers and every bill, and posts too", async ({ page, user }) => {
     const gas = await seedBills(user);
     for (const [due_date, amount] of [
       ['2026-10-09', 90],
@@ -179,37 +172,83 @@ test.describe('bills', () => {
       await user.postBill({ payment_id: gas.id, amount, due_date });
     }
     await gotoDashboard(page);
+    await comingUpRow(page, 'Gas').click();
 
-    await page.getByRole('button', { name: 'Post a bill for Gas' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Post a bill: Gas' });
-    await expect(dialog.getByRole('region', { name: 'Recent bills' }).getByRole('listitem')).toHaveText([
-      /^9\sFeb\s2027/,
-      /^9\sJan\s2027/,
+    await expect(page.getByRole('heading', { name: 'Gas', level: 1 })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Overview' }).last()).toHaveAttribute('href', '/dashboard');
+    await expect(page.getByText('estimate from your last bill')).toBeVisible();
+
+    const stats = page.getByRole('region', { name: 'Last 12 months' });
+    await expect(stats).toContainText('Last billAED 100');
+    await expect(stats).toContainText('2027 averageAED 110');
+    await expect(stats).toContainText('2027 so farAED 220');
+    await expect(stats.getByRole('img')).toHaveAccessibleName('5 months with bills, from AED 90 to AED 120');
+
+    // Every bill, not just the latest few, by year.
+    const all = page.getByRole('region', { name: 'All bills' });
+    await expect(all.getByRole('region', { name: 'Bills in 2027' }).getByRole('listitem')).toHaveText([
+      /^9\sFeb\s2027\s*AED\s100/,
+      /^9\sJan\s2027\s*AED\s120/,
+    ]);
+    await expect(all.getByRole('region', { name: 'Bills in 2026' }).getByRole('listitem')).toHaveText([
       /^9\sDec\s2026/,
       /^9\sNov\s2026/,
+      /^9\sOct\s2026/,
     ]);
+
+    const post = page.getByRole('region', { name: 'Post a bill' });
+    await expect(post.getByLabel('Due on')).toHaveValue('2027-03-09');
+    await post.getByLabel('Amount on this bill (AED)').fill('97');
+    await post.getByRole('button', { name: 'Post bill' }).click();
+    await expect(all.getByRole('region', { name: 'Bills in 2027' }).getByRole('listitem').first()).toHaveText(
+      /^9\sMar\s2027\s*AED\s97/,
+    );
+    await expect(stats).toContainText('Last billAED 97');
   });
 
-  test('adds a bill that varies with its latest bill', async ({ page, user }) => {
+  test('removing a bill falls back to the one before', async ({ page, user }) => {
+    await seedBills(user);
     await gotoDashboard(page);
-    await page.locator('header').getByRole('button', { name: 'Add' }).click();
-    await addDialog(page).getByRole('radio', { name: 'Bill' }).click();
+    await comingUpRow(page, 'Gas').click();
 
-    const dialog = page.getByRole('dialog', { name: 'Add a bill' });
-    await expect(dialog.getByRole('radio', { name: /^Fixed/ })).toBeChecked();
-    await dialog.getByRole('radio', { name: /^Varies/ }).check();
+    const all = page.getByRole('region', { name: 'All bills' });
+    await all.getByRole('button', { name: 'Remove the 9 Feb 2027 bill' }).click();
+    await all.getByRole('button', { name: 'Confirm removing the 9 Feb 2027 bill' }).click();
+    await expect(all.getByRole('listitem')).toHaveText([/^9\sJan\s2027\s*AED\s120/]);
+    await expect(page.getByRole('region', { name: 'Last 12 months' })).toContainText('Last billAED 120');
 
-    await expect(dialog.getByLabel('Name')).toHaveAttribute('placeholder', 'Phone, internet, gas…');
-    await dialog.getByLabel('Name').fill('Brothers Gas');
-    await dialog.getByLabel('Latest bill amount').fill('116.14');
-    await dialog.getByLabel('Currency').selectOption('AED');
-    await expect(dialog).toContainText('Upcoming charges use it until you post the next one.');
-    // Bills default to Utilities; the due date sits under the opened details.
-    await expect(dialog.getByLabel('Category')).toHaveValue('Utilities');
-    await dialog.getByLabel('Latest bill due on').fill('2027-02-09');
-    await dialog.getByRole('button', { name: 'Add bill' }).click();
-    await expect(dialog).toBeHidden();
+    await page.getByRole('link', { name: 'Overview' }).last().click();
+    await expect(comingUpRow(page, 'Gas')).toContainText('~AED 120');
+  });
 
+  test('adds a bill that varies, then opens its page', async ({ page, user }) => {
+    await gotoDashboard(page);
+    await headerAdd(page).click();
+    await newPaymentForm(page).getByRole('radio', { name: 'Bill' }).click();
+
+    const form = newPaymentForm(page, 'bill');
+    await expect(page.getByRole('heading', { name: 'New bill', level: 1 })).toBeVisible();
+    await expect(form.getByRole('radio', { name: /^Fixed/ })).toBeChecked();
+    await form.getByRole('radio', { name: /^Varies/ }).check();
+
+    await expect(form.getByLabel('Name')).toHaveAttribute('placeholder', 'Phone, internet, gas…');
+    await form.getByLabel('Name').fill('Brothers Gas');
+    await form.getByLabel('Latest bill amount').fill('116.14');
+    await form.getByLabel('Currency').selectOption('AED');
+    await expect(form).toContainText('Upcoming charges use it until you post the next one.');
+    // Bills default to Utilities.
+    await expect(form.getByLabel('Category')).toHaveValue('Utilities');
+    await form.getByLabel('Latest bill due on').fill('2027-02-09');
+    await expect(form).toContainText('Next, its page opens');
+    await form.getByRole('button', { name: 'Add bill' }).click();
+
+    // A bill that varies lands on its own page, ready for earlier bills.
+    await expect(page).toHaveURL(/\/dashboard\/payment\?id=/);
+    await expect(page.getByRole('heading', { name: 'Brothers Gas', level: 1 })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Post a bill' })).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('Added Brothers Gas');
+
+    await page.getByRole('link', { name: 'Overview' }).last().click();
     await expect(comingUpRow(page, 'Brothers Gas')).toContainText('~AED 116');
 
     const [saved] = await user.payments();
@@ -225,40 +264,52 @@ test.describe('bills', () => {
     expect(bills.map((bill) => [bill.due_date, Number(bill.amount)])).toEqual([['2027-02-09', 116.14]]);
   });
 
+  test('a fixed bill goes back where it started', async ({ page, user }) => {
+    await gotoDashboard(page, '/dashboard/subscriptions');
+    await headerAdd(page).click();
+    await newPaymentForm(page).getByRole('radio', { name: 'Bill' }).click();
+    const form = newPaymentForm(page, 'bill');
+    await form.getByLabel('Name').fill('Phone');
+    await form.getByLabel('Amount', { exact: true }).fill('499');
+    await form.getByRole('button', { name: 'Add bill' }).click();
+    await expect(page).toHaveURL(/\/dashboard\/subscriptions$/);
+    expect((await user.payments())[0]).toMatchObject({ kind: 'bill', amount_type: 'fixed' });
+  });
+
   test('a subscription never varies, whatever was picked on the way', async ({ page, user }) => {
     await gotoDashboard(page);
-    await page.locator('header').getByRole('button', { name: 'Add' }).click();
-    await addDialog(page).getByRole('radio', { name: 'Bill' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add a bill' });
-    await dialog.getByRole('radio', { name: /^Varies/ }).check();
-    await dialog.getByRole('radio', { name: 'Subscription' }).click();
+    await headerAdd(page).click();
+    await newPaymentForm(page).getByRole('radio', { name: 'Bill' }).click();
+    const bill = newPaymentForm(page, 'bill');
+    await bill.getByRole('radio', { name: /^Varies/ }).check();
+    await bill.getByRole('radio', { name: 'Subscription' }).click();
 
-    const subscription = addDialog(page);
+    const subscription = newPaymentForm(page);
     await expect(subscription.getByRole('radio', { name: /^Varies/ })).toHaveCount(0);
     await subscription.getByLabel('Name').fill('Netflix');
     await subscription.getByLabel('Amount').fill('649');
     await subscription.getByRole('button', { name: 'Add subscription' }).click();
-    await expect(subscription).toBeHidden();
+    await expect(page).toHaveURL(/\/dashboard$/);
 
     const [saved] = await user.payments();
     expect(saved).toMatchObject({ name: 'Netflix', kind: 'subscription', amount_type: 'fixed' });
     expect(await user.bills()).toEqual([]);
   });
 
-  test("editing a variable bill corrects its latest bill or posts a new one", async ({ page, user }) => {
+  test('editing a variable bill corrects its latest bill', async ({ page, user }) => {
     const gas = await seedBills(user);
     await gotoDashboard(page);
 
     await comingUpRow(page, 'Gas').click();
-    const edit = page.getByRole('dialog', { name: 'Edit bill' });
-    await expect(edit.getByRole('radio', { name: /^Varies/ })).toBeChecked();
-    await expect(edit.getByLabel('Latest bill amount')).toHaveValue('100');
+    const form = detailsForm(page);
+    await expect(form.getByRole('radio', { name: /^Varies/ })).toBeChecked();
+    await expect(form.getByLabel('Latest bill amount')).toHaveValue('100');
     // The date is still where the bill started, not its latest bill.
-    await expect(edit.getByLabel('First / next charge date')).toHaveValue('2027-01-09');
-    await expect(edit.getByLabel('Latest bill due on')).toHaveCount(0);
-    await edit.getByLabel('Latest bill amount').fill('104');
-    await edit.getByRole('button', { name: 'Save changes' }).click();
-    await expect(edit).toBeHidden();
+    await expect(form.getByLabel('First / next charge date')).toHaveValue('2027-01-09');
+    await expect(form.getByLabel('Latest bill due on')).toHaveCount(0);
+    await expect(form).toContainText('To add a new bill, use Post a bill on this page.');
+    await form.getByLabel('Latest bill amount').fill('104');
+    await saveDetails(page);
 
     await expect
       .poll(async () =>
@@ -270,12 +321,28 @@ test.describe('bills', () => {
         ['2027-02-09', 104],
         ['2027-01-09', 120],
       ]);
+    await expect(page.getByRole('region', { name: 'All bills' }).getByRole('listitem').first()).toHaveText(
+      /^9\sFeb\s2027\s*AED\s104/,
+    );
+  });
 
-    // "Post a new bill" hands over to the post dialog.
+  test('posting a bill keeps unsaved edits and follows the new amount', async ({ page, user }) => {
+    await seedBills(user);
+    await gotoDashboard(page);
     await comingUpRow(page, 'Gas').click();
-    await page.getByRole('dialog', { name: 'Edit bill' }).getByRole('button', { name: 'Post a new bill' }).click();
-    await expect(page.getByRole('dialog', { name: 'Edit bill' })).toBeHidden();
-    await expect(page.getByRole('dialog', { name: 'Post a bill: Gas' })).toBeVisible();
+
+    const form = detailsForm(page);
+    await form.getByLabel('Name').fill('Gas (DEWA)');
+    const post = page.getByRole('region', { name: 'Post a bill' });
+    await post.getByLabel('Amount on this bill (AED)').fill('130');
+    await post.getByRole('button', { name: 'Post bill' }).click();
+
+    // The amount follows the latest bill; the name edit is still pending.
+    await expect(form.getByLabel('Latest bill amount')).toHaveValue('130');
+    await expect(form.getByLabel('Name')).toHaveValue('Gas (DEWA)');
+    await saveDetails(page);
+    const gas = (await user.payments()).find((payment) => payment.name === 'Gas (DEWA)');
+    expect(Number(gas?.amount)).toBe(130);
   });
 
   test('the API only takes bills for bills that vary', async ({ user }) => {

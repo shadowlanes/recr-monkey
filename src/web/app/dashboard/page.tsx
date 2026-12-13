@@ -1,10 +1,11 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useData } from '../contexts/data-context';
 import { useSettings } from '../contexts/settings-context';
-import { usePaymentDialog } from './payment-dialog';
-import { useBillDialog } from './bill-dialog';
+import { newPaymentHref, paymentHref } from './routes';
+import PostBillForm from './post-bill-form';
 import { convert, formatMoney, FREQUENCY_LABEL } from '../lib/money';
 import { billOn, billYear, isVariable, monthlyEquivalent } from '../lib/bills';
 import { groupBills } from '../lib/bill-groups';
@@ -12,7 +13,9 @@ import { upcomingCharges, startOfDay } from '../lib/upcoming';
 import { categoryColor, categoryInk, categoryLabel, categorySoft } from '../lib/categories';
 import DateTile from '../components/ui/date-tile';
 import EmptyState from '../components/ui/empty-state';
-import Button from '../components/ui/button';
+import Button, { buttonClass } from '../components/ui/button';
+import InlinePanel from '../components/ui/inline-panel';
+import { FLASH_CLASS, useNotice } from '../components/ui/notice';
 import LoadingAnimation from '../components/loading-animation';
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -20,8 +23,9 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 export default function Overview() {
   const { recurringPayments, bills, isLoading, error } = useData();
   const { rates, displayCurrency } = useSettings();
-  const { openAdd, openEdit } = usePaymentDialog();
-  const { openPost } = useBillDialog();
+  const { highlightedId } = useNotice();
+  // The agenda row whose "Post bill" form is open (payment id + date)
+  const [posting, setPosting] = useState<string | null>(null);
 
   const today = startOfDay(new Date());
   const year = new Date().getFullYear();
@@ -147,7 +151,11 @@ export default function Overview() {
       <EmptyState
         title="Nothing tracked yet"
         message="Add your first subscription — a name and an amount is all it takes. Rent, Netflix, insurance: anything that charges you on a schedule."
-        action={<Button onClick={openAdd}>Add your first subscription</Button>}
+        action={
+          <Link href={newPaymentHref('/dashboard')} className={buttonClass()}>
+            Add your first subscription
+          </Link>
+        }
       />
     );
   }
@@ -236,10 +244,9 @@ export default function Overview() {
 
         {charges.length > 0 && (
           <div className="relative flex-[1_1_240px] flex flex-col gap-2.5">
-            <button
-              type="button"
-              onClick={() => openEdit(charges[0].payment)}
-              className="bg-surface rounded-[22px] px-4.5 py-4 flex items-center gap-3.5 shadow-float text-left cursor-pointer"
+            <Link
+              href={paymentHref(charges[0].payment.id, '/dashboard')}
+              className="bg-surface rounded-[22px] px-4.5 py-4 flex items-center gap-3.5 shadow-float text-left"
             >
               <DateTile
                 date={charges[0].date}
@@ -252,7 +259,7 @@ export default function Overview() {
                 <span className="block font-bold truncate">{charges[0].payment.name}</span>
               </span>
               <span className="font-mono tnum font-medium">{nativeAmount(charges[0])}</span>
-            </button>
+            </Link>
             <div className="bg-hero-chip rounded-[22px] px-4.5 py-3.5 flex justify-between gap-3 text-[13.5px] text-ink-soft whitespace-nowrap">
               <span>
                 Next 30 days · {charges.length} charge{charges.length === 1 ? '' : 's'}
@@ -288,57 +295,86 @@ export default function Overview() {
                 ]
                   .filter(Boolean)
                   .join(' · ');
+                const rowKey = `${charge.payment.id}-${charge.date.toISOString()}`;
+                const open = posting === rowKey;
                 return (
                   <div
-                    key={`${charge.payment.id}-${charge.date.toISOString()}`}
-                    className="flex items-center rounded-[20px] hover:bg-hover transition-colors"
+                    key={rowKey}
+                    className={`rounded-[22px] ${open ? 'bg-hover' : ''} ${
+                      highlightedId === charge.payment.id ? FLASH_CLASS : ''
+                    }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => openEdit(charge.payment)}
-                      className="flex-1 min-w-0 grid grid-cols-[56px_1fr_auto] items-center gap-4 px-3.5 py-2.5 rounded-[20px] text-left cursor-pointer max-sm:gap-3"
-                    >
-                      <DateTile date={charge.date} highlight={isToday} category={charge.payment.category} />
-                      <span className="min-w-0">
-                        <span className="block font-bold text-[15.5px] truncate">{charge.payment.name}</span>
-                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[12.5px] text-muted">
-                          <span>
-                            {isToday
-                              ? 'today'
-                              : charge.date.toLocaleDateString('en-IN', { weekday: 'short' }).toLowerCase()}
-                          </span>
-                          <span
-                            className="rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold"
-                            style={{
-                              background: categorySoft(charge.payment.category),
-                              color: categoryInk(charge.payment.category),
-                            }}
-                          >
-                            {categoryLabel(charge.payment.category)}
-                          </span>
-                          {charge.payment.kind === 'bill' && (
-                            <span className="rounded-full border-[1.5px] border-line px-2 py-px text-[11.5px] font-semibold text-ink-soft">
-                              bill · {charge.variable ? 'varies' : 'fixed'}
-                            </span>
-                          )}
-                          <span>{FREQUENCY_LABEL[charge.payment.frequency].toLowerCase()}</span>
-                        </span>
-                      </span>
-                      <span className="text-right font-mono tnum">
-                        <span className="block font-medium text-[15.5px]">{nativeAmount(charge)}</span>
-                        {note && <span className="block text-xs text-muted mt-0.5">{note}</span>}
-                      </span>
-                    </button>
-                    {charge.estimated && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="mr-3 shrink-0"
-                        onClick={() => openPost(charge.payment, charge.date)}
-                        aria-label={`Post a bill for ${charge.payment.name}`}
+                    <div className="flex items-center rounded-[20px] hover:bg-hover transition-colors">
+                      <Link
+                        href={paymentHref(charge.payment.id, '/dashboard')}
+                        className="flex-1 min-w-0 grid grid-cols-[56px_1fr_auto] items-center gap-4 px-3.5 py-2.5 rounded-[20px] text-left max-sm:gap-3"
                       >
-                        Post bill
-                      </Button>
+                        <DateTile date={charge.date} highlight={isToday} category={charge.payment.category} />
+                        <span className="min-w-0">
+                          <span className="block font-bold text-[15.5px] truncate">{charge.payment.name}</span>
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[12.5px] text-muted">
+                            <span>
+                              {isToday
+                                ? 'today'
+                                : charge.date.toLocaleDateString('en-IN', { weekday: 'short' }).toLowerCase()}
+                            </span>
+                            <span
+                              className="rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold"
+                              style={{
+                                background: categorySoft(charge.payment.category),
+                                color: categoryInk(charge.payment.category),
+                              }}
+                            >
+                              {categoryLabel(charge.payment.category)}
+                            </span>
+                            {charge.payment.kind === 'bill' && (
+                              <span className="rounded-full border-[1.5px] border-line px-2 py-px text-[11.5px] font-semibold text-ink-soft">
+                                bill · {charge.variable ? 'varies' : 'fixed'}
+                              </span>
+                            )}
+                            <span>{FREQUENCY_LABEL[charge.payment.frequency].toLowerCase()}</span>
+                          </span>
+                        </span>
+                        <span className="text-right font-mono tnum">
+                          <span className="block font-medium text-[15.5px]">{nativeAmount(charge)}</span>
+                          {note && <span className="block text-xs text-muted mt-0.5">{note}</span>}
+                        </span>
+                      </Link>
+                      {charge.estimated && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="mr-3 shrink-0"
+                          onClick={() => setPosting(open ? null : rowKey)}
+                          aria-expanded={open}
+                          aria-label={
+                            open ? `Cancel posting a bill for ${charge.payment.name}` : `Post a bill for ${charge.payment.name}`
+                          }
+                        >
+                          {open ? 'Cancel' : 'Post bill'}
+                        </Button>
+                      )}
+                    </div>
+                    {open && (
+                      <InlinePanel
+                        label={`Post a bill: ${charge.payment.name}`}
+                        onClose={() => setPosting(null)}
+                        onTint
+                        className="mx-3.5 mb-3 mt-1 sm:ml-[86px]"
+                      >
+                        <PostBillForm
+                          payment={charge.payment}
+                          dueDate={charge.date}
+                          idPrefix={`post-${rowKey}`}
+                          onPosted={() => setPosting(null)}
+                        />
+                        <Link
+                          href={paymentHref(charge.payment.id, '/dashboard')}
+                          className="inline-block -mt-1 text-[13px] font-semibold text-accent hover:text-accent-deep"
+                        >
+                          All bills and history →
+                        </Link>
+                      </InlinePanel>
                     )}
                   </div>
                 );

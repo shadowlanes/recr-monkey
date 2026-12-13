@@ -6,10 +6,10 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '../components/auth/auth-provider';
 import { DataProvider } from '../contexts/data-context';
 import { SettingsProvider, useSettings } from '../contexts/settings-context';
-import { PaymentDialogProvider, usePaymentDialog } from './payment-dialog';
-import { BillDialogProvider } from './bill-dialog';
 import { DISPLAY_CURRENCIES } from '../lib/money';
-import Button from '../components/ui/button';
+import { buttonClass } from '../components/ui/button';
+import { NoticeProvider } from '../components/ui/notice';
+import { newPaymentHref } from './routes';
 import Logo from '../components/ui/logo';
 
 const NAV_ITEMS = [
@@ -94,7 +94,6 @@ function AccountMenu() {
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { openAdd } = usePaymentDialog();
 
   return (
     <div className="max-w-[1120px] mx-auto px-4 sm:px-6 pb-16">
@@ -123,12 +122,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
         <div className="flex items-center gap-2.5 ml-auto">
           <CurrencySwitch />
-          <Button onClick={openAdd}>
+          <Link href={newPaymentHref(pathname)} className={buttonClass()}>
             <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
               <path d="M12 5v14M5 12h14" />
             </svg>
             Add
-          </Button>
+          </Link>
           <AccountMenu />
         </div>
       </header>
@@ -155,11 +154,9 @@ export default function DashboardGate({ children }: { children: React.ReactNode 
   return (
     <DataProvider>
       <SettingsProvider>
-        <BillDialogProvider>
-          <PaymentDialogProvider>
-            <DashboardShell>{children}</DashboardShell>
-          </PaymentDialogProvider>
-        </BillDialogProvider>
+        <NoticeProvider>
+          <DashboardShell>{children}</DashboardShell>
+        </NoticeProvider>
       </SettingsProvider>
     </DataProvider>
   );

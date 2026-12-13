@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, API_URL, ApiKey, OAuthConnection } from '../../lib/api-client';
-import Dialog from '../../components/ui/dialog';
 import Button from '../../components/ui/button';
+import InlinePanel from '../../components/ui/inline-panel';
 import ChipGroup from '../../components/ui/chip-group';
 import { Field, Input } from '../../components/ui/field';
 
@@ -55,7 +55,7 @@ export default function AiAccess() {
   // Id of the key or connection awaiting a second click
   const [confirmingRevoke, setConfirmingRevoke] = useState<string | null>(null);
 
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [scope, setScope] = useState<ApiKey['scope']>('write');
   const [formError, setFormError] = useState<string | null>(null);
@@ -86,7 +86,7 @@ export default function AiAccess() {
     setScope('write');
     setFormError(null);
     setCreatedKey(null);
-    setDialogOpen(true);
+    setCreating(true);
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -100,6 +100,7 @@ export default function AiAccess() {
     try {
       const created = await api.createApiKey(name.trim(), scope);
       setCreatedKey(created.key);
+      setCreating(false);
       await load();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Creating the key failed. Try again.');
@@ -225,37 +226,27 @@ export default function AiAccess() {
           ))}
         </div>
       )}
-      <Button variant="ghost" onClick={openCreate}>
-        + Create API key
-      </Button>
-      <p className="text-xs text-muted mt-2.5">
-        A key acts as you. Revoking it cuts off whatever was using it straight away.
-      </p>
-
-      <Dialog
-        open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-        title={createdKey ? 'Your new API key' : 'Create an API key'}
-      >
-        {createdKey ? (
-          <div>
-            <p className="text-sm text-muted mb-3">Copy it now. It is not shown again.</p>
-            <div className="mb-5">
-              <CodeLine text={createdKey} />
-            </div>
-            <p className="text-xs font-bold uppercase tracking-wide text-muted mb-1.5">
-              Add to Claude Code
-            </p>
-            <div className="mb-5">
-              <CodeLine
-                text={`claude mcp add --transport http recr ${MCP_URL} --header "Authorization: Bearer ${createdKey}"`}
-              />
-            </div>
-            <div className="flex justify-end">
-              <Button onClick={() => setDialogOpen(false)}>Done</Button>
-            </div>
+      {createdKey && (
+        // Stays until Done: the secret is never shown again, so no stray click may hide it.
+        <div role="region" aria-label="Your new API key" className="bg-note text-note-ink rounded-[22px] p-5 mb-3.5 motion-safe:animate-[panel-in_.16s_ease-out]">
+          <p className="font-display font-bold text-[17px]">Your new API key</p>
+          <p className="text-sm text-note-ink-soft mt-1 mb-3">Copy it now. It is not shown again.</p>
+          <div className="mb-4">
+            <CodeLine text={createdKey} />
           </div>
-        ) : (
+          <p className="text-xs font-bold uppercase tracking-wide mb-1.5">Add to Claude Code</p>
+          <div className="mb-4">
+            <CodeLine
+              text={`claude mcp add --transport http recr ${MCP_URL} --header "Authorization: Bearer ${createdKey}"`}
+            />
+          </div>
+          <div className="flex justify-end">
+            <Button onClick={() => setCreatedKey(null)}>Done</Button>
+          </div>
+        </div>
+      )}
+      {creating && (
+        <InlinePanel label="Create an API key" onClose={() => setCreating(false)} className="mb-3.5">
           <form onSubmit={handleCreate}>
             {formError && (
               <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
@@ -271,33 +262,39 @@ export default function AiAccess() {
                 maxLength={60}
                 autoComplete="off"
                 required
-                autoFocus
+                className="bg-surface"
               />
             </Field>
-            <p className="block text-xs font-bold uppercase tracking-wide text-muted mb-1.5">
-              Access
-            </p>
-            <ChipGroup
-              aria-label="Access"
-              options={[
-                { value: 'write', label: SCOPE_LABEL.write },
-                { value: 'read', label: SCOPE_LABEL.read },
-              ]}
-              value={scope}
-              onChange={setScope}
-            />
-            <div className="flex items-center gap-2.5 pt-6">
+            <p className="block text-xs font-bold uppercase tracking-wide text-muted mb-1.5">Access</p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <ChipGroup
+                aria-label="Access"
+                options={[
+                  { value: 'write', label: SCOPE_LABEL.write },
+                  { value: 'read', label: SCOPE_LABEL.read },
+                ]}
+                value={scope}
+                onChange={setScope}
+              />
               <span className="flex-1" />
-              <Button variant="ghost" onClick={() => setDialogOpen(false)} disabled={saving}>
+              <Button variant="ghost" size="sm" onClick={() => setCreating(false)} disabled={saving}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" size="sm" disabled={saving}>
                 Create key
               </Button>
             </div>
           </form>
-        )}
-      </Dialog>
+        </InlinePanel>
+      )}
+      {!creating && !createdKey && (
+        <Button variant="ghost" onClick={openCreate}>
+          + Create API key
+        </Button>
+      )}
+      <p className="text-xs text-muted mt-2.5">
+        A key acts as you. Revoking it cuts off whatever was using it straight away.
+      </p>
     </section>
   );
 }

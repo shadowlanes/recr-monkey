@@ -1,24 +1,30 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useData } from '../../contexts/data-context';
 import { useSettings } from '../../contexts/settings-context';
-import { usePaymentDialog } from '../payment-dialog';
+import { newPaymentHref, paymentHref } from '../routes';
 import { convert, formatMoney, FREQUENCY_SHORT } from '../../lib/money';
 import { isVariable, monthlyEquivalent } from '../../lib/bills';
 import { groupBills } from '../../lib/bill-groups';
 import { nextChargeDate, startOfDay } from '../../lib/upcoming';
 import { categoryInk, categoryLabel, categorySoft } from '../../lib/categories';
 import EmptyState from '../../components/ui/empty-state';
-import Button from '../../components/ui/button';
+import { buttonClass } from '../../components/ui/button';
+import { FLASH_CLASS, useNotice } from '../../components/ui/notice';
 import LoadingAnimation from '../../components/loading-animation';
 
 type SortKey = 'name' | 'monthly' | 'next';
 
+const FROM = '/dashboard/subscriptions';
+
 export default function Subscriptions() {
   const { recurringPayments, bills, isLoading, error } = useData();
   const { rates, displayCurrency } = useSettings();
-  const { openAdd, openEdit } = usePaymentDialog();
+  const router = useRouter();
+  const { highlightedId } = useNotice();
 
   const [sortKey, setSortKey] = useState<SortKey>('monthly');
   const [sortDir, setSortDir] = useState<1 | -1>(-1);
@@ -83,7 +89,11 @@ export default function Subscriptions() {
       <EmptyState
         title="Nothing tracked yet"
         message="Add your first subscription — a name and an amount is all it takes."
-        action={<Button onClick={openAdd}>Add your first subscription</Button>}
+        action={
+          <Link href={newPaymentHref(FROM)} className={buttonClass()}>
+            Add your first subscription
+          </Link>
+        }
       />
     );
   }
@@ -134,11 +144,18 @@ export default function Subscriptions() {
               return (
                 <tr
                   key={payment.id}
-                  onClick={() => openEdit(payment)}
-                  className="border-b border-line cursor-pointer hover:bg-hover transition-colors"
+                  // The whole row opens the payment; its name is the real link for keyboards.
+                  onClick={(e) => {
+                    if (!(e.target as HTMLElement).closest('a')) router.push(paymentHref(payment.id, FROM));
+                  }}
+                  className={`border-b border-line cursor-pointer hover:bg-hover transition-colors ${
+                    highlightedId === payment.id ? FLASH_CLASS : ''
+                  }`}
                 >
                   <td className="px-4 py-3 text-sm font-semibold">
-                    {payment.name}
+                    <Link href={paymentHref(payment.id, FROM)} className="hover:text-accent">
+                      {payment.name}
+                    </Link>
                     {payment.kind === 'bill' && (
                       <span className="ml-2 rounded-full border-[1.5px] border-line px-2 py-px text-[11px] font-semibold text-ink-soft whitespace-nowrap">
                         bill · {isVariable(payment) ? 'varies' : 'fixed'}
@@ -192,7 +209,7 @@ export default function Subscriptions() {
       <p className="text-xs text-muted mt-2.5">
         “Billed” is each subscription in its own currency; “/ month” normalizes the billing cycle
         and converts to {displayCurrency}. A bill that varies shows its last bill (~), and its / month
-        is this year&apos;s bills averaged. Charges in the next 30 days are highlighted. Click a row to edit.
+        is this year&apos;s bills averaged. Charges in the next 30 days are highlighted. Click a row to open it.
       </p>
     </section>
   );

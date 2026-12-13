@@ -11,37 +11,48 @@ test.describe('payment sources', () => {
     const section = sourcesSection(page);
     await expect(section).toContainText('No payment sources yet.');
 
-    // Add
+    // Add, in place at the top of the list
     await section.getByRole('button', { name: '+ Add payment source' }).click();
-    let dialog = page.getByRole('dialog', { name: 'Add a payment source' });
-    await dialog.getByLabel('Name').fill('HDFC Credit Card');
-    await dialog.getByLabel('Last 4').fill('4521');
-    await dialog.getByRole('button', { name: 'Add source' }).click();
-    await expect(dialog).toBeHidden();
+    let panel = section.getByRole('region', { name: 'New payment source' });
+    await expect(panel.getByLabel('Name')).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await panel.getByLabel('Name').fill('HDFC Credit Card');
+    await panel.getByLabel('Last 4').fill('4521');
+    await panel.getByRole('button', { name: 'Add source' }).click();
+    await expect(panel).toBeHidden();
+    await expect(page.getByRole('status')).toContainText('Added HDFC Credit Card');
     const row = section.getByRole('button', { name: /HDFC Credit Card/ });
     await expect(row).toContainText('Credit card · 0 subscriptions');
     await expect(row).toContainText('···4521');
 
-    // Edit
+    // Edit: the row itself becomes the form
     await row.click();
-    dialog = page.getByRole('dialog', { name: 'Edit payment source' });
-    await expect(dialog.getByLabel('Name')).toHaveValue('HDFC Credit Card');
-    await dialog.getByLabel('Name').fill('HDFC Savings');
-    await dialog.getByLabel('Type').selectOption('bank_account');
-    await dialog.getByLabel('Last 4').fill('9876');
-    await dialog.getByRole('button', { name: 'Save changes' }).click();
-    await expect(dialog).toBeHidden();
+    panel = section.getByRole('region', { name: 'Edit HDFC Credit Card' });
+    await expect(panel.getByLabel('Name')).toHaveValue('HDFC Credit Card');
+    await panel.getByLabel('Name').fill('HDFC Savings');
+    await panel.getByLabel('Type').selectOption('bank_account');
+    await panel.getByLabel('Last 4').fill('9876');
+    await panel.getByRole('button', { name: 'Save' }).click();
+    await expect(panel).toBeHidden();
     const edited = section.getByRole('button', { name: /HDFC Savings/ });
     await expect(edited).toContainText('BANK');
     await expect(edited).toContainText('Bank account · 0 subscriptions');
     await expect(edited).toContainText('···9876');
 
-    // Delete, two clicks
+    // Esc closes the row's form without saving
     await edited.click();
-    await dialog.getByRole('button', { name: 'Delete' }).click();
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Confirm delete' }).click();
-    await expect(dialog).toBeHidden();
+    panel = section.getByRole('region', { name: 'Edit HDFC Savings' });
+    await panel.getByLabel('Name').fill('Changed my mind');
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(section.getByRole('button', { name: /HDFC Savings/ })).toBeVisible();
+
+    // Delete, two clicks
+    await section.getByRole('button', { name: /HDFC Savings/ }).click();
+    await panel.getByRole('button', { name: 'Delete' }).click();
+    await expect(panel).toBeVisible();
+    await panel.getByRole('button', { name: 'Confirm delete' }).click();
+    await expect(panel).toBeHidden();
     await expect(section).toContainText('No payment sources yet.');
   });
 
@@ -78,10 +89,10 @@ test.describe('payment sources', () => {
 
     await gotoDashboard(page, '/dashboard/settings');
     await sourcesSection(page).getByRole('button', { name: /Old Visa/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Edit payment source' });
-    await dialog.getByRole('button', { name: 'Delete' }).click();
-    await dialog.getByRole('button', { name: 'Confirm delete' }).click();
-    await expect(dialog).toBeHidden();
+    const panel = page.getByRole('region', { name: 'Edit Old Visa' });
+    await panel.getByRole('button', { name: 'Delete' }).click();
+    await panel.getByRole('button', { name: 'Confirm delete' }).click();
+    await expect(panel).toBeHidden();
 
     await page.getByRole('link', { name: 'Subscriptions' }).click();
     const row = page.getByRole('row', { name: /Netflix/ });
@@ -95,7 +106,7 @@ test.describe('payment sources', () => {
     void user;
     await gotoDashboard(page, '/dashboard/settings');
     await sourcesSection(page).getByRole('button', { name: '+ Add payment source' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add a payment source' });
+    const dialog = page.getByRole('region', { name: 'New payment source' });
 
     // Lift the browser's own checks to reach the app's validation.
     await dialog.locator('input').evaluateAll((inputs) =>

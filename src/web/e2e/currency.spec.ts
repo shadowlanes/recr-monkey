@@ -8,7 +8,7 @@ test.describe('display currency', () => {
     await seedPortfolio(user);
     await gotoDashboard(page);
     const hero = page.getByRole('region', { name: 'Monthly spend' });
-    const rent = page.getByRole('region', { name: 'Coming up' }).getByRole('button', { name: /Rent/ });
+    const rent = page.getByRole('region', { name: 'Coming up' }).getByRole('link', { name: /Rent/ });
 
     await expect(hero).toContainText('₹31,093a month');
     await expect(rent).toContainText('₹24,000');
