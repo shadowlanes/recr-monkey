@@ -12,7 +12,8 @@
     "test:coverage": "jest --coverage",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
-    "e2e:report": "playwright show-report"
+    "e2e:report": "playwright show-report",
+    "typecheck": "node node_modules/typescript-native/bin/tsc --noEmit"
   },
   "dependencies": {
     "next": "^16.5.1",
@@ -31,6 +32,7 @@
     "jest": "^30.5.2",
     "tailwindcss": "^4.3.5",
     "ts-jest": "^29.4.15",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "typescript-native": "npm:typescript@^7.0.2"
   }
 }
