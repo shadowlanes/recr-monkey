@@ -28,14 +28,14 @@ export class PaymentSourceController extends Controller {
     router.put(
       '/:id',
       this.respond('Failed to update payment source', async (req) => [
-        await this.#sources.update(this.userId(req), req.params.id, req.body),
+        await this.#sources.update(this.userId(req), this.param(req, 'id'), req.body),
       ]),
     );
 
     router.delete(
       '/:id',
       this.respond('Failed to delete payment source', async (req) => {
-        await this.#sources.delete(this.userId(req), req.params.id);
+        await this.#sources.delete(this.userId(req), this.param(req, 'id'));
         return null;
       }),
     );

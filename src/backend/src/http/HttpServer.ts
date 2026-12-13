@@ -38,7 +38,7 @@ export class HttpServer {
       console.warn('⚠️  DEV_AUTH_BYPASS is ON: POST /api/auth/dev-login accepts any credentials');
       app.use('/api/auth', routes.devLogin); // must precede the better-auth catch-all
     }
-    app.all('/api/auth/*', routes.betterAuth);
+    app.all('/api/auth/*splat', routes.betterAuth);
 
     app.use(express.json());
     for (const [path, router] of Object.entries(routes.api)) app.use(path, router);

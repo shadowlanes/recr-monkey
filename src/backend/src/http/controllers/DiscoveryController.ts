@@ -18,12 +18,12 @@ export class DiscoveryController extends Controller {
     super();
     this.#apiUrl = apiUrl;
     this.router.get(
-      ['/.well-known/oauth-authorization-server', '/.well-known/oauth-authorization-server/*'],
+      ['/.well-known/oauth-authorization-server', '/.well-known/oauth-authorization-server/*resource'],
       cors,
       this.#adapt(oAuthDiscoveryMetadata(auth)),
     );
     this.router.get(
-      ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/*'],
+      ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/*resource'],
       cors,
       this.#adapt(oAuthProtectedResourceMetadata(auth)),
     );

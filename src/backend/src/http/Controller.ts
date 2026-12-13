@@ -39,6 +39,11 @@ export abstract class Controller {
     return userId;
   }
 
+  /** A named route parameter (`/:id`). */
+  protected param(req: Request, name: string): string {
+    return this.text(req.params[name]);
+  }
+
   /** A query or body value as a string; arrays and objects become ''. */
   protected text(value: unknown): string {
     return typeof value === 'string' ? value : '';
