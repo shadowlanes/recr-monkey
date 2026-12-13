@@ -1,5 +1,6 @@
+import { mcp } from '@better-auth/mcp';
 import { betterAuth } from 'better-auth';
-import { mcp } from 'better-auth/plugins';
+import { jwt } from 'better-auth/plugins';
 import pg from 'pg';
 import type { AppConfig } from '../config/AppConfig.ts';
 
@@ -10,9 +11,10 @@ const REFRESH_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;
 
 /**
  * Builds the better-auth instance: email/password, Google, and the OAuth 2.1
- * authorization server MCP clients use. better-auth owns its tables and its
- * own connection pool; it reads BETTER_AUTH_SECRET and BETTER_AUTH_URL
- * from the environment itself.
+ * authorization server MCP clients use (`@better-auth/mcp`, which issues
+ * JWT access tokens bound to the /mcp resource). better-auth owns its tables
+ * and its own connection pool, and reads BETTER_AUTH_SECRET from the
+ * environment.
  */
 export class AuthFactory {
   readonly #config: AppConfig;
@@ -25,6 +27,7 @@ export class AuthFactory {
     const config = this.#config;
     return betterAuth({
       database: new pg.Pool(config.database),
+      baseURL: config.apiUrl,
       emailAndPassword: {
         enabled: true,
         disableSignUp: config.disableSignUp,
@@ -42,19 +45,22 @@ export class AuthFactory {
       },
       trustedOrigins: config.webOrigins,
       plugins: [
-        // Discovery, dynamic client registration, PKCE. This plugin version
-        // has no consent step of its own: ConsentGate guards /mcp/authorize.
-        // Do not remove that gate.
+        // Signs the access tokens; PrincipalResolver checks them against its keys.
+        jwt(),
         mcp({
+          resource: config.mcpResource,
+          // One web page handles both: it signs the user in if needed, then
+          // asks for consent. Nothing is issued until the user clicks Allow.
           loginPage: config.authorizePage,
-          resource: `${config.apiUrl}/mcp`,
-          oidcConfig: {
-            loginPage: config.authorizePage,
-            allowDynamicClientRegistration: true,
-            requirePKCE: true,
-            accessTokenExpiresIn: ACCESS_TOKEN_TTL_SECONDS,
-            refreshTokenExpiresIn: REFRESH_TOKEN_TTL_SECONDS,
-          },
+          consentPage: config.authorizePage,
+          // Assistants such as Claude register themselves (RFC 7591).
+          // Registration grants nothing: every client still needs consent.
+          allowDynamicClientRegistration: true,
+          allowUnauthenticatedClientRegistration: true,
+          // Only user-delegated access: no client_credentials (machine) tokens.
+          grantTypes: ['authorization_code', 'refresh_token'],
+          accessTokenExpiresIn: ACCESS_TOKEN_TTL_SECONDS,
+          refreshTokenExpiresIn: REFRESH_TOKEN_TTL_SECONDS,
         }),
       ],
     });

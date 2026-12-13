@@ -79,16 +79,6 @@ export class TestUser {
   async createApiKey(name: string, scope: 'read' | 'write'): Promise<string> {
     return (await this.call<{ key: string }>('POST', '/api/api-keys', { name, scope })).key;
   }
-
-  /** Asks the server for a consent token, as the consent page's Allow does. */
-  async grantConsent(clientId: string, redirectUri: string): Promise<string> {
-    return (
-      await this.call<{ consent: string }>('POST', '/api/oauth/consent', {
-        client_id: clientId,
-        redirect_uri: redirectUri,
-      })
-    ).consent;
-  }
 }
 
 export function uniqueEmail() {

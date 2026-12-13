@@ -1,17 +1,18 @@
 /*
- * Applies pending app migrations (migrations/*.sql) and exits.
- * `npm run migrate` runs better-auth's own migration first.
+ * Applies pending migrations (better-auth's tables, then migrations/*.sql)
+ * and exits. The server also does this on every start.
  */
+import { Application } from '../src/Application.ts';
 import { AppConfig } from '../src/config/AppConfig.ts';
-import { Database } from '../src/db/Database.ts';
-import { MigrationRunner } from '../src/db/MigrationRunner.ts';
 
-const database = new Database(new AppConfig(process.env).database);
+const app = new Application(new AppConfig(process.env));
 try {
-  await new MigrationRunner(database.pool).run();
+  await app.migrate();
 } catch (error) {
   console.error('Migration failed:', error);
   process.exitCode = 1;
 } finally {
-  await database.close();
+  await app.database.close();
+  // better-auth holds its own pg pool; don't wait for its idle timeout.
+  process.exit(process.exitCode ?? 0);
 }

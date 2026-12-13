@@ -1,12 +1,14 @@
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, gotoDashboard, uniqueEmail } from './fixtures';
 import { API_URL, CALLBACK_ORIGIN, WEB_URL } from './env';
 import {
   authorizeUrl,
   exchangeCode,
+  listMcpTools,
   pkce,
   registerClient,
   waitForCallback,
+  type Client,
 } from './oauth';
 
 const consentHeading = (page: Page, clientName: string) =>
@@ -15,14 +17,32 @@ const consentHeading = (page: Page, clientName: string) =>
 const cantConnect = (page: Page) =>
   page.getByRole('heading', { name: "Can't connect this assistant" });
 
+/** Where the authorization server sends a browser with this context's cookies. */
+const authorizeRedirect = async (request: APIRequestContext, url: string) => {
+  const response = await request.get(url, { maxRedirects: 0 });
+  expect(response.status()).toBe(302);
+  return response.headers()['location'];
+};
+
+/** Allows the client in the browser and trades the code for tokens. */
+async function connect(page: Page, request: APIRequestContext, client: Client) {
+  const { verifier, challenge } = pkce();
+  await page.goto(authorizeUrl(client, { challenge }));
+  await expect(consentHeading(page, client.name)).toBeVisible();
+  await page.getByRole('button', { name: 'Allow' }).click();
+  const code = (await waitForCallback(page)).searchParams.get('code');
+  expect(code).toBeTruthy();
+  return exchangeCode(request, client, code!, verifier);
+}
+
 test.describe('OAuth consent screen', () => {
   test('a signed-out user signs in and stays on the consent screen', async ({ page, request }) => {
     const client = await registerClient(request);
     const email = uniqueEmail();
 
-    // The assistant's link goes to the backend, which sends the browser to consent.
+    // The assistant's link goes to the backend, which sends the browser here to sign in.
     await page.goto(authorizeUrl(client));
-    await expect(page).toHaveURL(new RegExp(`^${WEB_URL}/authorize\\?`));
+    await expect(page).toHaveURL(new RegExp(`^${WEB_URL}/authorize\\?.*sig=`));
     await expect(page.getByText('Sign in to connect an assistant to your account.')).toBeVisible();
 
     await page.getByLabel('Email').fill(email);
@@ -48,21 +68,19 @@ test.describe('OAuth consent screen', () => {
 
   test('refuses an unknown application', async ({ page, user }) => {
     void user;
-    await page.goto(`/authorize?client_id=no-such-client&redirect_uri=${encodeURIComponent(`${CALLBACK_ORIGIN}/callback`)}`);
+    await page.goto('/authorize?client_id=no-such-client&sig=whatever');
     await expect(cantConnect(page)).toBeVisible();
     await expect(page.getByText('This application is not recognised.')).toBeVisible();
   });
 
-  test('refuses a redirect URI the application did not register', async ({ page, user, request }) => {
+  test('never redirects to a URI the application did not register', async ({ page, user, request }) => {
     void user;
     const client = await registerClient(request);
-    await page.goto(authorizeUrl(client, { redirectUri: 'https://attacker.example/steal' }));
-    await expect(cantConnect(page)).toBeVisible();
-    await expect(page.getByText('This request does not match the application that sent it.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Allow' })).toHaveCount(0);
-
-    await page.getByRole('button', { name: 'Go to dashboard' }).click();
-    await expect(page).toHaveURL('/dashboard');
+    const location = await authorizeRedirect(
+      page.context().request,
+      authorizeUrl(client, { redirectUri: 'https://attacker.example/steal' }),
+    );
+    expect(location).toMatch(new RegExp(`^${API_URL}/api/auth/error\\?.*error=invalid_redirect`));
   });
 
   test('Cancel returns access_denied to the assistant and keeps its state', async ({ page, user, request }) => {
@@ -103,14 +121,17 @@ test.describe('OAuth consent screen', () => {
     const code = callback.searchParams.get('code');
     expect(code).toBeTruthy();
 
-    // The assistant swaps the code for a token and can read the user's data.
+    // The assistant swaps the code for a token and can use the API and MCP.
     const { access_token } = await exchangeCode(request, client, code!, verifier);
     const auth = { headers: { Authorization: `Bearer ${access_token}` } };
     const read = await request.get(`${API_URL}/api/recurring-payments`, auth);
     expect(read.status()).toBe(200);
     expect((await read.json()).data.map((p: { name: string }) => p.name)).toEqual(['Netflix']);
+    const tools = await listMcpTools(request, access_token);
+    expect(tools.status()).toBe(200);
+    expect(await tools.text()).toContain('add_subscription');
 
-    // Settings lists it; disconnecting takes two clicks and kills the token.
+    // Settings lists it; disconnecting takes two clicks and kills the token at once.
     await gotoDashboard(page, '/dashboard/settings');
     const connections = page
       .locator('div.card')
@@ -121,79 +142,109 @@ test.describe('OAuth consent screen', () => {
     await expect(page.getByText('Connected assistants')).toHaveCount(0);
 
     expect((await request.get(`${API_URL}/api/recurring-payments`, auth)).status()).toBe(401);
+    expect((await listMcpTools(request, access_token)).status()).toBe(401);
   });
 });
 
-// The gate in front of better-auth's authorize endpoint is what stops a crafted
-// link from silently handing a stranger a code. These call it directly, as a
-// signed-in browser would, and check where it redirects.
-test.describe('OAuth consent gate', () => {
-  const authorizeAs = async (page: Page, url: string) => {
-    const response = await page.context().request.get(url, { maxRedirects: 0 });
-    expect(response.status()).toBe(302);
-    return response.headers()['location'];
-  };
-
-  test('a signed-in user without a consent token gets the consent page, not a code', async ({
+// Nothing is issued without the user's say-so. These call the authorization
+// server directly, as a signed-in browser would, and check where it sends them.
+test.describe('OAuth consent guarantees', () => {
+  test('a signed-in user who has not consented gets the consent page, not a code', async ({
     page,
     user,
     request,
   }) => {
     void user;
     const client = await registerClient(request);
-    const location = await authorizeAs(page, authorizeUrl(client));
-    expect(location).toMatch(new RegExp(`^${WEB_URL}/authorize\\?`));
+    const location = await authorizeRedirect(page.context().request, authorizeUrl(client));
+    expect(location).toMatch(new RegExp(`^${WEB_URL}/authorize\\?.*sig=`));
     expect(location).not.toContain('code=');
   });
 
-  test('a forged consent token is refused', async ({ page, user, request }) => {
+  test('a tampered consent link cannot be approved', async ({ page, user, request }) => {
     void user;
-    const client = await registerClient(request);
-    const location = await authorizeAs(page, authorizeUrl(client, { consent: 'forged.token' }));
-    expect(location).toMatch(new RegExp(`^${WEB_URL}/authorize\\?`));
-    expect(location).not.toContain('recr_consent');
-  });
-
-  test('a consent token only works for the redirect URI it was granted for', async ({
-    page,
-    user,
-    request,
-  }) => {
     const client = await registerClient(request, [
       `${CALLBACK_ORIGIN}/callback`,
       `${CALLBACK_ORIGIN}/other-callback`,
     ]);
-    const consent = await user.grantConsent(client.clientId, client.redirectUris[0]);
+    const location = await authorizeRedirect(page.context().request, authorizeUrl(client));
+    const signed = new URL(location).searchParams;
 
-    // Replayed against the other registered URI: back to the consent page.
-    const replayed = await authorizeAs(
-      page,
-      authorizeUrl(client, { redirectUri: client.redirectUris[1], consent }),
-    );
-    expect(replayed).toMatch(new RegExp(`^${WEB_URL}/authorize\\?`));
-
-    // Control: the same token on the URI it was granted for does yield a code.
-    const granted = await authorizeAs(page, authorizeUrl(client, { consent }));
-    expect(granted).toMatch(new RegExp(`^${CALLBACK_ORIGIN}/callback\\?.*code=`));
+    // Swap the redirect URI after signing, even for one the client registered.
+    signed.set('redirect_uri', client.redirectUris[1]);
+    const response = await page.context().request.post(`${API_URL}/api/auth/oauth2/consent`, {
+      data: { accept: true, oauth_query: signed.toString() },
+      headers: { Origin: WEB_URL },
+    });
+    expect(response.ok()).toBe(false);
+    expect(await response.text()).not.toContain('code=');
   });
 
-  test('a consent token is bound to the user who granted it', async ({ page, user, request, browser }) => {
+  test("one user's consent does not cover another user", async ({ page, user, request, browser }) => {
+    void user;
     const client = await registerClient(request);
-    const consent = await user.grantConsent(client.clientId, client.redirectUris[0]);
+    await connect(page, request, client);
 
-    // Another signed-in user replays it.
     const other = await browser.newContext();
     try {
       await other.request.post(`${API_URL}/api/auth/dev-login`, {
         data: { email: uniqueEmail(), password: 'irrelevant-dev-login' },
         headers: { Origin: WEB_URL },
       });
-      const response = await other.request.get(authorizeUrl(client, { consent }), { maxRedirects: 0 });
-      expect(response.status()).toBe(302);
-      expect(response.headers()['location']).toMatch(new RegExp(`^${WEB_URL}/authorize\\?`));
+      const location = await authorizeRedirect(other.request, authorizeUrl(client));
+      expect(location).toMatch(new RegExp(`^${WEB_URL}/authorize\\?`));
+      expect(location).not.toContain('code=');
     } finally {
       await other.close();
     }
-    void page;
+  });
+
+  test('consent is remembered until the assistant is disconnected', async ({ page, user, request }) => {
+    void user;
+    const client = await registerClient(request);
+    await connect(page, request, client);
+
+    // Reconnecting skips the consent page...
+    const again = await authorizeRedirect(page.context().request, authorizeUrl(client));
+    expect(again).toMatch(new RegExp(`^${CALLBACK_ORIGIN}/callback\\?.*code=`));
+
+    // ...until the user disconnects it.
+    const disconnect = await page.context().request.delete(
+      `${API_URL}/api/oauth/connections/${encodeURIComponent(client.clientId)}`,
+      { headers: { Origin: WEB_URL } },
+    );
+    expect(disconnect.status()).toBe(200);
+    const afterDisconnect = await authorizeRedirect(page.context().request, authorizeUrl(client));
+    expect(afterDisconnect).toMatch(new RegExp(`^${WEB_URL}/authorize\\?`));
+  });
+
+  test('a disconnected assistant cannot refresh its way back in', async ({ page, user, request }) => {
+    void user;
+    const client = await registerClient(request);
+    const { refresh_token } = await connect(page, request, client);
+    expect(refresh_token).toBeTruthy();
+
+    await page.context().request.delete(
+      `${API_URL}/api/oauth/connections/${encodeURIComponent(client.clientId)}`,
+      { headers: { Origin: WEB_URL } },
+    );
+    const refreshed = await request.post(`${API_URL}/api/auth/oauth2/token`, {
+      form: { grant_type: 'refresh_token', refresh_token: refresh_token!, client_id: client.clientId },
+    });
+    expect(refreshed.ok()).toBe(false);
+  });
+
+  test('a token not issued for the MCP resource is refused', async ({ page, user, request }) => {
+    void user;
+    const client = await registerClient(request);
+    const { verifier, challenge } = pkce();
+    await page.goto(authorizeUrl(client, { challenge, resource: null }));
+    await page.getByRole('button', { name: 'Allow' }).click();
+    const code = (await waitForCallback(page)).searchParams.get('code');
+
+    const { access_token } = await exchangeCode(request, client, code!, verifier, null);
+    const auth = { headers: { Authorization: `Bearer ${access_token}` } };
+    expect((await request.get(`${API_URL}/api/recurring-payments`, auth)).status()).toBe(401);
+    expect((await listMcpTools(request, access_token)).status()).toBe(401);
   });
 });

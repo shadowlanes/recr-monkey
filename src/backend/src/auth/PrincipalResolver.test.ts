@@ -1,25 +1,21 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import type { OAuthRepository } from '../db/OAuthRepository.ts';
 import type { ApiKeyService } from '../services/ApiKeyService.ts';
 import type { Auth } from './AuthFactory.ts';
+import type { OAuthTokenVerifier } from './OAuthTokenVerifier.ts';
 import { PrincipalResolver } from './PrincipalResolver.ts';
-
-const HOUR = 60 * 60 * 1000;
 
 describe('PrincipalResolver', () => {
   let sessionUser: string | null;
-  let oauthRow: { userId: string; accessTokenExpiresAt: Date } | null;
+  let consented: boolean;
   let resolver: PrincipalResolver;
 
   beforeEach(() => {
     sessionUser = 'cookie-user';
-    oauthRow = { userId: 'oauth-user', accessTokenExpiresAt: new Date(Date.now() + HOUR) };
+    consented = true;
     const auth = {
-      api: {
-        getSession: async () => (sessionUser ? { user: { id: sessionUser } } : null),
-        getMcpSession: async ({ headers }: { headers: Headers }) =>
-          headers.get('authorization') === 'Bearer good-oauth-token' ? oauthRow : null,
-      },
+      api: { getSession: async () => (sessionUser ? { user: { id: sessionUser } } : null) },
     };
     const apiKeys = {
       verify: async (key: string) =>
@@ -27,7 +23,20 @@ describe('PrincipalResolver', () => {
         : key === 'recr_write' ? { userId: 'key-user', scope: 'write' }
         : null,
     };
-    resolver = new PrincipalResolver(auth as unknown as Auth, apiKeys as unknown as ApiKeyService);
+    const tokens = {
+      verify: async (token: string) =>
+        token === 'good-oauth-token' ? { userId: 'oauth-user', clientId: 'claude' } : null,
+    };
+    const oauth = {
+      hasConsent: async (userId: string, clientId: string) =>
+        consented && userId === 'oauth-user' && clientId === 'claude',
+    };
+    resolver = new PrincipalResolver(
+      auth as unknown as Auth,
+      apiKeys as unknown as ApiKeyService,
+      tokens as unknown as OAuthTokenVerifier,
+      oauth as unknown as OAuthRepository,
+    );
   });
 
   it('uses the session cookie when there is no Authorization header', async () => {
@@ -49,13 +58,16 @@ describe('PrincipalResolver', () => {
     assert.equal((await resolver.resolve({ authorization: 'bearer   recr_write ' }))?.canWrite, true);
   });
 
-  it('resolves a live OAuth token and refuses an expired one', async () => {
+  it('resolves a valid OAuth token while consent stands', async () => {
     assert.deepEqual(await resolver.resolve({ authorization: 'Bearer good-oauth-token' }), {
       userId: 'oauth-user',
       via: 'oauth',
       canWrite: true,
     });
-    oauthRow = { userId: 'oauth-user', accessTokenExpiresAt: new Date(Date.now() - 1) };
+  });
+
+  it('refuses a still-valid OAuth token once the assistant is disconnected', async () => {
+    consented = false;
     assert.equal(await resolver.resolve({ authorization: 'Bearer good-oauth-token' }), null);
   });
 

@@ -12,7 +12,6 @@ services:
 
   backend:
     build: ./backend
-    command: npm run startDocker
     ports:
       - "3001:3001"
     environment:

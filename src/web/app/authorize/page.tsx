@@ -7,10 +7,13 @@ import AuthForm from '../components/auth/auth-form';
 import Button from '../components/ui/button';
 import Logo from '../components/ui/logo';
 import LoadingAnimation from '../components/loading-animation';
-import { api, API_URL, OAuthClientInfo } from '../lib/api-client';
+import { api } from '../lib/api-client';
 
-// OAuth consent screen. An assistant's authorize request is redirected here
-// by the backend; nothing is granted until the user clicks Allow.
+// OAuth sign-in and consent screen. better-auth's OAuth provider sends the
+// browser here with a signed query (client, scopes, redirect URI, state, sig)
+// both when the user must sign in and when it needs consent. Nothing is
+// granted until the user clicks Allow; the provider re-checks the signature
+// when the answer is posted back, so a tampered link cannot be approved.
 
 const PERMISSIONS = [
   'Read your subscriptions and payment sources',
@@ -23,33 +26,38 @@ function Card({ children }: { children: React.ReactNode }) {
   );
 }
 
+function hostOf(uri: string): string {
+  try {
+    return new URL(uri).host;
+  } catch {
+    return '';
+  }
+}
+
 function Consent() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
+  const oauthQuery = params.toString();
   const clientId = params.get('client_id') || '';
-  const redirectUri = params.get('redirect_uri') || '';
+  const signed = params.has('sig');
+  const redirectHost = hostOf(params.get('redirect_uri') || '');
 
-  const [client, setClient] = useState<OAuthClientInfo | null>(null);
+  const [clientName, setClientName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
 
   useEffect(() => {
     if (!user) return;
-    if (!clientId) {
+    if (!clientId || !signed) {
       setError('This link is missing the application it is for.');
       return;
     }
     let cancelled = false;
     api
-      .getOAuthClient(clientId, redirectUri)
+      .getOAuthClient(clientId)
       .then((info) => {
-        if (cancelled) return;
-        if (info.redirect_uri_valid) {
-          setClient(info);
-        } else {
-          setError('This request does not match the application that sent it.');
-        }
+        if (!cancelled) setClientName(info.client_name || 'An assistant');
       })
       .catch(() => {
         if (!cancelled) setError('This application is not recognised.');
@@ -57,29 +65,17 @@ function Consent() {
     return () => {
       cancelled = true;
     };
-  }, [user, clientId, redirectUri]);
+  }, [user, clientId, signed]);
 
-  const allow = async () => {
+  // Allow sends the assistant a code; Cancel sends it error=access_denied.
+  const answer = async (accept: boolean) => {
     setWorking(true);
     try {
-      const consent = await api.grantOAuthConsent(clientId, redirectUri);
-      const query = new URLSearchParams(params.toString());
-      query.set('recr_consent', consent);
-      window.location.href = `${API_URL}/api/auth/mcp/authorize?${query.toString()}`;
+      window.location.href = await api.answerOAuthConsent(oauthQuery, accept);
     } catch {
       setError('Could not complete the connection. Try again from the assistant.');
       setWorking(false);
     }
-  };
-
-  // Tell the assistant the user declined. Only reachable once the redirect
-  // URI has been checked against the application's registration.
-  const cancel = () => {
-    const target = new URL(redirectUri);
-    target.searchParams.set('error', 'access_denied');
-    const state = params.get('state');
-    if (state) target.searchParams.set('state', state);
-    window.location.href = target.toString();
   };
 
   if (loading) {
@@ -115,7 +111,7 @@ function Consent() {
     );
   }
 
-  if (!client) {
+  if (!clientName) {
     return (
       <div className="flex justify-center py-16">
         <LoadingAnimation size="large" />
@@ -126,7 +122,7 @@ function Consent() {
   return (
     <Card>
       <h1 className="font-display font-extrabold text-xl tracking-tight mb-1 text-balance">
-        <span className="text-accent">{client.name}</span> wants to access your account
+        <span className="text-accent">{clientName}</span> wants to access your account
       </h1>
       <p className="text-sm text-muted mb-5">
         Signed in as <span className="font-semibold text-ink">{user.email}</span>
@@ -146,16 +142,16 @@ function Consent() {
 
       <p className="text-xs text-muted mb-5">
         After you allow, you return to{' '}
-        <span className="font-mono text-ink">{client.redirect_host}</span>. You can disconnect it
+        <span className="font-mono text-ink">{redirectHost}</span>. You can disconnect it
         any time in Settings.
       </p>
 
       <div className="flex items-center gap-2.5">
         <span className="flex-1" />
-        <Button variant="ghost" onClick={cancel} disabled={working}>
+        <Button variant="ghost" onClick={() => answer(false)} disabled={working}>
           Cancel
         </Button>
-        <Button onClick={allow} disabled={working}>
+        <Button onClick={() => answer(true)} disabled={working}>
           Allow
         </Button>
       </div>

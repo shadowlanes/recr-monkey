@@ -1,8 +1,10 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import { fromNodeHeaders } from 'better-auth/node';
+import type { OAuthRepository } from '../db/OAuthRepository.ts';
 import type { Principal } from '../domain/types.ts';
 import { KEY_PREFIX, type ApiKeyService } from '../services/ApiKeyService.ts';
 import type { Auth } from './AuthFactory.ts';
+import type { OAuthTokenVerifier } from './OAuthTokenVerifier.ts';
 
 /**
  * The single place a caller is identified: a `recr_…` API key, an OAuth
@@ -12,10 +14,19 @@ import type { Auth } from './AuthFactory.ts';
 export class PrincipalResolver {
   readonly #auth: Auth;
   readonly #apiKeys: ApiKeyService;
+  readonly #oauthTokens: OAuthTokenVerifier;
+  readonly #oauth: OAuthRepository;
 
-  constructor(auth: Auth, apiKeys: ApiKeyService) {
+  constructor(
+    auth: Auth,
+    apiKeys: ApiKeyService,
+    oauthTokens: OAuthTokenVerifier,
+    oauth: OAuthRepository,
+  ) {
     this.#auth = auth;
     this.#apiKeys = apiKeys;
+    this.#oauthTokens = oauthTokens;
+    this.#oauth = oauth;
   }
 
   async resolve(headers: IncomingHttpHeaders): Promise<Principal | null> {
@@ -47,12 +58,10 @@ export class PrincipalResolver {
   }
 
   async #fromOAuthToken(token: string): Promise<Principal | null> {
-    const record = await this.#auth.api.getMcpSession({
-      headers: new Headers({ authorization: `Bearer ${token}` }),
-    });
-    if (!record?.userId) return null;
-    // The plugin returns the stored row without checking expiry.
-    if (new Date(record.accessTokenExpiresAt).getTime() <= Date.now()) return null;
-    return { userId: record.userId, via: 'oauth', canWrite: true };
+    const grant = await this.#oauthTokens.verify(token);
+    if (!grant) return null;
+    // A signed token outlives a Disconnect until it expires; the consent row does not.
+    if (!(await this.#oauth.hasConsent(grant.userId, grant.clientId))) return null;
+    return { userId: grant.userId, via: 'oauth', canWrite: true };
   }
 }

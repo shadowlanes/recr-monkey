@@ -7,7 +7,6 @@ export interface HttpRoutes {
   mcp: Router;
   discovery: Router;
   openApi: Router;
-  consentGate: RequestHandler;
   /** Present only when dev login is enabled. */
   devLogin: Router | null;
   betterAuth: RequestHandler;
@@ -18,8 +17,7 @@ export interface HttpRoutes {
 /**
  * The Express app. Mount order is load-bearing:
  * 1. /mcp, discovery and /openapi.json get open CORS, ahead of the allowlist.
- * 2. The consent gate runs before better-auth's /mcp/authorize.
- * 3. better-auth reads the raw body (its token endpoint is form-encoded), so
+ * 2. better-auth reads the raw body (its token endpoint is form-encoded), so
  *    it is mounted before express.json().
  */
 export class HttpServer {
@@ -33,7 +31,6 @@ export class HttpServer {
 
     app.use(routes.cors.byPath);
 
-    app.all('/api/auth/mcp/authorize', routes.consentGate);
     if (routes.devLogin) {
       console.warn('⚠️  DEV_AUTH_BYPASS is ON: POST /api/auth/dev-login accepts any credentials');
       app.use('/api/auth', routes.devLogin); // must precede the better-auth catch-all

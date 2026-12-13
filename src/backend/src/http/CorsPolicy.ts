@@ -1,12 +1,14 @@
 import cors from 'cors';
 import type { RequestHandler } from 'express';
 
-// Token, registration and userinfo are called by OAuth clients from anywhere.
-// The authorize endpoint is deliberately not opened up.
+// Called by OAuth clients directly, from anywhere, without cookies. Authorize
+// and consent run in the user's browser and stay on the credentialed list.
 const OPEN_AUTH_PATHS = [
-  '/api/auth/mcp/token',
-  '/api/auth/mcp/register',
-  '/api/auth/mcp/userinfo',
+  '/api/auth/oauth2/token',
+  '/api/auth/oauth2/register',
+  '/api/auth/oauth2/revoke',
+  '/api/auth/oauth2/userinfo',
+  '/api/auth/jwks',
   '/api/auth/.well-known/',
 ];
 

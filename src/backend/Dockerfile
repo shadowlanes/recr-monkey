@@ -10,5 +10,5 @@ COPY scripts ./scripts
 COPY migrations ./migrations
 USER node
 EXPOSE 3001
-# `npm run startDocker` (docker-compose) also runs migrations first.
+# Applies better-auth's schema and the SQL migrations, then serves.
 CMD ["npm", "start"]

@@ -97,10 +97,6 @@ describe('api client: envelope endpoints', () => {
     expect(calls[0].url).toBe(`${API_URL}/api/oauth/connections/a%2Fb%20c`);
   });
 
-  it('returns the consent token', async () => {
-    mockFetch({ body: envelope({ consent: 'tok' }) });
-    await expect(api.grantOAuthConsent('c1', 'https://x/cb')).resolves.toBe('tok');
-  });
 });
 
 describe('api client: better-auth endpoints', () => {
@@ -119,6 +115,25 @@ describe('api client: better-auth endpoints', () => {
   it('falls back when the auth error is not JSON', async () => {
     mockFetch({ status: 500, raw: 'oops' });
     await expect(api.signUp('a@example.com', 'pw')).rejects.toThrow('Failed to sign up');
+  });
+
+  it('posts the signed OAuth query back with the answer and returns where to go', async () => {
+    const calls = mockFetch({ body: { redirect: true, url: 'https://assistant/cb?code=x' } });
+    await expect(api.answerOAuthConsent('client_id=c1&sig=s', true)).resolves.toBe('https://assistant/cb?code=x');
+    expect(calls[0].url).toBe(`${API_URL}/api/auth/oauth2/consent`);
+    expect(calls[0].init.method).toBe('POST');
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ accept: true, oauth_query: 'client_id=c1&sig=s' });
+  });
+
+  it('fails a consent answer without a redirect URL', async () => {
+    mockFetch({ body: { redirect: true } });
+    await expect(api.answerOAuthConsent('q', false)).rejects.toThrow('Failed to record consent');
+  });
+
+  it('loads public client details from the OAuth provider', async () => {
+    const calls = mockFetch({ body: { client_id: 'a/b', client_name: 'Claude' } });
+    await expect(api.getOAuthClient('a/b')).resolves.toEqual({ client_id: 'a/b', client_name: 'Claude' });
+    expect(calls[0].url).toBe(`${API_URL}/api/auth/oauth2/public-client?client_id=a%2Fb`);
   });
 
   it('needs a provider URL for Google sign-in', async () => {

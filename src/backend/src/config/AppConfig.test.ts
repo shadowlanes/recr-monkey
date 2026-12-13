@@ -33,9 +33,11 @@ describe('AppConfig', () => {
     );
   });
 
-  it('requires the auth secret only when it is used', () => {
-    const config = new AppConfig({});
-    assert.throws(() => config.authSecret, /BETTER_AUTH_SECRET/);
-    assert.equal(new AppConfig({ BETTER_AUTH_SECRET: 's3cret' }).authSecret, 's3cret');
+  it('names the MCP endpoint as the OAuth resource', () => {
+    assert.equal(new AppConfig({}).mcpResource, 'http://localhost:3001/mcp');
+    assert.equal(
+      new AppConfig({ BETTER_AUTH_URL: 'https://api.recr.example.com/' }).mcpResource,
+      'https://api.recr.example.com/mcp',
+    );
   });
 });
