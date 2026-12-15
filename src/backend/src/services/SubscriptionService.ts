@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { PaymentSourceRepository } from '../db/PaymentSourceRepository.ts';
 import type { PreferencesRepository } from '../db/PreferencesRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
-import type { BillAmount, CreatedVia, Subscription, SubscriptionFields } from '../domain/types.ts';
+import type { Charge, CreatedVia, Subscription, SubscriptionFields } from '../domain/types.ts';
 import { billOn, billYear, isVariable, monthlyEquivalent } from '../lib/bills.ts';
 import type { AmountType, PaymentKind } from '../lib/bills.ts';
 import { convert } from '../lib/money.ts';
@@ -40,8 +40,13 @@ const subscriptionFields = z.object({
   amount_type: z.enum(['fixed', 'variable']).default('fixed'),
 });
 
-/** Every field, for create and full replace (REST POST/PUT). */
+/** Every field, for a full replace (REST PUT). */
 export const subscriptionInput = new InputSchema(subscriptionFields);
+
+/** For create (REST POST, MCP): the first charge date can be left out, see `create`. */
+export const subscriptionCreate = new InputSchema(
+  subscriptionFields.extend({ start_date: dateOnly.optional() }),
+);
 
 /**
  * Only the fields being changed. Transforms can still invent a null for an
@@ -118,20 +123,29 @@ export class SubscriptionService {
     return this.#subscriptions.list(userId);
   }
 
+  /**
+   * Without a start_date, a payment starts on 1 January this year. A variable
+   * bill starts today instead: its amount is its latest bill, due on that date.
+   */
   async create(userId: string, raw: unknown, via: CreatedVia): Promise<Subscription> {
-    const fields = this.#normalize(subscriptionInput.parse(raw));
+    const input = subscriptionCreate.parse(raw);
+    const now = new Date();
+    const varies = input.kind === 'bill' && isVariable(input);
+    const start_date = input.start_date ?? (varies ? formatDateOnly(now) : `${now.getFullYear()}-01-01`);
+    const fields = this.#normalize({ ...input, start_date });
     await this.#assertOwnsSource(userId, fields.payment_source_id);
     const created = await this.#subscriptions.create(userId, fields, via);
     await this.#bills.recordAmount(userId, created);
+    await this.#bills.recordCharges(userId);
     return created;
   }
 
   /** Full replace: every field is required (REST PUT). */
   async replace(userId: string, id: string, raw: unknown): Promise<Subscription> {
     const fields = this.#normalize(subscriptionInput.parse(raw));
-    await this.#find(userId, id);
+    const existing = await this.#find(userId, id);
     await this.#assertOwnsSource(userId, fields.payment_source_id);
-    return this.#save(userId, id, fields);
+    return this.#save(userId, existing, fields);
   }
 
   /** Partial update: only the supplied fields change. */
@@ -163,7 +177,7 @@ export class SubscriptionService {
     if ('payment_source_id' in changes) {
       await this.#assertOwnsSource(userId, merged.payment_source_id);
     }
-    return this.#save(userId, id, merged);
+    return this.#save(userId, existing, merged);
   }
 
   async delete(userId: string, id: string): Promise<void> {
@@ -279,8 +293,8 @@ export class SubscriptionService {
     return { subscriptions, display: preferences.display_currency, rates };
   }
 
-  #byPayment(bills: BillAmount[]): Map<string, BillAmount[]> {
-    const grouped = new Map<string, BillAmount[]>();
+  #byPayment(bills: Charge[]): Map<string, Charge[]> {
+    const grouped = new Map<string, Charge[]>();
     for (const bill of bills) {
       grouped.set(bill.payment_id, [...(grouped.get(bill.payment_id) ?? []), bill]);
     }
@@ -299,10 +313,13 @@ export class SubscriptionService {
     return subscription;
   }
 
-  async #save(userId: string, id: string, fields: SubscriptionFields): Promise<Subscription> {
-    const updated = await this.#subscriptions.update(userId, id, fields);
+  async #save(userId: string, existing: Subscription, fields: SubscriptionFields): Promise<Subscription> {
+    const before = { ...existing };
+    // Charges already made keep the price and schedule they were made on.
+    await this.#bills.recordCharges(userId);
+    const updated = await this.#subscriptions.update(userId, existing.id, fields);
     if (!updated) throw new ServiceError(404, 'Subscription not found');
-    await this.#bills.recordAmount(userId, updated);
+    await this.#bills.applyEdit(userId, before, updated);
     return updated;
   }
 

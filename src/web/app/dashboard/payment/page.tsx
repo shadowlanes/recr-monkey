@@ -8,7 +8,7 @@ import { RecurringPayment } from '../../types';
 import { formatMoney, FREQUENCY_LABEL } from '../../lib/money';
 import { billOn, isVariable } from '../../lib/bills';
 import { categoryInk, categoryLabel, categorySoft } from '../../lib/categories';
-import { nextChargeDate, startOfDay } from '../../lib/upcoming';
+import { formatDateOnly, nextChargeDate, parseDateOnly, startOfDay } from '../../lib/upcoming';
 import Button, { buttonClass } from '../../components/ui/button';
 import EmptyState from '../../components/ui/empty-state';
 import LoadingAnimation from '../../components/loading-animation';
@@ -20,6 +20,10 @@ import { BillHistory, BillStats } from './bill-sections';
 import BackLink from './back-link';
 
 const cardHeading = 'font-display font-extrabold text-xl tracking-tight';
+const dateLabel = 'text-[13px] font-semibold text-muted';
+
+const formatDay = (date: Date) =>
+  date.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 
 function PaymentPage() {
   const params = useSearchParams();
@@ -57,7 +61,10 @@ function PaymentPage() {
 
   const variable = payment.kind === 'bill' && isVariable(payment);
   const source = paymentSources.find((row) => row.id === payment.payment_source_id);
-  const next = nextChargeDate(payment, startOfDay(new Date()));
+  const today = startOfDay(new Date());
+  const next = nextChargeDate(payment, today);
+  // Newest first; one due today still counts as the next charge.
+  const last = history.find((bill) => bill.due_date.slice(0, 10) < formatDateOnly(today));
   const postedNext = variable ? billOn(history, next) : undefined;
   const estimate = variable && !postedNext;
 
@@ -101,19 +108,25 @@ function PaymentPage() {
             </p>
           )}
         </div>
-        <div className="sm:text-right">
-          <p className="text-[13px] font-semibold text-muted">
-            Next charge ·{' '}
-            {next.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
-          </p>
-          <p className="font-mono tnum font-medium text-[32px] leading-tight mt-1">
-            {estimate ? '~' : ''}
-            {formatMoney(postedNext?.amount ?? payment.amount, payment.currency)}
-          </p>
-          {variable && (
-            <p className="text-xs text-muted mt-0.5">{estimate ? 'estimate from your last bill' : 'posted'}</p>
-          )}
-        </div>
+        <dl className="flex flex-wrap gap-x-10 gap-y-4 sm:text-right">
+          <div>
+            <dt className={dateLabel}>Last charge{last ? ` · ${formatDay(parseDateOnly(last.due_date))}` : ''}</dt>
+            <dd className="font-mono tnum font-medium text-[32px] leading-tight mt-1 text-ink-soft">
+              {last ? formatMoney(last.amount, payment.currency) : '—'}
+            </dd>
+            {!last && <dd className="text-xs text-muted mt-0.5">none recorded</dd>}
+          </div>
+          <div>
+            <dt className={dateLabel}>Next charge · {formatDay(next)}</dt>
+            <dd className="font-mono tnum font-medium text-[32px] leading-tight mt-1">
+              {estimate ? '~' : ''}
+              {formatMoney(postedNext?.amount ?? payment.amount, payment.currency)}
+            </dd>
+            {variable && (
+              <dd className="text-xs text-muted mt-0.5">{estimate ? 'estimate from your last bill' : 'posted'}</dd>
+            )}
+          </div>
+        </dl>
       </header>
 
       {variable ? (
@@ -139,7 +152,8 @@ function PaymentPage() {
       ) : (
         <div className="max-w-2xl flex flex-col gap-6">
           {details}
-          <DeleteSection payment={payment} billCount={0} from={from} onLeaving={() => setLeaving(true)} />
+          <BillHistory payment={payment} history={history} />
+          <DeleteSection payment={payment} billCount={history.length} from={from} onLeaving={() => setLeaving(true)} />
         </div>
       )}
     </div>
@@ -193,7 +207,9 @@ function DeleteSection({
       </h2>
       <p className="text-[13px] text-muted mt-1 mb-3.5">
         Removes {payment.name}
-        {billCount > 0 ? ` and its ${billCount} posted bill${billCount === 1 ? '' : 's'}` : ''}. This
+        {billCount > 0 ? ` and its ${billCount} ${
+              payment.amount_type === 'variable' ? 'posted bill' : 'recorded charge'
+            }${billCount === 1 ? '' : 's'}` : ''}. This
         can&apos;t be undone.
       </p>
       {error && (

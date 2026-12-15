@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useData } from '../../contexts/data-context';
 import { BillAmount, RecurringPayment } from '../../types';
-import { billYear } from '../../lib/bills';
+import { billYear, isVariable } from '../../lib/bills';
 import { formatMoney } from '../../lib/money';
 import { categoryColor } from '../../lib/categories';
 import { parseDateOnly, startOfDay } from '../../lib/upcoming';
@@ -90,9 +90,14 @@ export function BillStats({ payment, history }: { payment: RecurringPayment; his
   );
 }
 
-/** Every posted bill, newest first, grouped by year; each can be removed with two clicks. */
+/**
+ * Every posted bill, or every recorded charge of a fixed payment, newest first,
+ * grouped by year; each can be removed with two clicks.
+ */
 export function BillHistory({ payment, history }: { payment: RecurringPayment; history: BillAmount[] }) {
   const { deleteBill } = useData();
+  const variable = isVariable(payment);
+  const noun = variable ? 'bill' : 'charge';
   const [confirming, setConfirming] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -112,23 +117,28 @@ export function BillHistory({ payment, history }: { payment: RecurringPayment; h
       await deleteBill(billId);
       setConfirming(null);
     } catch {
-      setError('Removing the bill failed. Try again.');
+      setError(`Removing the ${noun} failed. Try again.`);
     }
   };
 
   return (
     <section aria-labelledby="all-bills-heading" className="card px-6 py-5.5">
       <h2 id="all-bills-heading" className={`${cardHeading} mb-1`}>
-        All bills
+        {variable ? 'All bills' : 'Past charges'}
       </h2>
+      {!variable && (
+        <p className="text-[13px] text-muted">
+          Recorded for you once each charge date passes. Remove any you weren&apos;t charged.
+        </p>
+      )}
       {error && (
         <p role="alert" className="my-3 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
           {error}
         </p>
       )}
-      {history.length === 0 && <p className="text-sm text-muted mt-2">No bills posted yet.</p>}
+      {history.length === 0 && <p className="text-sm text-muted mt-2">{variable ? 'No bills posted yet.' : 'None yet.'}</p>}
       {[...years.entries()].map(([year, rows]) => (
-        <section key={year} aria-label={`Bills in ${year}`}>
+        <section key={year} aria-label={`${variable ? 'Bills' : 'Charges'} in ${year}`}>
           <h3 className="mt-4 mb-1 text-xs font-bold uppercase tracking-[0.08em] text-muted">
             {year} ·{' '}
             <span className="font-mono tnum tracking-normal">
@@ -151,7 +161,7 @@ export function BillHistory({ payment, history }: { payment: RecurringPayment; h
                     size="sm"
                     className="min-w-21"
                     onClick={() => handleRemove(bill.id)}
-                    aria-label={armed ? `Confirm removing the ${day} bill` : `Remove the ${day} bill`}
+                    aria-label={armed ? `Confirm removing the ${day} ${noun}` : `Remove the ${day} ${noun}`}
                   >
                     {armed ? 'Confirm' : 'Remove'}
                   </Button>

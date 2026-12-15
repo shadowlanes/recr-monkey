@@ -1,6 +1,6 @@
-import { describe, it, beforeEach, mock } from 'node:test';
+import { describe, it, afterEach, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import type { BillRepository } from '../db/BillRepository.ts';
+import type { ChargeRepository } from '../db/ChargeRepository.ts';
 import type { PaymentSourceRepository } from '../db/PaymentSourceRepository.ts';
 import type { PreferencesRepository } from '../db/PreferencesRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
@@ -8,7 +8,7 @@ import { BillService } from './BillService.ts';
 import type { RatesService } from './RatesService.ts';
 import { ServiceError } from './ServiceError.ts';
 import { SubscriptionService } from './SubscriptionService.ts';
-import { MemoryBills, MemorySubscriptions } from './testing/MemoryRepositories.ts';
+import { MemoryCharges, MemorySubscriptions } from './testing/MemoryRepositories.ts';
 
 const USER = 'user-1';
 const OTHER_USER = 'user-2';
@@ -25,15 +25,15 @@ const netflix = {
 
 describe('SubscriptionService', () => {
   let rows: MemorySubscriptions;
-  let bills: MemoryBills;
+  let bills: MemoryCharges;
   let billService: BillService;
   let service: SubscriptionService;
 
   beforeEach(() => {
     rows = new MemorySubscriptions();
-    bills = new MemoryBills();
+    bills = new MemoryCharges();
     billService = new BillService(
-      bills as unknown as BillRepository,
+      bills as unknown as ChargeRepository,
       rows as unknown as SubscriptionRepository,
     );
     const sources = { exists: async (userId: string, id: string) => userId === USER && id === 'src-1' };
@@ -50,6 +50,137 @@ describe('SubscriptionService', () => {
 
   const expectServiceError = (status: number, pattern: RegExp) => (error: unknown) =>
     error instanceof ServiceError && error.status === status && pattern.test(error.message);
+
+  describe('recorded charges of fixed payments', () => {
+    const rent = { ...netflix, name: 'Rent', amount: 1000, start_date: '2027-03-31' };
+    const list = async (id: string) =>
+      (await billService.list(USER, { payment_id: id })).map((row) => [row.due_date, row.amount]);
+    const at = (month: number, day: number) => mock.timers.setTime(new Date(2027, month - 1, day, 12).getTime());
+
+    beforeEach(() => {
+      mock.timers.enable({ apis: ['Date'], now: new Date(2027, 5, 10, 12) }); // 10 Jun 2027
+    });
+    afterEach(() => mock.timers.reset());
+
+    it('records from the first charge date to yesterday, then each one as it passes', async () => {
+      const { id } = await service.create(USER, rent, 'web');
+      const charges = [['2027-05-31', 1000], ['2027-04-30', 1000], ['2027-03-31', 1000]];
+      assert.deepEqual(await list(id), charges);
+      at(6, 30); // due today: not a past charge yet
+      assert.deepEqual(await list(id), charges);
+      at(7, 1);
+      assert.deepEqual(await list(id), [['2027-06-30', 1000], ...charges]);
+    });
+
+    it('starts at 1 January for a payment older than this year', async () => {
+      const { id } = await service.create(USER, { ...rent, start_date: '2022-04-15' }, 'web');
+      assert.deepEqual((await list(id)).map(([date]) => date), [
+        '2027-05-15', '2027-04-15', '2027-03-15', '2027-02-15', '2027-01-15',
+      ]);
+    });
+
+    it('defaults the first charge date to 1 January, or today for a variable bill', async () => {
+      const { start_date: _unknown, ...undated } = rent;
+      const created = await service.create(USER, undated, 'web');
+      assert.equal(created.start_date, '2027-01-01');
+      assert.equal((await list(created.id)).length, 6);
+      const gas = await service.create(USER, { ...undated, kind: 'bill', amount_type: 'variable' }, 'web');
+      assert.equal(gas.start_date, '2027-06-10');
+    });
+
+    it('records nothing before a first charge still to come', async () => {
+      const { id } = await service.create(USER, { ...rent, frequency: 'weekly', start_date: '2027-06-30' }, 'web');
+      at(6, 29);
+      assert.deepEqual(await list(id), []);
+      at(7, 1);
+      assert.deepEqual(await list(id), [['2027-06-30', 1000]]);
+    });
+
+    it('backfills an existing payment from 1 January whatever its start date', async () => {
+      const { id } = await service.create(USER, { ...rent, start_date: '2027-06-20' }, 'web');
+      rows.chargesThrough.set(id, '2026-12-31'); // what the migration does
+      assert.deepEqual((await list(id)).map(([date]) => date), [
+        '2027-05-20', '2027-04-20', '2027-03-20', '2027-02-20', '2027-01-20',
+      ]);
+    });
+
+    it('keeps the old price on charges made before a price change', async () => {
+      const { id } = await service.create(USER, rent, 'web');
+      at(7, 10); // the 30 June charge is not recorded yet
+      await service.update(USER, id, { amount: 1200 });
+      at(8, 1);
+      assert.deepEqual((await list(id)).slice(0, 3), [
+        ['2027-07-31', 1200], ['2027-06-30', 1000], ['2027-05-31', 1000],
+      ]);
+    });
+
+    it('redoes the charges, at their old prices, when the first charge date is corrected', async () => {
+      const { id } = await service.create(USER, rent, 'web');
+      at(7, 10);
+      await service.update(USER, id, { amount: 1200 });
+      at(8, 10);
+      await service.update(USER, id, { start_date: '2027-05-05' });
+      assert.deepEqual(await list(id), [
+        ['2027-08-05', 1200], ['2027-07-05', 1000], ['2027-06-05', 1000], ['2027-05-05', 1000],
+      ]);
+    });
+
+    it('moving the first charge date later drops the charges before it, earlier years included', async () => {
+      const { id } = await service.create(USER, rent, 'web');
+      await bills.upsert(USER, id, '2026-12-31', 900);
+      await service.update(USER, id, { start_date: '2027-04-30' });
+      assert.deepEqual(await list(id), [['2027-05-30', 1000], ['2027-04-30', 1000]]);
+    });
+
+    it('moving it earlier adds this year\'s charges and keeps earlier years', async () => {
+      const { id } = await service.create(USER, rent, 'web');
+      await bills.upsert(USER, id, '2026-12-31', 900);
+      await service.update(USER, id, { start_date: '2026-11-30' });
+      assert.deepEqual((await list(id)).map(([date]) => date), [
+        '2027-05-30', '2027-04-30', '2027-03-30', '2027-02-28', '2027-01-30', '2026-12-31',
+      ]);
+    });
+
+    it('a new frequency only applies to charges still to come', async () => {
+      const { id } = await service.create(USER, rent, 'web');
+      const charges = await list(id);
+      await service.update(USER, id, { frequency: 'quarterly' });
+      assert.deepEqual(await list(id), charges);
+      at(10, 1); // quarterly from 31 March: 30 June, 30 September
+      assert.deepEqual(await list(id), [['2027-09-30', 1000], ['2027-06-30', 1000], ...charges]);
+    });
+
+    it("a variable bill's posted bills survive a new start date", async () => {
+      const { id } = await service.create(USER, { ...rent, kind: 'bill', amount_type: 'variable' }, 'web');
+      await service.update(USER, id, { start_date: '2027-05-05' });
+      assert.deepEqual(await list(id), [['2027-03-31', 1000]]);
+    });
+
+    it("never records or lists another user's charges", async () => {
+      const { id } = await service.create(USER, rent, 'web');
+      at(7, 1);
+      assert.deepEqual(await billService.list(OTHER_USER, {}), []);
+      assert.equal(bills.history(id).length, 3); // 30 June waits for its owner
+    });
+
+    it('a removed charge stays removed and leaves the price alone', async () => {
+      const { id } = await service.create(USER, rent, 'web');
+      await service.update(USER, id, { amount: 1200 });
+      const [latest] = await billService.list(USER, { payment_id: id });
+      const subscription = await billService.delete(USER, latest.id);
+      assert.equal(subscription?.amount, 1200);
+      assert.deepEqual((await list(id)).map(([date]) => date), ['2027-04-30', '2027-03-31']);
+    });
+
+    it('a variable bill is never filled in, also after it becomes fixed', async () => {
+      const { id } = await service.create(USER, { ...rent, kind: 'bill', amount_type: 'variable' }, 'web');
+      assert.deepEqual(await list(id), [['2027-03-31', 1000]]);
+      await service.update(USER, id, { amount_type: 'fixed' });
+      assert.deepEqual(await list(id), [['2027-03-31', 1000]]);
+      at(7, 1);
+      assert.deepEqual(await list(id), [['2027-06-30', 1000], ['2027-03-31', 1000]]);
+    });
+  });
 
   describe('create', () => {
     it('validates, normalizes and records how it was created', async () => {

@@ -40,11 +40,29 @@ Two apps in one repo, deployed separately:
   native), frequency (`weekly|monthly|4weeks|quarterly|yearly`), nullable
   `payment_source_id` and `category`, `start_date`, `kind`
   (`subscription|bill`) and `amount_type` (`fixed|variable`; only bills
-  vary, the service forces subscriptions to `fixed`).
-- `bill_amounts` — posted bills of variable bills: `payment_id`, `due_date`,
-  `amount` (payment's currency), one per payment per due date (posting again
-  replaces it). Cascades with the payment.
+  vary, the service forces subscriptions to `fixed`). `start_date` is the
+  first charge date, or any past one. `charges_through`: see "Charges".
+- `charges` — every payment's charges: posted bills of variable bills and
+  recorded past charges of fixed payments. `payment_id`, `due_date`, `amount`
+  (payment's currency), one per payment per due date (posting again replaces
+  it). Cascades with the payment.
 - `user_preferences` — `display_currency` per user.
+
+### Charges (fixed payments)
+
+`BillService.recordCharges` adds a `charges` row for each charge date that
+has passed (up to yesterday), at the price of the moment. There is no
+scheduler: it runs when bills are listed and before any payment is saved, so a
+price change never rewrites past charges. `charges_through` is the last day
+recorded, which is why a removed charge stays removed; NULL starts from
+`start_date`, but no earlier than 1 January this year. Changing `start_date`
+redoes this year's charges on the new dates at their old prices. Payments that
+existed before migration 05 were backfilled from 1 Jan 2026 whatever their
+start date. Variable bills are never filled in. Totals do **not** use these
+rows: a fixed payment's year is still monthly × 12.
+
+Without a `start_date`, a new payment starts on 1 January this year (a variable
+bill: today, as its amount is its latest bill).
 
 ### Bills (variable amounts)
 
@@ -84,7 +102,7 @@ members; avoid free functions and static methods. The one exception is
   is one `DATABASE_URL` (no `DB_HOST`-style vars; `pg` itself reads none).
 - `db/` — `Database` (pool + DATE/NUMERIC parsers), `MigrationRunner`
   (better-auth tables, then `migrations/*.sql`), and one
-  repository per table (`SubscriptionRepository`, `BillRepository`, `PaymentSourceRepository`,
+  repository per table (`SubscriptionRepository`, `ChargeRepository`, `PaymentSourceRepository`,
   `PreferencesRepository`, `ApiKeyRepository`, `OAuthRepository` for the
   OAuth provider's consent/token tables). All SQL lives here; every query is user-scoped.
 - `services/` — the only place business logic lives: `SubscriptionService`
@@ -141,8 +159,9 @@ members; avoid free functions and static methods. The one exception is
 - `dashboard/subscriptions/page.tsx` — sortable table; a row (its name is the
   real link) opens the payment's page.
 - `dashboard/payment/page.tsx` — a payment's page (`?id=…&from=…`): header
-  with the next charge, Details (`payment-form.tsx`, saved through the
-  floating SaveBar), Delete section; a variable bill adds Post a bill, the
+  with the last and next charge, Details (`payment-form.tsx`, saved through the
+  floating SaveBar), Delete section; a fixed payment lists its past charges, a
+  variable bill adds Post a bill, the
   last 12 months and every posted bill (`bill-sections.tsx`).
 - `dashboard/payment/new/page.tsx` — the add page (`?from=…`). Saving goes
   back to `from` with the new row highlighted; a new **variable** bill opens

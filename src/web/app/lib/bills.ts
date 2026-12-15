@@ -63,8 +63,12 @@ function anchorOnOrBefore(payment: RecurringLike, day: Date): string {
 // Every charge date of `payment` in calendar `year`, as if it had run all
 // year: a payment that starts later is projected back on its own schedule.
 export function chargeDatesInYear(payment: RecurringLike, year: number): Date[] {
-  const first = new Date(year, 0, 1);
-  const last = new Date(year, 11, 31);
+  return chargeDatesBetween(payment, new Date(year, 0, 1), new Date(year, 11, 31));
+}
+
+// Every charge date of `payment` from `first` to `last`, inclusive. One that
+// starts after `first` is projected back on its own schedule.
+export function chargeDatesBetween(payment: RecurringLike, first: Date, last: Date): Date[] {
   const anchored = { start_date: anchorOnOrBefore(payment, first), frequency: payment.frequency };
   const dates: Date[] = [];
   let date = nextChargeDate(anchored, first);

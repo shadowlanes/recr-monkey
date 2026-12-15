@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { billInput } from '../services/BillService.ts';
 import { paymentSourceInput } from '../services/PaymentSourceService.ts';
-import { subscriptionInput } from '../services/SubscriptionService.ts';
+import { subscriptionCreate, subscriptionInput } from '../services/SubscriptionService.ts';
 
 const ID_PARAM = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
 const ERRORS = {
@@ -38,6 +38,7 @@ export class OpenApiDocument {
       components: {
         securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
         schemas: {
+          SubscriptionCreate: this.#schema(subscriptionCreate.zod),
           SubscriptionInput: this.#schema(subscriptionInput.zod),
           Subscription: {
             type: 'object',
@@ -149,8 +150,8 @@ export class OpenApiDocument {
             responses: { '200': this.#ok('Subscriptions', this.#arrayOf('Subscription')), '401': ERRORS['401'] },
           },
           post: {
-            summary: 'Add a subscription',
-            requestBody: this.#jsonBody({ $ref: '#/components/schemas/SubscriptionInput' }),
+            summary: 'Add a subscription (start_date defaults to 1 January this year; today for a variable bill)',
+            requestBody: this.#jsonBody({ $ref: '#/components/schemas/SubscriptionCreate' }),
             responses: { '200': this.#ok('Created, as a one-item array', this.#arrayOf('Subscription')), ...ERRORS },
           },
         },
@@ -184,7 +185,7 @@ export class OpenApiDocument {
         },
         '/api/bills': {
           get: {
-            summary: 'List posted bills of variable bills, newest due date first',
+            summary: 'List posted bills and the recorded past charges of fixed payments, newest first',
             parameters: [
               { name: 'payment_id', in: 'query', schema: { type: 'string' } },
               { name: 'year', in: 'query', schema: { type: 'integer', minimum: 2000, maximum: 2100 } },
@@ -208,7 +209,7 @@ export class OpenApiDocument {
         },
         '/api/bills/{id}': {
           delete: {
-            summary: "Delete a posted bill; the payment's amount falls back to its latest remaining bill",
+            summary: "Delete a posted bill or recorded charge; a variable bill's amount falls back to its latest remaining bill",
             parameters: [ID_PARAM],
             responses: {
               '200': this.#ok('Deleted', {

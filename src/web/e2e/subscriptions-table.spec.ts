@@ -54,7 +54,7 @@ test.describe('subscriptions table', () => {
     await expect(form.getByLabel('Name')).toHaveValue('Insurance');
     await expect(form.getByLabel('Amount')).toHaveValue('12000');
     await expect(form.getByRole('radio', { name: 'Yearly' })).toHaveAttribute('aria-checked', 'true');
-    await expect(form.getByLabel('First / next charge date')).toHaveValue('2026-06-01');
+    await expect(form.getByLabel('First charge date')).toHaveValue('2026-06-01');
 
     await page.goBack();
     await expect(page.getByRole('row', { name: /Insurance/ })).toBeVisible();

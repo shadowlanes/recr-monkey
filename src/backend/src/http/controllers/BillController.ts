@@ -2,7 +2,7 @@ import type { AuthMiddleware } from '../../auth/AuthMiddleware.ts';
 import type { BillService } from '../../services/BillService.ts';
 import { Controller } from '../Controller.ts';
 
-/** /api/bills: posted bills of bills whose amount varies. */
+/** /api/bills: posted bills, and the recorded charges of fixed payments. */
 export class BillController extends Controller {
   readonly #bills: BillService;
 

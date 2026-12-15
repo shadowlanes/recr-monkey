@@ -49,8 +49,11 @@ export type SubscriptionFields = Pick<
   | 'amount_type'
 >;
 
-/** One posted bill of a variable bill, in the payment's billing currency. */
-export interface BillAmount {
+/**
+ * One charge, in the payment's billing currency: a posted bill of a variable
+ * bill, or a past charge of a fixed payment (recorded automatically).
+ */
+export interface Charge {
   id: string;
   user_id: string;
   payment_id: string;
