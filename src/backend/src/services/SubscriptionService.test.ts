@@ -172,6 +172,79 @@ describe('SubscriptionService', () => {
       assert.deepEqual((await list(id)).map(([date]) => date), ['2027-04-30', '2027-03-31']);
     });
 
+    describe('ending', () => {
+      const monthly = { ...rent, start_date: '2027-01-05' }; // today: 10 Jun 2027
+      const dates = async (id: string) => (await list(id)).map(([date]) => date);
+
+      it('keeps past charges and records none from the end date on', async () => {
+        const { id } = await service.create(USER, monthly, 'web');
+        const ended = await service.update(USER, id, { end_date: '2027-07-05' });
+        assert.equal(ended.end_date, '2027-07-05');
+        at(9, 1);
+        assert.deepEqual(await dates(id), ['2027-06-05', '2027-05-05', '2027-04-05', '2027-03-05', '2027-02-05', '2027-01-05']);
+      });
+
+      it('a past end date removes the charges recorded since; moving it later brings them back', async () => {
+        const { id } = await service.create(USER, monthly, 'web');
+        await service.update(USER, id, { end_date: '2027-03-01' });
+        assert.deepEqual(await dates(id), ['2027-02-05', '2027-01-05']);
+        await service.update(USER, id, { end_date: '2027-05-01' });
+        assert.deepEqual(await dates(id), ['2027-04-05', '2027-03-05', '2027-02-05', '2027-01-05']);
+      });
+
+      it('does not touch charges older than its start date', async () => {
+        const { id } = await service.create(USER, { ...rent, start_date: '2027-05-20' }, 'web');
+        await bills.upsert(USER, id, '2027-01-20', 1000); // backfilled
+        await service.update(USER, id, { end_date: '2027-06-01' });
+        assert.deepEqual(await dates(id), ['2027-05-20', '2027-01-20']);
+      });
+
+      it('resuming does not charge for the time it was off', async () => {
+        const { id } = await service.create(USER, { ...monthly, end_date: '2027-03-01' }, 'web');
+        at(8, 10);
+        await service.update(USER, id, { end_date: null });
+        at(9, 10);
+        assert.deepEqual(await dates(id), ['2027-09-05', '2027-02-05', '2027-01-05']);
+      });
+
+      it("never removes a variable bill's posted bills", async () => {
+        const { id } = await service.create(USER, { ...monthly, kind: 'bill', amount_type: 'variable' }, 'web');
+        await service.update(USER, id, { end_date: '2027-01-05' });
+        assert.deepEqual(await dates(id), ['2027-01-05']);
+      });
+
+      it('a full replace without end_date keeps it; null clears it', async () => {
+        const { id } = await service.create(USER, { ...monthly, end_date: '2027-12-05' }, 'web');
+        assert.equal((await service.replace(USER, id, monthly)).end_date, '2027-12-05');
+        assert.equal((await service.replace(USER, id, { ...monthly, end_date: null })).end_date, null);
+      });
+
+      it('cannot end before it starts', async () => {
+        const { id } = await service.create(USER, monthly, 'web');
+        await assert.rejects(service.update(USER, id, { end_date: '2027-01-04' }), expectServiceError(400, /^end_date:/));
+        await assert.rejects(service.update(USER, id, { end_date: 'soon' }), expectServiceError(400, /^end_date:/));
+      });
+
+      it('counts in the monthly numbers until the end date, then only in the year', async () => {
+        const { id } = await service.create(USER, monthly, 'web');
+        await service.create(USER, { ...monthly, amount: 50 }, 'web');
+        await service.update(USER, id, { end_date: '2027-07-05' });
+
+        const before = await service.summary(USER);
+        assert.equal(before.monthly_total, 1050);
+        assert.equal(before.subscription_count, 2);
+        assert.equal(before.yearly_total, 6 * 1000 + 12 * 50);
+        assert.equal((await service.upcoming(USER, 60)).charges.filter((c) => c.subscription_id === id).length, 0);
+
+        at(7, 5);
+        const after = await service.summary(USER);
+        assert.equal(after.monthly_total, 50);
+        assert.equal(after.subscription_count, 1);
+        assert.equal(after.ended_count, 1);
+        assert.equal(after.yearly_total, 6 * 1000 + 12 * 50);
+      });
+    });
+
     it('a variable bill is never filled in, also after it becomes fixed', async () => {
       const { id } = await service.create(USER, { ...rent, kind: 'bill', amount_type: 'variable' }, 'web');
       assert.deepEqual(await list(id), [['2027-03-31', 1000]]);

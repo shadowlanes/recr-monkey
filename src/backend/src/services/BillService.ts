@@ -3,7 +3,7 @@ import type { ChargeRepository } from '../db/ChargeRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
 import type { Charge, Subscription } from '../domain/types.ts';
 import { chargeDatesBetween, isVariable } from '../lib/bills.ts';
-import { formatDateOnly, nextChargeDate, parseDateOnly, startOfDay } from '../lib/upcoming.ts';
+import { formatDateOnly, nextCharge, parseDateOnly, startOfDay } from '../lib/upcoming.ts';
 import { dateOnly } from './dateOnly.ts';
 import { InputSchema } from './InputSchema.ts';
 import { ServiceError } from './ServiceError.ts';
@@ -13,7 +13,7 @@ export const billInput = new InputSchema(
   z.object({
     payment_id: z.string().trim().min(1, 'is required'),
     amount: z.coerce.number().positive('must be greater than 0'),
-    // Defaults to the bill's next charge date (today or later).
+    // Defaults to the bill's next charge date (today or later; today if it has ended).
     due_date: dateOnly.optional(),
   }),
 );
@@ -25,6 +25,9 @@ export const billQuery = new InputSchema(
     year: z.coerce.number().int().min(2000, 'must be between 2000 and 2100').max(2100, 'must be between 2000 and 2100').optional(),
   }),
 );
+
+/** Before any charge: clears from an end date on, and nothing older. */
+const EARLIEST = '0001-01-01';
 
 export interface PostedBill {
   bill: Charge;
@@ -74,7 +77,8 @@ export class BillService {
     if (subscription.kind !== 'bill' || !isVariable(subscription)) {
       throw new ServiceError(400, 'payment_id: only bills whose amount varies take posted bills');
     }
-    const dueDate = fields.due_date ?? formatDateOnly(nextChargeDate(subscription, startOfDay(new Date())));
+    const today = startOfDay(new Date());
+    const dueDate = fields.due_date ?? formatDateOnly(nextCharge(subscription, today) ?? today);
     const bill = await this.#bills.upsert(userId, subscription.id, dueDate, fields.amount);
     return { bill, subscription: await this.#syncAmount(userId, subscription) };
   }
@@ -118,6 +122,20 @@ export class BillService {
         null,
         (date) => (old.findLast((charge) => charge.due_date <= date) ?? old[0] ?? after).amount,
       );
+    }
+    if (before.end_date !== after.end_date) await this.#applyEnd(userId, before.end_date, after);
+  }
+
+  /**
+   * A new end date: charges from it on never happened, and moving a past one
+   * later brings back those in between. Clearing it (resuming) adds nothing:
+   * the time the payment was off stays uncharged.
+   */
+  async #applyEnd(userId: string, previous: string | null, after: Subscription): Promise<void> {
+    if (!after.end_date) return;
+    await this.#bills.clear(userId, after.id, EARLIEST, after.end_date);
+    if (previous && previous < after.end_date) {
+      await this.#record(userId, after, this.#dayBefore(parseDateOnly(previous)), () => after.amount);
     }
   }
 

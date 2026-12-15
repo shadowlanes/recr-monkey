@@ -142,6 +142,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         frequency: updatedPayment.frequency,
         payment_source_id: updatedPayment.payment_source_id,
         start_date: updatedPayment.start_date,
+        end_date: updatedPayment.end_date,
         category: updatedPayment.category,
         kind: updatedPayment.kind,
         amount_type: updatedPayment.amount_type

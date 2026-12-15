@@ -144,6 +144,8 @@ async function authRequest<T>(path: string, fallback: string, options: RequestOp
 type SourceInput = { name: string; type: string; identifier: string };
 
 type PaymentInput = {
+  // Left out, the saved one is kept; null resumes an ended payment.
+  end_date?: string | null;
   name: string;
   amount: number;
   currency: string;

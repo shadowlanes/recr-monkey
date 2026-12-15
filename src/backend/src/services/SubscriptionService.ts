@@ -6,7 +6,7 @@ import type { Charge, CreatedVia, Subscription, SubscriptionFields } from '../do
 import { billOn, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills.ts';
 import type { AmountType, PaymentKind } from '../lib/bills.ts';
 import { convert } from '../lib/money.ts';
-import { formatDateOnly, startOfDay, upcomingCharges } from '../lib/upcoming.ts';
+import { formatDateOnly, hasEnded, startOfDay, upcomingCharges } from '../lib/upcoming.ts';
 import type { BillService } from './BillService.ts';
 import { dateOnly } from './dateOnly.ts';
 import { InputSchema } from './InputSchema.ts';
@@ -23,6 +23,8 @@ const subscriptionFields = z.object({
     .regex(/^[A-Z]{3}$/, 'must be a 3-letter currency code'),
   frequency: z.enum(['weekly', 'monthly', '4weeks', 'quarterly', 'yearly']),
   start_date: dateOnly,
+  // Nothing is charged on this day or after. null: it runs on.
+  end_date: dateOnly.nullable().optional(),
   payment_source_id: z
     .string()
     .nullish()
@@ -40,7 +42,7 @@ const subscriptionFields = z.object({
   amount_type: z.enum(['fixed', 'variable']).default('fixed'),
 });
 
-/** Every field, for a full replace (REST PUT). */
+/** Every field, for a full replace (REST PUT). An absent end_date is kept, never cleared. */
 export const subscriptionInput = new InputSchema(subscriptionFields);
 
 /** For create (REST POST, MCP): the first charge date can be left out, see `create`. */
@@ -79,9 +81,11 @@ export interface UpcomingResult {
 
 export interface SummaryResult {
   display_currency: string;
-  /** Every recurring payment, bills included. */
+  /** Every recurring payment still running, bills included. */
   subscription_count: number;
   bill_count: number;
+  /** Payments whose end date has come: only in the yearly numbers. */
+  ended_count: number;
   /** The current rate: what everything costs per month now. Not yearly_total / 12. */
   monthly_total: number;
   /** This calendar year: yearly_charged + yearly_to_come. */
@@ -137,7 +141,7 @@ export class SubscriptionService {
     const now = new Date();
     const varies = input.kind === 'bill' && isVariable(input);
     const start_date = input.start_date ?? (varies ? formatDateOnly(now) : `${now.getFullYear()}-01-01`);
-    const fields = this.#normalize({ ...input, start_date });
+    const fields = this.#normalize({ ...input, start_date, end_date: input.end_date ?? null });
     await this.#assertOwnsSource(userId, fields.payment_source_id);
     const created = await this.#subscriptions.create(userId, fields, via);
     await this.#bills.recordAmount(userId, created);
@@ -147,8 +151,10 @@ export class SubscriptionService {
 
   /** Full replace: every field is required (REST PUT). */
   async replace(userId: string, id: string, raw: unknown): Promise<Subscription> {
-    const fields = this.#normalize(subscriptionInput.parse(raw));
+    const input = subscriptionInput.parse(raw);
     const existing = await this.#find(userId, id);
+    const { end_date = existing.end_date } = input;
+    const fields = this.#normalize({ ...input, end_date });
     await this.#assertOwnsSource(userId, fields.payment_source_id);
     return this.#save(userId, existing, fields);
   }
@@ -172,6 +178,7 @@ export class SubscriptionService {
       currency: existing.currency,
       frequency: existing.frequency,
       start_date: existing.start_date,
+      end_date: existing.end_date,
       payment_source_id: existing.payment_source_id,
       category: existing.category,
       kind: existing.kind,
@@ -255,7 +262,6 @@ export class SubscriptionService {
       const own = bills.get(subscription.id) ?? [];
       const toDisplay = (amount: number) => convert(amount, subscription.currency, display, rates);
       const value = toDisplay(monthlyEquivalent(subscription, own, year));
-      monthly += value;
       const spend = paymentYear(subscription, own, today);
       charged += toDisplay(spend.soFar);
       toCome += toDisplay(spend.toCome);
@@ -265,6 +271,9 @@ export class SubscriptionService {
       } else {
         breakdown.subscriptions += toDisplay(spend.total);
       }
+      // Once ended, a payment only counts in the year.
+      if (hasEnded(subscription, today)) continue;
+      monthly += value;
       const key = subscription.category || 'Other';
       const entry = categories.get(key) ?? { monthly_total: 0, count: 0 };
       entry.monthly_total += value;
@@ -272,10 +281,12 @@ export class SubscriptionService {
       categories.set(key, entry);
     }
 
+    const running = subscriptions.filter((subscription) => !hasEnded(subscription, today));
     return {
       display_currency: display,
-      subscription_count: subscriptions.length,
-      bill_count: subscriptions.filter((subscription) => subscription.kind === 'bill').length,
+      subscription_count: running.length,
+      ended_count: subscriptions.length - running.length,
+      bill_count: running.filter((subscription) => subscription.kind === 'bill').length,
       monthly_total: this.#round(monthly),
       yearly_total: this.#round(charged + toCome),
       yearly_charged: this.#round(charged),
@@ -314,9 +325,12 @@ export class SubscriptionService {
     return grouped;
   }
 
-  /** A subscription is always fixed: only bills vary. */
+  /** A subscription is always fixed: only bills vary. Nothing ends before it starts. */
   #normalize(fields: SubscriptionFields): SubscriptionFields {
     if (fields.kind === 'subscription') fields.amount_type = 'fixed';
+    if (fields.end_date && fields.end_date < fields.start_date) {
+      throw new ServiceError(400, 'end_date: must not be before start_date');
+    }
     return fields;
   }
 

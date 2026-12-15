@@ -18,6 +18,10 @@ const fields = {
   start_date: z
     .string()
     .describe('YYYY-MM-DD. First charge date (any past charge date works if unknown); anchors charge dates'),
+  end_date: z
+    .string()
+    .nullable()
+    .describe('YYYY-MM-DD. Ends it: nothing is charged on this day or after. null resumes it'),
   category: z.string().nullable().describe(`One of: ${CATEGORIES}. null clears it`),
   payment_source_id: z
     .string()
@@ -67,7 +71,7 @@ export class McpServerFactory {
       {
         title: 'List subscriptions',
         description:
-          "List all of the user's recurring payments and subscriptions with their native billing amount, currency, frequency and start date. Use this to find a subscription's id before updating or deleting it.",
+          "List all of the user's recurring payments and subscriptions with their native billing amount, currency, frequency, start date and end date. One whose end_date is today or earlier has ended. Use this to find a subscription's id before updating or deleting it.",
         inputSchema: {},
         annotations: { readOnlyHint: true },
       },
@@ -166,7 +170,7 @@ export class McpServerFactory {
       {
         title: 'Update subscription',
         description:
-          "Change fields on an existing subscription or bill. Only pass the fields to change. Get the id from list_subscriptions. To record a variable bill's new amount, use post_bill instead; changing amount here corrects its latest bill.",
+          "Change fields on an existing subscription or bill. Only pass the fields to change. Get the id from list_subscriptions. When the user cancelled or ends one, set end_date (usually its next charge date) rather than deleting it; its past charges stay in the year's spend. To record a variable bill's new amount, use post_bill instead; changing amount here corrects its latest bill.",
         inputSchema: {
           id: fields.id,
           name: fields.name.optional(),
@@ -174,6 +178,7 @@ export class McpServerFactory {
           currency: fields.currency.optional(),
           frequency: z.enum(['weekly', 'monthly', '4weeks', 'quarterly', 'yearly']).optional(),
           start_date: fields.start_date.optional(),
+          end_date: fields.end_date.optional(),
           category: fields.category.optional(),
           payment_source_id: fields.payment_source_id.optional(),
           kind: fields.kind.optional(),
@@ -210,7 +215,7 @@ export class McpServerFactory {
       {
         title: 'Delete subscription',
         description:
-          'Permanently delete a subscription. This cannot be undone. Confirm with the user before calling.',
+          'Permanently delete a subscription and its past charges, for one added by mistake. This cannot be undone. If the user cancelled it, set end_date with update_subscription instead. Confirm with the user before calling.',
         inputSchema: { id: fields.id },
         annotations: { readOnlyHint: false, destructiveHint: true },
       },

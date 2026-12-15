@@ -8,7 +8,7 @@ import { RecurringPayment } from '../../types';
 import { formatMoney, FREQUENCY_LABEL } from '../../lib/money';
 import { billOn, isVariable } from '../../lib/bills';
 import { categoryInk, categoryLabel, categorySoft } from '../../lib/categories';
-import { formatDateOnly, nextChargeDate, parseDateOnly, startOfDay } from '../../lib/upcoming';
+import { formatDateOnly, hasEnded, nextCharge, parseDateOnly, startOfDay } from '../../lib/upcoming';
 import Button, { buttonClass } from '../../components/ui/button';
 import EmptyState from '../../components/ui/empty-state';
 import LoadingAnimation from '../../components/loading-animation';
@@ -17,6 +17,7 @@ import PostBillForm from '../post-bill-form';
 import { backLabel, safeFrom } from '../routes';
 import PaymentForm from './payment-form';
 import { BillHistory, BillStats } from './bill-sections';
+import EndSection from './end-section';
 import BackLink from './back-link';
 
 const cardHeading = 'font-display font-extrabold text-xl tracking-tight';
@@ -62,10 +63,11 @@ function PaymentPage() {
   const variable = payment.kind === 'bill' && isVariable(payment);
   const source = paymentSources.find((row) => row.id === payment.payment_source_id);
   const today = startOfDay(new Date());
-  const next = nextChargeDate(payment, today);
+  const next = nextCharge(payment, today);
+  const ended = hasEnded(payment, today);
   // Newest first; one due today still counts as the next charge.
   const last = history.find((bill) => bill.due_date.slice(0, 10) < formatDateOnly(today));
-  const postedNext = variable ? billOn(history, next) : undefined;
+  const postedNext = variable && next ? billOn(history, next) : undefined;
   const estimate = variable && !postedNext;
 
   const details = (
@@ -98,6 +100,11 @@ function PaymentPage() {
             <span className="rounded-full border-[1.5px] border-line px-2 py-px text-ink-soft">
               {FREQUENCY_LABEL[payment.frequency].toLowerCase()}
             </span>
+            {payment.end_date && (
+              <span className="rounded-full bg-note px-2.5 py-0.5 text-note-ink">
+                {ended ? 'ended' : 'ends'} {formatDay(parseDateOnly(payment.end_date))}
+              </span>
+            )}
           </div>
           <h1 className="font-display font-extrabold text-[clamp(32px,5vw,44px)] leading-[1.05] tracking-[-0.03em] break-words">
             {payment.name}
@@ -117,12 +124,12 @@ function PaymentPage() {
             {!last && <dd className="text-xs text-muted mt-0.5">none recorded</dd>}
           </div>
           <div>
-            <dt className={dateLabel}>Next charge · {formatDay(next)}</dt>
+            <dt className={dateLabel}>Next charge{next ? ` · ${formatDay(next)}` : ''}</dt>
             <dd className="font-mono tnum font-medium text-[32px] leading-tight mt-1">
-              {estimate ? '~' : ''}
-              {formatMoney(postedNext?.amount ?? payment.amount, payment.currency)}
+              {next ? `${estimate ? '~' : ''}${formatMoney(postedNext?.amount ?? payment.amount, payment.currency)}` : '—'}
             </dd>
-            {variable && (
+            {!next && <dd className="text-xs text-muted mt-0.5">{ended ? 'it has ended' : 'it ends first'}</dd>}
+            {variable && next && (
               <dd className="text-xs text-muted mt-0.5">{estimate ? 'estimate from your last bill' : 'posted'}</dd>
             )}
           </div>
@@ -146,6 +153,7 @@ function PaymentPage() {
           </div>
           <div className="flex-[1_1_320px] min-w-0 flex flex-col gap-6">
             {details}
+            <EndSection key={payment.end_date ?? 'running'} payment={payment} />
             <DeleteSection payment={payment} billCount={history.length} from={from} onLeaving={() => setLeaving(true)} />
           </div>
         </div>
@@ -153,6 +161,7 @@ function PaymentPage() {
         <div className="max-w-2xl flex flex-col gap-6">
           {details}
           <BillHistory payment={payment} history={history} />
+          <EndSection key={payment.end_date ?? 'running'} payment={payment} />
           <DeleteSection payment={payment} billCount={history.length} from={from} onLeaving={() => setLeaving(true)} />
         </div>
       )}
@@ -210,7 +219,7 @@ function DeleteSection({
         {billCount > 0 ? ` and its ${billCount} ${
               payment.amount_type === 'variable' ? 'posted bill' : 'recorded charge'
             }${billCount === 1 ? '' : 's'}` : ''}. This
-        can&apos;t be undone.
+        can&apos;t be undone. Cancelled it? End it instead, so what you paid still counts.
       </p>
       {error && (
         <p role="alert" className="mb-3 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">

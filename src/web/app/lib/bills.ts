@@ -3,7 +3,7 @@
 // Bills: what a year of a payment adds up to when its amount varies.
 
 import { monthlyAmount } from './money.ts';
-import { formatDateOnly, nextChargeDate, parseDateOnly, startOfDay } from './upcoming.ts';
+import { chargesOn, formatDateOnly, nextChargeDate, parseDateOnly, startOfDay } from './upcoming.ts';
 import type { RecurringLike } from './upcoming.ts';
 
 export type PaymentKind = 'subscription' | 'bill';
@@ -61,18 +61,20 @@ function anchorOnOrBefore(payment: RecurringLike, day: Date): string {
 }
 
 // Every charge date of `payment` in calendar `year`, as if it had run all
-// year: a payment that starts later is projected back on its own schedule.
+// year: a later start is projected back on its own schedule, an end ignored.
 export function chargeDatesInYear(payment: RecurringLike, year: number): Date[] {
-  return chargeDatesBetween(payment, new Date(year, 0, 1), new Date(year, 11, 31));
+  const { start_date, frequency } = payment;
+  return chargeDatesBetween({ start_date, frequency }, new Date(year, 0, 1), new Date(year, 11, 31));
 }
 
 // Every charge date of `payment` from `first` to `last`, inclusive. One that
-// starts after `first` is projected back on its own schedule.
+// starts after `first` is projected back on its own schedule; one that ends
+// stops there.
 export function chargeDatesBetween(payment: RecurringLike, first: Date, last: Date): Date[] {
   const anchored = { start_date: anchorOnOrBefore(payment, first), frequency: payment.frequency };
   const dates: Date[] = [];
   let date = nextChargeDate(anchored, first);
-  while (date <= last) {
+  while (date <= last && chargesOn(payment, date)) {
     dates.push(date);
     date = nextChargeDate(anchored, new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1));
   }
@@ -96,6 +98,7 @@ export interface PaymentYear {
 //   out; every date from today on is pending at the current price.
 // - Variable: every date since its first charge without a bill is pending, at
 //   this year's average bill (the latest bill when none is posted this year).
+// Nothing is pending from the payment's end date on.
 // `charges` are this payment's charges; other years are ignored.
 export function paymentYear(payment: PayableLike, charges: BillLike[], today: Date): PaymentYear {
   const year = today.getFullYear();

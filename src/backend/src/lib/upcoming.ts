@@ -7,6 +7,8 @@ import type { Frequency } from './money.ts';
 export interface RecurringLike {
   start_date: string; // YYYY-MM-DD
   frequency: Frequency;
+  // Nothing is charged on this day or after (YYYY-MM-DD); absent or null: it runs on.
+  end_date?: string | null;
 }
 
 // Parse a YYYY-MM-DD string as a local date (no timezone shift).
@@ -37,7 +39,8 @@ function addMonthsClamped(start: Date, months: number): Date {
   return new Date(year, month, Math.min(start.getDate(), lastDayOfMonth));
 }
 
-// First charge date on or after `from`.
+// First date of the schedule on or after `from`, even past the payment's end.
+// Use nextCharge for what will really be charged.
 export function nextChargeDate(payment: RecurringLike, from: Date = new Date()): Date {
   const start = parseDateOnly(payment.start_date);
   const fromDay = startOfDay(from);
@@ -82,6 +85,22 @@ export function nextChargeDate(payment: RecurringLike, from: Date = new Date()):
   }
 }
 
+// The next charge on or after `from`, or null when the payment ends first.
+export function nextCharge(payment: RecurringLike, from: Date = new Date()): Date | null {
+  const next = nextChargeDate(payment, from);
+  return chargesOn(payment, next) ? next : null;
+}
+
+// Whether the payment still runs on `day`.
+export function chargesOn(payment: RecurringLike, day: Date): boolean {
+  return !payment.end_date || formatDateOnly(day) < payment.end_date.slice(0, 10);
+}
+
+// Over as of `today`: its end date has come.
+export function hasEnded(payment: RecurringLike, today: Date = new Date()): boolean {
+  return !chargesOn(payment, today);
+}
+
 export interface UpcomingCharge<T extends RecurringLike> {
   payment: T;
   date: Date;
@@ -101,7 +120,7 @@ export function upcomingCharges<T extends RecurringLike>(
   const out: UpcomingCharge<T>[] = [];
   for (const payment of payments) {
     let date = nextChargeDate(payment, fromDay);
-    while (date <= limit) {
+    while (date <= limit && chargesOn(payment, date)) {
       out.push({ payment, date });
       date = nextChargeDate(payment, new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1));
     }

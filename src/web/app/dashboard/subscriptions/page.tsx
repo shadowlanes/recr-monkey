@@ -4,12 +4,13 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useData } from '../../contexts/data-context';
+import { RecurringPayment } from '../../types';
 import { useSettings } from '../../contexts/settings-context';
 import { newPaymentHref, paymentHref } from '../routes';
 import { convert, formatMoney, FREQUENCY_SHORT } from '../../lib/money';
 import { isVariable, monthlyEquivalent } from '../../lib/bills';
 import { groupBills } from '../../lib/bill-groups';
-import { nextChargeDate, startOfDay } from '../../lib/upcoming';
+import { hasEnded, nextCharge, parseDateOnly, startOfDay } from '../../lib/upcoming';
 import { categoryInk, categoryLabel, categorySoft } from '../../lib/categories';
 import EmptyState from '../../components/ui/empty-state';
 import { buttonClass } from '../../components/ui/button';
@@ -19,6 +20,11 @@ import LoadingAnimation from '../../components/loading-animation';
 type SortKey = 'name' | 'monthly' | 'next';
 
 const FROM = '/dashboard/subscriptions';
+
+const formatDay = (date: Date) =>
+  date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+
+const endOf = (payment: RecurringPayment) => parseDateOnly(payment.end_date ?? '9999-12-31');
 
 export default function Subscriptions() {
   const { recurringPayments, bills, isLoading, error } = useData();
@@ -35,13 +41,14 @@ export default function Subscriptions() {
 
   const rows = useMemo(() => {
     const billsByPayment = groupBills(bills);
-    const withDerived = recurringPayments.map((payment) => {
+    const withDerived = recurringPayments.filter((payment) => !hasEnded(payment, today)).map((payment) => {
       // A variable bill counts this year's bills / 12.
       const native = monthlyEquivalent(payment, billsByPayment.get(payment.id) ?? [], today.getFullYear());
       return {
       payment,
       monthly: rates ? convert(native, payment.currency, displayCurrency, rates) : native,
-      next: nextChargeDate(payment, today),
+      // null: it ends before its next charge.
+      next: nextCharge(payment, today),
       };
     });
     withDerived.sort((a, b) => {
@@ -49,7 +56,7 @@ export default function Subscriptions() {
         case 'name':
           return a.payment.name.localeCompare(b.payment.name) * sortDir;
         case 'next':
-          return (a.next.getTime() - b.next.getTime()) * sortDir;
+          return ((a.next ?? endOf(a.payment)).getTime() - (b.next ?? endOf(b.payment)).getTime()) * sortDir;
         case 'monthly':
         default:
           return (a.monthly - b.monthly) * sortDir;
@@ -58,6 +65,11 @@ export default function Subscriptions() {
     return withDerived;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recurringPayments, bills, rates, displayCurrency, sortKey, sortDir]);
+
+  // Latest to end first.
+  const ended = recurringPayments
+    .filter((payment) => hasEnded(payment, today))
+    .sort((a, b) => endOf(b).getTime() - endOf(a).getTime());
 
   const total = rates
     ? rows.reduce((sum, row) => sum + row.monthly, 0)
@@ -140,7 +152,7 @@ export default function Subscriptions() {
           </thead>
           <tbody>
             {rows.map(({ payment, monthly, next }) => {
-              const comingSoon = next <= soon;
+              const comingSoon = next !== null && next <= soon;
               return (
                 <tr
                   key={payment.id}
@@ -159,6 +171,11 @@ export default function Subscriptions() {
                     {payment.kind === 'bill' && (
                       <span className="ml-2 rounded-full border-[1.5px] border-line px-2 py-px text-[11px] font-semibold text-ink-soft whitespace-nowrap">
                         bill · {isVariable(payment) ? 'varies' : 'fixed'}
+                      </span>
+                    )}
+                    {payment.end_date && (
+                      <span className="ml-2 rounded-full bg-note px-2 py-0.5 text-[11px] font-semibold text-note-ink whitespace-nowrap">
+                        ends {endOf(payment).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                       </span>
                     )}
                   </td>
@@ -187,7 +204,7 @@ export default function Subscriptions() {
                       comingSoon ? 'text-accent font-medium' : 'text-muted'
                     }`}
                   >
-                    {next.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                    {next ? formatDay(next) : '—'}
                   </td>
                 </tr>
               );
@@ -211,6 +228,36 @@ export default function Subscriptions() {
         and converts to {displayCurrency}. A bill that varies shows its last bill (~), and its / month
         is this year&apos;s bills averaged. Charges in the next 30 days are highlighted. Click a row to open it.
       </p>
+
+      {ended.length > 0 && (
+        <section aria-labelledby="ended-heading" className="mt-8">
+          <h2 id="ended-heading" className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
+            Ended
+          </h2>
+          <ul className="card px-4 py-1.5">
+            {ended.map((payment) => (
+              <li key={payment.id} className="border-b border-line last:border-b-0">
+                <Link
+                  href={paymentHref(payment.id, FROM)}
+                  className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 py-3 text-sm hover:text-accent"
+                >
+                  <span className="flex-1 min-w-[140px] font-semibold">{payment.name}</span>
+                  <span className="font-mono tnum text-muted">
+                    {formatMoney(payment.amount, payment.currency)}
+                    <span className="text-[11px] font-sans font-medium"> /{FREQUENCY_SHORT[payment.frequency]}</span>
+                  </span>
+                  <span className="text-[13px] text-muted">
+                    ended <span className="font-mono tnum">{formatDay(endOf(payment))}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted mt-2.5">
+            These no longer count in your monthly spend. What you paid this year stays in the yearly total.
+          </p>
+        </section>
+      )}
     </section>
   );
 }

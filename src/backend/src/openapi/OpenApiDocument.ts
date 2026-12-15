@@ -49,6 +49,11 @@ export class OpenApiDocument {
               currency: { type: 'string', example: 'USD' },
               frequency: { type: 'string', enum: ['weekly', 'monthly', '4weeks', 'quarterly', 'yearly'] },
               start_date: { type: 'string', example: '2026-01-15' },
+              end_date: {
+                type: 'string',
+                nullable: true,
+                description: 'Nothing is charged on this day or after; null while it runs on',
+              },
               payment_source_id: { type: 'string', nullable: true },
               category: { type: 'string', nullable: true },
               kind: { type: 'string', enum: ['subscription', 'bill'] },
@@ -114,7 +119,8 @@ export class OpenApiDocument {
             type: 'object',
             properties: {
               display_currency: { type: 'string' },
-              subscription_count: { type: 'integer', description: 'Every recurring payment, bills included' },
+              subscription_count: { type: 'integer', description: 'Every recurring payment still running, bills included' },
+              ended_count: { type: 'integer', description: 'Payments that have ended: only in the yearly numbers' },
               bill_count: { type: 'integer' },
               monthly_total: { type: 'number', description: 'Current monthly rate; not yearly_total / 12' },
               yearly_total: { type: 'number', description: 'This calendar year: yearly_charged + yearly_to_come' },
@@ -174,13 +180,13 @@ export class OpenApiDocument {
         },
         '/api/recurring-payments/{id}': {
           put: {
-            summary: 'Replace a subscription (send every field)',
+            summary: 'Replace a subscription (send every field; an absent end_date is kept). Set end_date to end it',
             parameters: [ID_PARAM],
             requestBody: this.#jsonBody({ $ref: '#/components/schemas/SubscriptionInput' }),
             responses: { '200': this.#ok('Updated, as a one-item array', this.#arrayOf('Subscription')), ...ERRORS },
           },
           delete: {
-            summary: 'Permanently delete a subscription',
+            summary: 'Permanently delete a subscription and its past charges. To cancel one, set end_date instead',
             parameters: [ID_PARAM],
             responses: { '200': this.#ok('Deleted', { nullable: true }), ...ERRORS },
           },

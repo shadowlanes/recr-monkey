@@ -26,6 +26,8 @@ export interface Subscription {
   frequency: Frequency;
   payment_source_id: string | null;
   start_date: string;
+  /** Nothing is charged on this day or after; null while it runs on. */
+  end_date: string | null;
   category: string | null;
   /** A subscription, or a bill (utilities and the like). */
   kind: PaymentKind;
@@ -43,6 +45,7 @@ export type SubscriptionFields = Pick<
   | 'currency'
   | 'frequency'
   | 'start_date'
+  | 'end_date'
   | 'payment_source_id'
   | 'category'
   | 'kind'
