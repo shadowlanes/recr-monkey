@@ -93,7 +93,7 @@ export class McpServerFactory {
       {
         title: 'Spend summary',
         description:
-          "Total monthly and yearly spend across all subscriptions and bills, converted to the user's display currency, with a per-category breakdown. Variable bills count the bills posted this calendar year plus the rest of the year at this year's average; yearly_breakdown splits the year into subscriptions, bills, and the estimated part of variable bills.",
+          "Spend across all subscriptions and bills, converted to the user's display currency. monthly_total (and by_category) is the current monthly rate. yearly_total is this calendar year: yearly_charged (charges so far) plus yearly_to_come (charges still due by 31 December); it is not monthly_total x 12. Variable bills without a bill for a date count at this year's average. yearly_breakdown splits the year into subscriptions, bills, and the estimated part of variable bills.",
         inputSchema: {},
         annotations: { readOnlyHint: true },
       },

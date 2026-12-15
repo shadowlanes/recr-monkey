@@ -21,6 +21,7 @@ import {
 //               = AED 1,320 (₹26,400), so AED 110 (₹2,200) a month.
 //  Monthly  ₹32,200; 2027 ₹3,86,400 = subscriptions ₹2,88,000
 //           + bills ₹76,400 (du ₹72,000 + Gas posted ₹4,400) + est. ₹22,000
+//           So far ₹40,400: Rent 31 Jan, du 3 Jan and 3 Feb, both Gas bills.
 //  Next 30 days  Rent 28 Feb ₹24,000 · du 3 Mar ₹6,000 · Gas 9 Mar ~AED 100
 //                (last bill, ₹2,000) = ≈ ₹32,000
 async function seedBills(user: TestUser) {
@@ -57,6 +58,11 @@ async function seedBills(user: TestUser) {
   return gas;
 }
 
+const PAST_CHARGES: Record<string, [string, number][]> = {
+  Rent: [['2027-01-31', 24000]],
+  du: [['2027-01-03', 300], ['2027-02-03', 300]],
+};
+
 function comingUpRow(page: import('@playwright/test').Page, name: string) {
   // Accessible names read "09 Mar Gas tue …": the date tile, then the name.
   return page
@@ -67,11 +73,14 @@ function comingUpRow(page: import('@playwright/test').Page, name: string) {
 test.describe('bills', () => {
   test('the hero counts posted bills and estimates the rest of the year', async ({ page, user }) => {
     await seedBills(user);
+    await user.stubCharges(page, PAST_CHARGES);
     await gotoDashboard(page);
 
     const hero = page.getByRole('region', { name: 'Monthly spend' });
     await expect(hero).toContainText('₹32,200a month');
-    await expect(hero).toContainText('In 2027 that comes to ₹3,86,400 across 1 subscription and 2 bills.');
+    await expect(hero).toContainText(
+      "In 2027 you'll spend ₹3,86,400 across 1 subscription and 2 bills: ₹40,400 so far, ₹3,46,000 still to come.",
+    );
     await expect(hero).toContainText('Subscriptions ₹2,88,000');
     await expect(hero).toContainText('Bills ₹76,400');
     await expect(hero).toContainText('Bills still to come, est. ₹22,000');
@@ -101,6 +110,7 @@ test.describe('bills', () => {
 
   test('breaks the year down per bill', async ({ page, user }) => {
     await seedBills(user);
+    await user.stubCharges(page, PAST_CHARGES);
     await gotoDashboard(page);
 
     const card = page.getByRole('region', { name: 'Bills in 2027' });

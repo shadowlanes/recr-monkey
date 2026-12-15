@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { billOn, billYear, chargeDatesBetween, chargeDatesInYear, monthlyEquivalent } from './bills.ts';
+import { billOn, chargeDatesBetween, chargeDatesInYear, monthlyEquivalent, paymentYear } from './bills.ts';
 import type { AmountType } from './bills.ts';
 import type { Frequency } from './money.ts';
 import { formatDateOnly } from './upcoming.ts';
@@ -74,64 +74,62 @@ describe('chargeDatesInYear', () => {
   });
 });
 
-describe('billYear', () => {
+describe('paymentYear', () => {
+  const today = new Date(2027, 1, 10, 15); // 10 Feb 2027
   const gas = payment('2027-01-09', 'monthly', 100);
+  const rent = payment('2022-04-03', 'monthly', 1000, 'fixed');
+  const charge = (due_date: string, amount: number) => ({ due_date, amount });
 
-  it('counts posted bills as they are and the rest at this year’s average', () => {
-    const year = billYear(
-      gas,
-      [
-        { due_date: '2026-12-09', amount: 500 }, // last year: ignored
-        { due_date: '2027-01-09', amount: 120 },
-        { due_date: '2027-02-09', amount: 100 },
-      ],
-      2027,
-    );
-    assert.deepEqual(year, {
-      year: 2027,
-      expected: 12,
-      posted: 2,
-      actual: 220,
-      average: 110,
-      estimated: 1100,
-      total: 1320,
-    });
+  it('adds the recorded charges of a fixed payment to the ones still due', () => {
+    const charges = [charge('2026-12-03', 700), charge('2027-01-03', 900), charge('2027-02-03', 1000)];
+    assert.deepEqual(paymentYear(rent, charges, today), { year: 2027, charged: 2, pending: 10, price: 1000, soFar: 1900, toCome: 10000, estimated: 0, total: 11900 });
   });
 
-  it('falls back to the latest bill when nothing is posted this year', () => {
-    const year = billYear(gas, [{ due_date: '2026-12-09', amount: 90 }], 2027);
-    assert.equal(year.posted, 0);
-    assert.equal(year.actual, 0);
-    assert.equal(year.average, 100);
-    assert.equal(year.total, 1200);
+  it('leaves out past charges that are not recorded (removed by the user)', () => {
+    assert.deepEqual(paymentYear(rent, [charge('2027-02-03', 1000)], today).total, 11000);
+  });
+
+  it('counts a payment only from its first charge', () => {
+    const late = payment('2027-10-15', 'monthly', 500, 'fixed');
+    assert.deepEqual(paymentYear(late, [], today), { year: 2027, charged: 0, pending: 3, price: 500, soFar: 0, toCome: 1500, estimated: 0, total: 1500 });
+  });
+
+  it('counts a charge due today as still to come, also once recorded', () => {
+    const daily = payment('2027-02-10', 'yearly', 1200, 'fixed');
+    assert.deepEqual(paymentYear(daily, [], today).toCome, 1200);
+    assert.deepEqual(paymentYear(daily, [charge('2027-02-10', 1200)], today), { year: 2027, charged: 1, pending: 0, price: 1200, soFar: 0, toCome: 1200, estimated: 0, total: 1200 });
+  });
+
+  it('counts real charge dates, not 12 months: a yearly one already paid is done', () => {
+    const domain = payment('2025-01-20', 'yearly', 1200, 'fixed');
+    assert.deepEqual(paymentYear(domain, [charge('2027-01-20', 1000)], today).total, 1000);
+  });
+
+  it("assumes this year's average for a variable bill's other charges", () => {
+    const bills = [charge('2026-12-09', 500), charge('2027-01-09', 120), charge('2027-02-09', 100)];
+    assert.deepEqual(paymentYear(gas, bills, today), { year: 2027, charged: 2, pending: 10, price: 110, soFar: 220, toCome: 1100, estimated: 1100, total: 1320 });
+  });
+
+  it('a bill posted ahead is still to come, but not an estimate', () => {
+    const bills = [charge('2027-01-09', 100), charge('2027-02-09', 100), charge('2027-03-09', 100)];
+    const year = paymentYear(gas, bills, today);
+    assert.deepEqual([year.soFar, year.toCome, year.estimated], [200, 1000, 900]);
+  });
+
+  it('estimates a variable bill at its latest bill when none is posted this year', () => {
+    const year = paymentYear(gas, [charge('2026-12-09', 90)], today);
+    assert.deepEqual([year.charged, year.price, year.total], [0, 100, 1200]);
+  });
+
+  it("matches bills to charges by count, so a due date off the schedule isn't counted twice", () => {
+    const year = paymentYear(gas, [charge('2027-01-11', 100), charge('2027-02-12', 100)], today);
+    assert.deepEqual(year.pending, 10);
   });
 
   it('never estimates below zero when more bills are posted than charges', () => {
     const water = payment('2027-03-01', 'yearly', 400);
-    const year = billYear(
-      water,
-      [
-        { due_date: '2027-03-01', amount: 400 },
-        { due_date: '2027-09-01', amount: 250 },
-      ],
-      2027,
-    );
-    assert.equal(year.estimated, 0);
-    assert.equal(year.total, 650);
-  });
-
-  it('treats fixed amounts as their monthly amount × 12, ignoring any bills', () => {
-    const du = payment('2027-01-03', 'monthly', 300, 'fixed');
-    assert.deepEqual(billYear(du, [{ due_date: '2027-01-03', amount: 999 }], 2027), {
-      year: 2027,
-      expected: 12,
-      posted: 0,
-      actual: 3600,
-      average: 300,
-      estimated: 0,
-      total: 3600,
-    });
-    assert.equal(billYear(payment('2027-01-01', 'weekly', 50, 'fixed'), [], 2027).total, 2600);
+    const year = paymentYear(water, [charge('2027-03-01', 400), charge('2027-09-01', 250)], today);
+    assert.deepEqual([year.estimated, year.total], [0, 650]);
   });
 });
 

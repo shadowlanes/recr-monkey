@@ -116,15 +116,17 @@ export class OpenApiDocument {
               display_currency: { type: 'string' },
               subscription_count: { type: 'integer', description: 'Every recurring payment, bills included' },
               bill_count: { type: 'integer' },
-              monthly_total: { type: 'number' },
-              yearly_total: { type: 'number' },
-              year: { type: 'integer', description: 'Calendar year variable bills are projected over' },
+              monthly_total: { type: 'number', description: 'Current monthly rate; not yearly_total / 12' },
+              yearly_total: { type: 'number', description: 'This calendar year: yearly_charged + yearly_to_come' },
+              yearly_charged: { type: 'number', description: 'Charges and posted bills dated before today, this year' },
+              yearly_to_come: { type: 'number', description: 'Charges due from today to 31 December, at current prices' },
+              year: { type: 'integer', description: 'Calendar year the yearly numbers cover' },
               yearly_breakdown: {
                 type: 'object',
                 properties: {
                   subscriptions: { type: 'number' },
-                  bills: { type: 'number', description: 'Fixed bills plus variable bills posted this year' },
-                  bills_estimated: { type: 'number', description: "Variable bills' other charges at this year's average" },
+                  bills: { type: 'number', description: 'Fixed bills (charged and to come) plus variable bills posted this year' },
+                  bills_estimated: { type: 'number', description: "Variable bills' charges without a bill, at this year's average" },
                 },
               },
               by_category: {

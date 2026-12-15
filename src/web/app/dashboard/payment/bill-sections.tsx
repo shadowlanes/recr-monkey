@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useData } from '../../contexts/data-context';
 import { BillAmount, RecurringPayment } from '../../types';
-import { billYear, isVariable } from '../../lib/bills';
+import { isVariable, paymentYear } from '../../lib/bills';
 import { formatMoney } from '../../lib/money';
 import { categoryColor } from '../../lib/categories';
 import { parseDateOnly, startOfDay } from '../../lib/upcoming';
@@ -21,7 +21,7 @@ const cardHeading = 'font-display font-extrabold text-xl tracking-tight';
 export function BillStats({ payment, history }: { payment: RecurringPayment; history: BillAmount[] }) {
   const today = startOfDay(new Date());
   const year = today.getFullYear();
-  const stats = billYear(payment, history, year);
+  const stats = paymentYear(payment, history, today);
   const money = (value: number) => formatMoney(value, payment.currency);
 
   const latest = history.length > 0 ? parseDateOnly(history[0].due_date) : today;
@@ -77,8 +77,8 @@ export function BillStats({ payment, history }: { payment: RecurringPayment; his
       <dl aria-label={`${year} bills`} className="grid grid-cols-3 gap-2.5 mt-4">
         {[
           ['Last bill', money(payment.amount)],
-          [`${year} average`, stats.posted > 0 ? money(stats.average) : '—'],
-          [`${year} so far`, stats.posted > 0 ? money(stats.actual) : '—'],
+          [`${year} average`, stats.charged > 0 ? money(stats.price) : '—'],
+          [`${year} so far`, stats.charged > 0 ? money(stats.soFar) : '—'],
         ].map(([label, value]) => (
           <div key={label} className="bg-bg rounded-2xl px-3.5 py-3">
             <dt className="text-xs text-muted">{label}</dt>

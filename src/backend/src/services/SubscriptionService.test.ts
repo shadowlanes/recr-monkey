@@ -284,6 +284,41 @@ describe('SubscriptionService', () => {
   });
 
   describe('summary', () => {
+    beforeEach(() => {
+      mock.timers.enable({ apis: ['Date'], now: new Date(2027, 1, 10, 12) }); // 10 Feb 2027
+    });
+    afterEach(() => mock.timers.reset());
+
+    it("the year is what was charged plus what is still due, not the monthly rate × 12", async () => {
+      // ₹1,000 on the 5th since January, ₹1,200 from 1 March; a ₹500 one from October.
+      const rent = await service.create(USER, { ...netflix, amount: 1000, start_date: '2027-01-05' }, 'web');
+      await service.create(USER, { ...netflix, amount: 500, start_date: '2027-10-05' }, 'web');
+      mock.timers.setTime(new Date(2027, 2, 1, 12).getTime());
+      await service.update(USER, rent.id, { amount: 1200 });
+
+      const summary = await service.summary(USER);
+      assert.equal(summary.monthly_total, 1700);
+      assert.equal(summary.yearly_charged, 2000);
+      assert.equal(summary.yearly_to_come, 10 * 1200 + 3 * 500);
+      assert.equal(summary.yearly_total, 15500);
+    });
+
+    it('records charges that passed since the last visit before totalling', async () => {
+      const { id } = await service.create(USER, { ...netflix, start_date: '2027-01-05' }, 'web');
+      mock.timers.setTime(new Date(2027, 3, 10, 12).getTime());
+      const summary = await service.summary(USER);
+      assert.equal(summary.yearly_charged, 4 * 649);
+      assert.equal(summary.yearly_total, 12 * 649);
+      assert.equal(bills.history(id).length, 4);
+    });
+
+    it('a removed charge no longer counts', async () => {
+      const { id } = await service.create(USER, { ...netflix, start_date: '2027-01-05' }, 'web');
+      const [latest] = await billService.list(USER, { payment_id: id });
+      await billService.delete(USER, latest.id);
+      assert.equal((await service.summary(USER)).yearly_total, 11 * 649);
+    });
+
     it('totals monthly-normalized spend by category, largest first', async () => {
       await service.create(USER, { ...netflix, category: 'Entertainment' }, 'web');
       await service.create(
@@ -411,6 +446,9 @@ describe('SubscriptionService', () => {
         assert.equal(summary.subscription_count, 3);
         assert.equal(summary.bill_count, 2);
         assert.equal(summary.monthly_total, 649 + 2200 + 6000);
+        // Charged: du on 3 Jan and 3 Feb, both Gas bills, Netflix on 15 Jan.
+        assert.equal(summary.yearly_charged, 12000 + 4400 + 649);
+        assert.equal(summary.yearly_to_come, 60000 + 22000 + 11 * 649);
         assert.equal(summary.yearly_total, (649 + 2200 + 6000) * 12);
         assert.deepEqual(summary.yearly_breakdown, {
           subscriptions: 649 * 12,
