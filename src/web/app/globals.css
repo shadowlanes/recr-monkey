@@ -166,3 +166,97 @@ body {
     background: var(--accent-soft);
   }
 }
+
+/*
+ * Dropdowns (components/ui/field.tsx). The arrow is ours everywhere; the open
+ * list is ours where the browser supports customizable selects, and the
+ * system menu elsewhere.
+ */
+.select {
+  appearance: none;
+}
+
+@supports (appearance: base-select) {
+  .select,
+  .select::picker(select) {
+    appearance: base-select;
+  }
+
+  .select {
+    white-space: normal; /* a long label wraps clear of the arrow */
+  }
+
+  .select::picker-icon {
+    display: none;
+  }
+
+  .select:open {
+    border-color: var(--accent);
+  }
+
+  .select::picker(select) {
+    margin-block: 6px;
+    padding: 6px;
+    width: anchor-size(width);
+    /* Opens on the roomier side and scrolls within it: 100% is the space
+       there, 12px the margins */
+    position-try-order: most-block-size;
+    max-height: min(420px, calc(100% - 12px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1.5px solid var(--line);
+    border-radius: 18px;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--shadow-float);
+  }
+
+  .select option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    padding: 6px 10px;
+    border-radius: 12px;
+    white-space: normal;
+    cursor: pointer;
+  }
+
+  .select option:hover,
+  .select option:focus-visible {
+    background: var(--accent-soft);
+    outline: none;
+  }
+
+  .select option:checked {
+    color: var(--accent-deep);
+    font-weight: 600;
+  }
+
+  .select option[style*='--option-dot']::before {
+    content: '';
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--option-dot);
+  }
+
+  /* The tick sits at the end of the row, not before the label */
+  .select option::checkmark {
+    order: 1;
+    margin-left: auto;
+    color: var(--accent);
+  }
+
+  .select hr {
+    margin: 6px 10px;
+    border-color: var(--line);
+  }
+
+  @media (pointer: coarse) {
+    .select option {
+      min-height: 44px;
+    }
+  }
+}
