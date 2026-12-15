@@ -7,9 +7,10 @@ const cases: Array<[string, string | null]> = [
   ['YouTube Premium', 'Entertainment'],
   ['Amazon Prime Video', 'Entertainment'],
   ['Amazon Prime', 'Subscription'],
-  ['ChatGPT Plus', 'Subscription'],
-  ['Claude Pro', 'Subscription'],
-  ['iCloud+', 'Subscription'],
+  ['ChatGPT Plus', 'Tech'],
+  ['Claude Pro', 'Tech'],
+  ['iCloud+', 'Tech'],
+  ['LinkedIn Premium', 'Subscription'],
   ['AT&T', 'Utilities'],
   ['Uber One', 'Transport'],
   ['GEICO auto', 'Insurance'],
@@ -57,6 +58,7 @@ const cases: Array<[string, string | null]> = [
   ['Electricity bill', 'Utilities'],
   ['Gym membership', 'Health'],
   ['Parking', 'Transport'],
+  ['Domain renewal', 'Tech'],
   // No match
   ['', null],
   ['Pocket money for Riya', null],
@@ -76,6 +78,6 @@ describe('suggestCategory', () => {
   it('does not match short merchants inside other words', () => {
     // "du" inside "duolingo", "digit" inside "digital"
     expect(suggestCategory('Duolingo')).toBe('Subscription');
-    expect(suggestCategory('Digital Ocean')).toBe('Subscription');
+    expect(suggestCategory('Digital Ocean')).toBe('Tech');
   });
 });
