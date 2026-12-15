@@ -1,15 +1,18 @@
 import { test, expect, detailsForm, gotoDashboard } from './fixtures';
-import { seedPortfolio } from './seed';
+import { PAST_CHARGES, seedPortfolio } from './seed';
 
 // The numbers below are worked out in seed.ts.
 test.describe('overview', () => {
   test('spend hero totals every currency into the display currency', async ({ page, user }) => {
     await seedPortfolio(user);
+    await user.stubCharges(page, PAST_CHARGES);
     await gotoDashboard(page);
 
     const hero = page.getByRole('region', { name: 'Monthly spend' });
     await expect(hero).toContainText('₹31,093a month');
-    await expect(hero).toContainText("That's ₹3,73,120 a year across 5 subscriptions.");
+    await expect(hero).toContainText(
+      "In 2027 you'll spend ₹3,68,120 across 5 subscriptions: ₹24,800 so far, ₹3,43,320 still to come.",
+    );
     await expect(hero).toContainText('billed as₹25,000/moAED 217/mo$22/mo');
 
     // Next charge and the 30-day sum

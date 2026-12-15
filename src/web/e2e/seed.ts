@@ -11,13 +11,21 @@ import type { TestUser } from './fixtures';
 //  Domain     $144 / year          12 USD = 960           1 Mar
 //  Spotify    $10 / month          800                    15 Feb
 //
-//  Monthly total  ₹31,093.33 → "₹31,093"; yearly ₹3,73,120; 5 subscriptions
+//  Monthly total  ₹31,093.33 → "₹31,093"; 5 subscriptions
 //                 in USD "$389", in AED "AED 1,555"
+//  Year 2027      so far: Rent 31 Jan ₹24,000 + Spotify 15 Jan ₹800 = ₹24,800 (PAST_CHARGES)
+//                 to come: Rent 11 × ₹24,000 + Gym 47 Thursdays × ₹1,000 + Insurance ₹12,000
+//                 + Domain ₹11,520 + Spotify 11 × ₹800 = ₹3,43,320; total ₹3,68,120
 //  Billed as      ₹25,000/mo · AED 217/mo · $22/mo  (largest first, by USD value)
 //  Next 30 days   8 charges: 5×AED 50 (₹5,000) + $10 (₹800) + ₹24,000 + $144 (₹11,520)
 //                 = ₹41,320
 //  Big one ahead  Domain, the only yearly charge in the window: 11,520 / 41,320 = 28%
 //  Categories     Housing 77% · Health 14% · Insurance 3% · Subscription 3% · Entertainment 3%
+export const PAST_CHARGES: Record<string, [string, number][]> = {
+  Rent: [['2027-01-31', 24000]],
+  Spotify: [['2027-01-15', 10]],
+};
+
 export async function seedPortfolio(user: TestUser) {
   await user.addPayment({
     name: 'Rent',

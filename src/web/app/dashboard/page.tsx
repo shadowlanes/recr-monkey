@@ -7,7 +7,7 @@ import { useSettings } from '../contexts/settings-context';
 import { newPaymentHref, paymentHref } from './routes';
 import PostBillForm from './post-bill-form';
 import { convert, formatMoney, FREQUENCY_LABEL } from '../lib/money';
-import { billOn, billYear, isVariable, monthlyEquivalent } from '../lib/bills';
+import { billOn, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills';
 import { groupBills } from '../lib/bill-groups';
 import { upcomingCharges, startOfDay } from '../lib/upcoming';
 import { categoryColor, categoryInk, categoryLabel, categorySoft } from '../lib/categories';
@@ -103,25 +103,30 @@ export default function Overview() {
   }, [recurringPayments, monthlyNative, rates, displayCurrency]);
   const categoriesSum = categories.reduce((sum, [, amount]) => sum + amount, 0);
 
-  // Bills over this calendar year, in the display currency, largest first
-  const billRows = useMemo(() => {
+  // Each payment over this calendar year (charges so far + still to come), in
+  // the display currency, largest first
+  const yearRows = useMemo(() => {
     if (!rates) return [];
     return recurringPayments
-      .filter((payment) => payment.kind === 'bill')
       .map((payment) => {
-        const stats = billYear(payment, billsByPayment.get(payment.id) ?? [], year);
+        const stats = paymentYear(payment, billsByPayment.get(payment.id) ?? [], today);
         const toDisplay = (amount: number) => convert(amount, payment.currency, displayCurrency, rates);
         return {
           payment,
           stats,
-          actual: toDisplay(stats.actual),
+          soFar: toDisplay(stats.soFar),
+          toCome: toDisplay(stats.toCome),
           estimated: toDisplay(stats.estimated),
           total: toDisplay(stats.total),
         };
       })
       .sort((a, b) => b.total - a.total);
-  }, [recurringPayments, billsByPayment, year, rates, displayCurrency]);
-  const billsActual = billRows.reduce((sum, row) => sum + row.actual, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recurringPayments, billsByPayment, rates, displayCurrency]);
+  const yearCharged = yearRows.reduce((sum, row) => sum + row.soFar, 0);
+  const yearToCome = yearRows.reduce((sum, row) => sum + row.toCome, 0);
+  const billRows = yearRows.filter((row) => row.payment.kind === 'bill');
+  const billsTotal = billRows.reduce((sum, row) => sum + row.total, 0);
   const billsEstimated = billRows.reduce((sum, row) => sum + row.estimated, 0);
   const billCount = recurringPayments.filter((payment) => payment.kind === 'bill').length;
   const subscriptionCount = recurringPayments.length - billCount;
@@ -186,46 +191,38 @@ export default function Overview() {
               a month
             </span>
           </p>
-          {billCount === 0 ? (
-            <p className="text-[15px] text-ink-soft mt-4">
-              That&apos;s{' '}
-              <b className="font-mono font-medium tnum text-ink">
-                {money(monthlyTotal === null ? null : monthlyTotal * 12)}
-              </b>{' '}
-              a year across <b className="font-mono font-medium tnum text-ink">{recurringPayments.length}</b>{' '}
-              subscription{recurringPayments.length === 1 ? '' : 's'}.
-            </p>
-          ) : (
-            <>
-              <p className="text-[15px] text-ink-soft mt-4">
-                In {year} that comes to{' '}
-                <b className="font-mono font-medium tnum text-ink">
-                  {money(monthlyTotal === null ? null : monthlyTotal * 12)}
-                </b>{' '}
-                across {plural(subscriptionCount, 'subscription')} and {plural(billCount, 'bill')}.
-              </p>
-              {rates && (
-                <div className="flex flex-wrap gap-2 mt-4.5 text-[13px]">
-                  {subscriptionCount > 0 && (
-                    <span className="rounded-full bg-hero-chip px-3.5 py-1.5">
-                      Subscriptions{' '}
-                      <b className="font-mono font-medium tnum">
-                        {money((monthlyTotal ?? 0) * 12 - billsActual - billsEstimated)}
-                      </b>
-                    </span>
-                  )}
-                  <span className="rounded-full bg-hero-chip px-3.5 py-1.5">
-                    Bills <b className="font-mono font-medium tnum">{money(billsActual)}</b>
-                  </span>
-                  {billsEstimated > 0 && (
-                    <span className="rounded-full border-[1.5px] border-dashed border-accent px-3.5 py-1">
-                      Bills still to come, est.{' '}
-                      <b className="font-mono font-medium tnum">{money(billsEstimated)}</b>
-                    </span>
-                  )}
-                </div>
+          <p className="text-[15px] text-ink-soft mt-4">
+            In {year} you&apos;ll spend{' '}
+            <b className="font-mono font-medium tnum text-ink">{money(rates ? yearCharged + yearToCome : null)}</b> across{' '}
+            {[
+              subscriptionCount > 0 ? plural(subscriptionCount, 'subscription') : null,
+              billCount > 0 ? plural(billCount, 'bill') : null,
+            ]
+              .filter(Boolean)
+              .join(' and ')}
+            : <b className="font-mono font-medium tnum text-ink">{money(rates ? yearCharged : null)}</b> so far,{' '}
+            <b className="font-mono font-medium tnum text-ink">{money(rates ? yearToCome : null)}</b> still to come.
+          </p>
+          {billCount > 0 && rates && (
+            <div className="flex flex-wrap gap-2 mt-4.5 text-[13px]">
+              {subscriptionCount > 0 && (
+                <span className="rounded-full bg-hero-chip px-3.5 py-1.5">
+                  Subscriptions{' '}
+                  <b className="font-mono font-medium tnum">
+                    {money(yearCharged + yearToCome - billsTotal)}
+                  </b>
+                </span>
               )}
-            </>
+              <span className="rounded-full bg-hero-chip px-3.5 py-1.5">
+                Bills <b className="font-mono font-medium tnum">{money(billsTotal - billsEstimated)}</b>
+              </span>
+              {billsEstimated > 0 && (
+                <span className="rounded-full border-[1.5px] border-dashed border-accent px-3.5 py-1">
+                  Bills still to come, est.{' '}
+                  <b className="font-mono font-medium tnum">{money(billsEstimated)}</b>
+                </span>
+              )}
+            </div>
           )}
           {perCurrency.length > 1 && (
             <div className="flex flex-wrap items-center gap-2 mt-5">
@@ -445,12 +442,11 @@ export default function Overview() {
                 <ul>
                   {billRows.map(({ payment, stats, total, estimated }) => {
                     const native = (amount: number) => formatMoney(amount, payment.currency);
-                    const pending = Math.max(0, stats.expected - stats.posted);
                     const detail = isVariable(payment)
                       ? [
-                          `Varies · ${stats.posted} posted`,
-                          pending > 0
-                            ? `${pending} est. at ${stats.posted > 0 ? 'avg' : 'last bill'} ${native(stats.average)}`
+                          `Varies · ${stats.charged} posted`,
+                          stats.pending > 0
+                            ? `${stats.pending} est. at ${stats.charged > 0 ? 'avg' : 'last bill'} ${native(stats.price)}`
                             : null,
                         ]
                           .filter(Boolean)
@@ -473,7 +469,7 @@ export default function Overview() {
                 </ul>
                 <p className="flex justify-between pt-3 font-bold">
                   <span>All bills</span>
-                  <span className="font-mono font-medium tnum">{money(billsActual + billsEstimated)}</span>
+                  <span className="font-mono font-medium tnum">{money(billsTotal)}</span>
                 </p>
                 <p className="text-[12.5px] leading-snug text-muted mt-2.5">
                   Posted bills count as they are. Charges without one are estimated from this year&apos;s

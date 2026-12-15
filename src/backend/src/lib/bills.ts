@@ -3,7 +3,7 @@
 // Bills: what a year of a payment adds up to when its amount varies.
 
 import { monthlyAmount } from './money.ts';
-import { formatDateOnly, nextChargeDate, parseDateOnly } from './upcoming.ts';
+import { formatDateOnly, nextChargeDate, parseDateOnly, startOfDay } from './upcoming.ts';
 import type { RecurringLike } from './upcoming.ts';
 
 export type PaymentKind = 'subscription' | 'bill';
@@ -79,48 +79,64 @@ export function chargeDatesBetween(payment: RecurringLike, first: Date, last: Da
   return dates;
 }
 
-export interface BillYear {
+export interface PaymentYear {
   year: number;
-  expected: number; // charges in the year
-  posted: number; // bills posted with a due date in the year
-  actual: number; // what the posted bills add up to
-  average: number; // the amount assumed for each charge still without a bill
-  estimated: number; // charges without a bill × average
-  total: number; // actual + estimated
+  charged: number; // charges recorded (or bills posted) with a date in the year
+  pending: number; // charges of the year not recorded yet
+  price: number; // the amount assumed for each pending charge
+  soFar: number; // recorded charges dated before today
+  toCome: number; // pending × price, plus bills already posted for today or later
+  estimated: number; // the part of toCome that is a guess (variable bills)
+  total: number; // soFar + toCome
 }
 
-// One payment's year, in its billing currency. A variable bill counts its
-// posted bills as they are and every other charge at this year's average
-// (the latest bill when none is posted this year). Anything else is its
-// monthly amount × 12, the same as the spend total.
-// `bills` are this payment's bills; other years are ignored.
-export function billYear(payment: PayableLike, bills: BillLike[], year: number): BillYear {
-  if (!isVariable(payment)) {
-    const total = monthlyAmount(payment.amount, payment.frequency) * 12;
-    return {
-      year,
-      expected: chargeDatesInYear(payment, year).length,
-      posted: 0,
-      actual: total,
-      average: payment.amount,
-      estimated: 0,
-      total,
-    };
-  }
+// What one payment costs in today's calendar year, in its billing currency:
+// the charges on record plus the ones still due by 31 December.
+// - Fixed: past charges count only if recorded, so one the user removed stays
+//   out; every date from today on is pending at the current price.
+// - Variable: every date since its first charge without a bill is pending, at
+//   this year's average bill (the latest bill when none is posted this year).
+// `charges` are this payment's charges; other years are ignored.
+export function paymentYear(payment: PayableLike, charges: BillLike[], today: Date): PaymentYear {
+  const year = today.getFullYear();
+  const variable = isVariable(payment);
+  const inYear = charges.filter((charge) => parseDateOnly(charge.due_date).getFullYear() === year);
+  const sum = (rows: BillLike[]) => rows.reduce((total, row) => total + row.amount, 0);
+  const soFar = sum(inYear.filter((charge) => parseDateOnly(charge.due_date) < startOfDay(today)));
+
+  const start = parseDateOnly(payment.start_date);
+  const earliest = variable ? new Date(year, 0, 1) : startOfDay(today);
+  const from = start > earliest ? start : earliest;
+  const scheduled = chargeDatesBetween(payment, from, new Date(year, 11, 31)).length;
+  // By count, not date: a bill's due date can be a few days off its schedule.
+  const covered = inYear.filter((charge) => parseDateOnly(charge.due_date) >= from).length;
+  const pending = Math.max(0, scheduled - covered);
+
+  const price = variable && inYear.length > 0 ? sum(inYear) / inYear.length : payment.amount;
+  const unrecorded = pending * price;
+  const toCome = sum(inYear) - soFar + unrecorded;
+  return {
+    year,
+    charged: inYear.length,
+    pending,
+    price,
+    soFar,
+    toCome,
+    estimated: variable ? unrecorded : 0,
+    total: soFar + toCome,
+  };
+}
+
+// What the payment costs per month at its current rate, in its billing
+// currency: the normalized amount, or for a variable bill a full year (posted
+// bills, every other charge at their average) spread over twelve months.
+export function monthlyEquivalent(payment: PayableLike, bills: BillLike[], year: number): number {
+  if (!isVariable(payment)) return monthlyAmount(payment.amount, payment.frequency);
   const inYear = bills.filter((bill) => parseDateOnly(bill.due_date).getFullYear() === year);
   const actual = inYear.reduce((sum, bill) => sum + bill.amount, 0);
   const average = inYear.length > 0 ? actual / inYear.length : payment.amount;
-  const expected = chargeDatesInYear(payment, year).length;
-  const estimated = Math.max(0, expected - inYear.length) * average;
-  return { year, expected, posted: inYear.length, actual, average, estimated, total: actual + estimated };
-}
-
-// What the payment costs per month, in its billing currency: a variable
-// bill's year spread over twelve months, otherwise the normalized amount.
-export function monthlyEquivalent(payment: PayableLike, bills: BillLike[], year: number): number {
-  return isVariable(payment)
-    ? billYear(payment, bills, year).total / 12
-    : monthlyAmount(payment.amount, payment.frequency);
+  const missing = Math.max(0, chargeDatesInYear(payment, year).length - inYear.length);
+  return (actual + missing * average) / 12;
 }
 
 // The bill posted for the charge on `date`, if any.

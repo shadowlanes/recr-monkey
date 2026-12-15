@@ -58,8 +58,7 @@ recorded, which is why a removed charge stays removed; NULL starts from
 `start_date`, but no earlier than 1 January this year. Changing `start_date`
 redoes this year's charges on the new dates at their old prices. Payments that
 existed before migration 05 were backfilled from 1 Jan 2026 whatever their
-start date. Variable bills are never filled in. Totals do **not** use these
-rows: a fixed payment's year is still monthly × 12.
+start date. Variable bills are never filled in.
 
 Without a `start_date`, a new payment starts on 1 January this year (a variable
 bill: today, as its amount is its latest bill).
@@ -70,11 +69,19 @@ A variable bill's `recurring_payments.amount` is always its bill with the
 latest due date (`BillService` keeps it in sync on post/delete; creating one
 records its first bill on `start_date`; editing its amount corrects the latest
 bill). So upcoming charges use the last bill, marked as an estimate unless a
-bill was posted for that exact date. Totals use `lib/bills.ts`: a variable
-bill's calendar year = bills posted this year + each other charge (projected
-back to January for one that started mid-year) at this year's average, or the
-last bill if none this year; its monthly cost is that / 12. Fixed amounts stay
-`monthlyAmount × 12`, so the hero's year is still monthly × 12.
+bill was posted for that exact date.
+
+### Totals (`lib/bills.ts`)
+
+- **Monthly** (`monthlyEquivalent`) is the current rate: a fixed amount
+  normalized by frequency; for a variable bill, a full calendar year / 12 (bills
+  posted this year + each other charge, projected back to January, at their
+  average, or the last bill if none this year).
+- **Yearly** (`paymentYear`) is real money this calendar year: `soFar`
+  (recorded charges before today) + `toCome` (dates from today to 31 December at
+  the current price). It is **not** monthly × 12. A fixed payment's past dates
+  count only if recorded, so removed charges stay out. A variable bill's dates
+  since its `start_date` without a bill are estimated at this year's average.
 
 ### Multi-currency model (the key invariant)
 
@@ -152,8 +159,9 @@ members; avoid free functions and static methods. The one exception is
 - `dashboard/layout.tsx` — server layout (metadata) wrapping
   `dashboard-gate.tsx`: auth gate, providers (Data, Settings, Notice)
   and the header shell (nav, currency switch, + Add link, account menu).
-- `dashboard/page.tsx` — Overview: spend hero (with the year's
-  subscriptions / bills / estimated split once there are bills), 30-day
+- `dashboard/page.tsx` — Overview: spend hero (monthly
+  rate; this year so far + to come; the subscriptions / bills / estimated split
+  once there are bills), 30-day
   agenda (rows link to the payment's page; `~` estimates get a Post bill
   button that expands the row in place), category bar, "Bills in {year}" card.
 - `dashboard/subscriptions/page.tsx` — sortable table; a row (its name is the
@@ -180,7 +188,7 @@ members; avoid free functions and static methods. The one exception is
 - `contexts/settings-context.tsx` — rates + display currency (optimistic,
   localStorage warm start, persisted via /api/preferences).
 - `lib/money.ts` — convert / monthlyAmount / formatMoney. Pure, unit-tested.
-- `lib/bills.ts` — a variable bill's year and monthly cost (shared with the
+- `lib/bills.ts` — a payment's year and monthly cost (shared with the
   backend); `lib/bill-groups.ts` groups bills by payment.
 - `lib/upcoming.ts` — next-charge-date math (month-end clamping, Feb 29),
   windowed charge generator, `parseDateOnly`/`formatDateOnly` (local
@@ -256,6 +264,8 @@ prefer it to browser-driving by hand for regression checks.
 - Every page has `/api/rates` stubbed (1 USD = 80 INR = 4 AED) and the clock
   pinned to Wed 10 Feb 2027 IST, so money and agenda assertions are exact.
   `e2e/seed.ts` is the shared portfolio; its header works out every number.
+- The backend records past charges by its own real clock, not the pinned one:
+  a test that asserts yearly numbers fixes them with `user.stubCharges`.
 - Select by role/label. Forms are named (`newPaymentForm`, `detailsForm`
   in `fixtures.ts`), in-place panels are `role="region"` named by their
   label, notices are `role="status"`; error banners are `p[role="alert"]` (`errorBanner()`: Next renders its own

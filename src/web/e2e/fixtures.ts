@@ -75,6 +75,34 @@ export class TestUser {
     return this.call('GET', '/api/bills');
   }
 
+  /**
+   * Fixes the past charges the page sees for fixed payments, by payment name
+   * (none for the rest). The backend records them by its own, real clock, not
+   * the browser's TODAY. Posted bills of variable bills stay live.
+   */
+  async stubCharges(page: Page, charges: Record<string, [due_date: string, amount: number][]>): Promise<void> {
+    const payments = await this.payments();
+    const variable = new Set(payments.filter((row) => row.amount_type === 'variable').map((row) => row.id));
+    const fixed = payments.flatMap((payment) =>
+      (charges[payment.name] ?? []).map(([due_date, amount]) => ({
+        id: `${payment.id}-${due_date}`,
+        payment_id: payment.id,
+        due_date,
+        amount,
+      })),
+    );
+    await page.route(`${API_URL}/api/bills`, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      const body = await response.json();
+      const posted = (body.data as { payment_id: string; due_date: string }[]).filter((row) =>
+        variable.has(row.payment_id),
+      );
+      const data = [...posted, ...fixed].sort((a, b) => b.due_date.localeCompare(a.due_date));
+      await route.fulfill({ response, json: { ...body, data } });
+    });
+  }
+
   async addSource(input: SourceInput): Promise<{ id: string }> {
     const [row] = await this.call<{ id: string }[]>('POST', '/api/payment-sources', input);
     return row;

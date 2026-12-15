@@ -3,7 +3,7 @@ import type { PaymentSourceRepository } from '../db/PaymentSourceRepository.ts';
 import type { PreferencesRepository } from '../db/PreferencesRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
 import type { Charge, CreatedVia, Subscription, SubscriptionFields } from '../domain/types.ts';
-import { billOn, billYear, isVariable, monthlyEquivalent } from '../lib/bills.ts';
+import { billOn, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills.ts';
 import type { AmountType, PaymentKind } from '../lib/bills.ts';
 import { convert } from '../lib/money.ts';
 import { formatDateOnly, startOfDay, upcomingCharges } from '../lib/upcoming.ts';
@@ -82,10 +82,15 @@ export interface SummaryResult {
   /** Every recurring payment, bills included. */
   subscription_count: number;
   bill_count: number;
-  /** A variable bill counts as its projected year / 12. */
+  /** The current rate: what everything costs per month now. Not yearly_total / 12. */
   monthly_total: number;
+  /** This calendar year: yearly_charged + yearly_to_come. */
   yearly_total: number;
-  /** The calendar year variable bills are projected over. */
+  /** Charges and posted bills dated before today, this year. */
+  yearly_charged: number;
+  /** Charges due from today to 31 December, at current prices. */
+  yearly_to_come: number;
+  /** The calendar year the yearly numbers cover. */
   year: number;
   /** yearly_total split: subscriptions, bills (fixed + posted), and the estimated rest of variable bills. */
   yearly_breakdown: { subscriptions: number; bills: number; bills_estimated: number };
@@ -230,16 +235,20 @@ export class SubscriptionService {
   }
 
   /**
-   * Monthly and yearly spend in the display currency, by category. A
-   * variable bill counts its bills posted this calendar year plus its other
-   * charges at this year's average; everything else is its amount.
+   * Spend in the display currency: the current monthly rate, by category, and
+   * this calendar year (charges so far plus the ones still due, see
+   * `paymentYear`).
    */
   async summary(userId: string): Promise<SummaryResult> {
     const { subscriptions, display, rates } = await this.#portfolio(userId);
-    const year = new Date().getFullYear();
+    const today = new Date();
+    const year = today.getFullYear();
+    await this.#bills.recordCharges(userId);
     const bills = this.#byPayment(await this.#bills.between(userId, `${year}-01-01`, `${year}-12-31`));
 
     let monthly = 0;
+    let charged = 0;
+    let toCome = 0;
     const breakdown = { subscriptions: 0, bills: 0, bills_estimated: 0 };
     const categories = new Map<string, { monthly_total: number; count: number }>();
     for (const subscription of subscriptions) {
@@ -247,12 +256,14 @@ export class SubscriptionService {
       const toDisplay = (amount: number) => convert(amount, subscription.currency, display, rates);
       const value = toDisplay(monthlyEquivalent(subscription, own, year));
       monthly += value;
+      const spend = paymentYear(subscription, own, today);
+      charged += toDisplay(spend.soFar);
+      toCome += toDisplay(spend.toCome);
       if (subscription.kind === 'bill') {
-        const projected = billYear(subscription, own, year);
-        breakdown.bills += toDisplay(projected.actual);
-        breakdown.bills_estimated += toDisplay(projected.estimated);
+        breakdown.bills += toDisplay(spend.total - spend.estimated);
+        breakdown.bills_estimated += toDisplay(spend.estimated);
       } else {
-        breakdown.subscriptions += value * 12;
+        breakdown.subscriptions += toDisplay(spend.total);
       }
       const key = subscription.category || 'Other';
       const entry = categories.get(key) ?? { monthly_total: 0, count: 0 };
@@ -266,7 +277,9 @@ export class SubscriptionService {
       subscription_count: subscriptions.length,
       bill_count: subscriptions.filter((subscription) => subscription.kind === 'bill').length,
       monthly_total: this.#round(monthly),
-      yearly_total: this.#round(monthly * 12),
+      yearly_total: this.#round(charged + toCome),
+      yearly_charged: this.#round(charged),
+      yearly_to_come: this.#round(toCome),
       year,
       yearly_breakdown: {
         subscriptions: this.#round(breakdown.subscriptions),
