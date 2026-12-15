@@ -125,8 +125,9 @@ members; avoid free functions and static methods. The one exception is
   `PreferencesRepository`, `ApiKeyRepository`, `OAuthRepository` for the
   OAuth provider's consent/token tables). All SQL lives here; every query is user-scoped.
 - `services/` — the only place business logic lives: `SubscriptionService`
-  (CRUD, validation, upcoming charges, spend summary), `BillService` (posted
-  bills, keeps a variable bill's amount = its latest bill), `PaymentSourceService`,
+  (CRUD, validation, upcoming charges, spend summary), `BillService` (the
+  `charges` table: posted bills, keeping a variable bill's amount = its latest
+  bill, and the recorded charges of fixed payments), `PaymentSourceService`,
   `PreferencesService`, `ApiKeyService`, `RatesService` (24h cache). Every
   method takes `userId` first. Input is validated by `InputSchema` (a zod
   schema whose `parse` throws a 400 `ServiceError` naming the field).
@@ -144,7 +145,9 @@ members; avoid free functions and static methods. The one exception is
   ServiceError mapping), one controller per route group in `controllers/`,
   `CorsPolicy`, and `HttpServer`, which owns the (load-bearing) mount order.
 - `mcp/` — `McpServerFactory` (tool definitions; write tools only when
-  `canWrite`; bills: `post_bill`, `list_bills`), `McpController` (stateless
+  `canWrite`; bills: `post_bill`, `list_bills`; ending and resuming:
+  `update_subscription`'s `end_date`). Removing a charge and adding payment
+  sources are deliberately app-only. `McpController` (stateless
   transport, bearer-only).
 - `openapi/OpenApiDocument.ts` — `/openapi.json`, bodies from the zod schemas.
 - `lib/money.ts`, `lib/upcoming.ts`, `lib/bills.ts` — **duplicated** from
@@ -196,13 +199,15 @@ members; avoid free functions and static methods. The one exception is
   key's card stays until Done) and connected assistants.
 - `authorize/page.tsx` — public OAuth consent screen (sign-in if needed, then
   Allow/Cancel). Must not redirect signed-in users away.
-- `contexts/data-context.tsx` — payments, sources and posted bills over the API.
+- `contexts/data-context.tsx` — payments, sources, and posted bills +
+  recorded charges (`bills`) over the API.
 - `contexts/settings-context.tsx` — rates + display currency (optimistic,
   localStorage warm start, persisted via /api/preferences).
 - `lib/money.ts` — convert / monthlyAmount / formatMoney. Pure, unit-tested.
 - `lib/bills.ts` — a payment's year and monthly cost (shared with the
   backend); `lib/bill-groups.ts` groups bills by payment.
-- `lib/upcoming.ts` — next-charge-date math (month-end clamping, Feb 29),
+- `lib/upcoming.ts` — next-charge-date math (month-end clamping, Feb 29), end
+  dates (`nextCharge`, `hasEnded`),
   windowed charge generator, `parseDateOnly`/`formatDateOnly` (local
   YYYY-MM-DD; never `toISOString()`). Pure, unit-tested.
 - `lib/api-client.ts` — every backend call. Goes through `request()` (unwraps
