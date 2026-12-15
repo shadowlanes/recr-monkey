@@ -6,12 +6,17 @@ multi-currency support: each subscription keeps its billing currency
 (INR, USD, AED, …) while totals convert to a per-user display currency
 using daily exchange rates.
 
+Every past charge is recorded, so the yearly total is what you were really
+charged so far plus what is still due by 31 December. Bills can be fixed or
+vary each time, and ending a cancelled subscription keeps its history.
+
 ## App Screens
 
-- **Overview** (`/dashboard`) — monthly-spend hero, upcoming 30-day agenda, category breakdown
-- **Subscriptions** (`/dashboard/subscriptions`) — sortable table with normalized monthly cost
+- **Overview** (`/dashboard`) — monthly spend, this year so far and still to come, upcoming 30-day agenda, category breakdown, the year's bills
+- **Subscriptions** (`/dashboard/subscriptions`) — sortable table with normalized monthly cost, and the ones that have ended
+- **A payment's page** (`/dashboard/payment?id=…`) — last and next charge, details, past charges or posted bills, end or delete it
+- **Add** (`/dashboard/payment/new`) — only a name and an amount are required; without a first charge date, it is 1 January this year
 - **Settings** (`/dashboard/settings`) — payment sources (optional metadata) and display currency
-- A global quick-add dialog: only name, amount, and frequency are required
 
 ## Project Structure
 
@@ -112,13 +117,16 @@ Assistants discover these automatically: each tool describes itself, and the ser
 |---|---|---|
 | `list_subscriptions` | All subscriptions with native amount, currency, frequency | |
 | `get_upcoming_charges` | Charges due in the next N days (default 30) | |
-| `get_spend_summary` | Monthly and yearly totals in the display currency, by category | |
+| `get_spend_summary` | Current monthly rate by category, and this year: charged so far + still to come | |
+| `list_bills` | Posted bills and the recorded past charges of fixed payments | |
 | `list_payment_sources` | Cards and accounts subscriptions can attach to | |
 | `add_subscription` | Add a recurring payment | yes |
-| `update_subscription` | Change some fields of a subscription | yes |
-| `delete_subscription` | Delete a subscription | yes |
+| `update_subscription` | Change some fields, or end (`end_date`) and resume a subscription | yes |
+| `post_bill` | Record a new bill of a bill whose amount varies | yes |
+| `delete_subscription` | Delete one added by mistake, past charges included | yes |
 
-A read-only key does not see the write tools.
+A read-only key does not see the write tools. Removing a single charge or bill,
+and managing payment sources, is done in the app.
 
 ### Connect a cloud assistant (OAuth)
 
@@ -204,12 +212,19 @@ are limited to `GET`.
 ### Recurring Payments (Protected)
 - `GET /api/recurring-payments` - List user's recurring payments
 - `GET /api/recurring-payments/upcoming?days=30` - Charges due in the window, with display-currency totals
-- `GET /api/recurring-payments/summary` - Monthly/yearly spend in the display currency, by category
+- `GET /api/recurring-payments/summary` - Monthly rate by category and this year's spend (charged + to come), in the display currency
 - `POST /api/recurring-payments` - Create recurring payment
-- `PUT /api/recurring-payments/:id` - Update recurring payment
-- `DELETE /api/recurring-payments/:id` - Delete recurring payment
+- `PUT /api/recurring-payments/:id` - Update recurring payment (set `end_date` to end it, `null` to resume)
+- `DELETE /api/recurring-payments/:id` - Delete recurring payment and its past charges
 
-`payment_source_id` and `category` are optional (nullable).
+`payment_source_id`, `category` and `end_date` are optional (nullable).
+`start_date` is the first charge date; when creating, it defaults to 1 January
+this year (today for a bill whose amount varies).
+
+### Bills and charges (Protected)
+- `GET /api/bills?payment_id=&year=` - Posted bills and recorded past charges, newest first
+- `POST /api/bills` - Post a bill for a bill whose amount varies (fixed payments are recorded automatically)
+- `DELETE /api/bills/:id` - Remove a posted bill or recorded charge
 
 ### Rates & Preferences
 - `GET /api/rates` - USD-based exchange rates (fetched from open.er-api.com, cached server-side for 24h)

@@ -1,5 +1,10 @@
 # Plan: AI access to recr (service layer, API keys, MCP, OAuth)
 
+> **Historical.** This is the original plan, kept for its reasoning. The tools
+> and numbers have changed since: bills, recorded charges, end dates, and a
+> yearly total that is no longer monthly × 12. For what exists now, see
+> `CLAUDE.md`, the README's tool table and `src/backend/src/mcp/`.
+
 Branch: `feature/mcp` (already created from `rewrite_v3`).
 
 This plan is written to be executed top to bottom by an engineer who has not
