@@ -117,6 +117,33 @@ test.describe('add and edit pages', () => {
     expect(saved).toMatchObject({ name: 'Spotify', category: 'Other' });
   });
 
+  test('saves Other when no category is suggested or picked', async ({ page, user }) => {
+    await gotoDashboard(page, '/dashboard/payment/new');
+    const form = newPaymentForm(page);
+
+    await form.getByLabel('Name').fill('Xyzzy');
+    await expect(form.getByLabel('Category')).toHaveValue('Other');
+    await form.getByLabel('Amount').fill('50');
+    await form.getByRole('button', { name: 'Add subscription' }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+
+    const [saved] = await user.payments();
+    expect(saved).toMatchObject({ name: 'Xyzzy', category: 'Other' });
+  });
+
+  test('goes back to Other when the new name suggests nothing', async ({ page, user }) => {
+    void user;
+    await gotoDashboard(page, '/dashboard/payment/new');
+    const form = newPaymentForm(page);
+    const category = form.getByLabel('Category');
+
+    await form.getByLabel('Name').fill('Netflix');
+    await expect(category).toHaveValue('Entertainment');
+    await form.getByLabel('Name').fill('Xyzzy');
+    await expect(category).toHaveValue('Other');
+    await expect(form.getByText(/\(picked from the name\)/)).toBeHidden();
+  });
+
   test('requires a name and a positive amount', async ({ page, user }) => {
     await gotoDashboard(page);
     await page.getByRole('link', { name: 'Add your first subscription' }).click();
