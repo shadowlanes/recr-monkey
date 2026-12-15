@@ -6,13 +6,13 @@ import { useData } from '../../contexts/data-context';
 import { RecurringPayment } from '../../types';
 import { Frequency, SUPPORTED_CURRENCIES, FREQUENCY_LABEL } from '../../lib/money';
 import { AmountType, PaymentKind } from '../../lib/bills';
-import { CATEGORIES } from '../../lib/categories';
+import { CATEGORIES, categoryColor } from '../../lib/categories';
 import { suggestCategory } from '../../lib/autoCategory';
 import { formatDateOnly } from '../../lib/upcoming';
 import Button, { buttonClass } from '../../components/ui/button';
 import ChipGroup from '../../components/ui/chip-group';
 import SaveBar from '../../components/ui/save-bar';
-import { Field, Input, Select } from '../../components/ui/field';
+import { Field, Input, Select, optionDot } from '../../components/ui/field';
 import SourceForm from '../source-form';
 
 const NAME_SUGGESTIONS = [
@@ -368,14 +368,18 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
             set({ category: e.target.value });
           }}
         >
-          <option value="">None</option>
+          <option value="" style={optionDot('var(--line)')}>
+            None
+          </option>
           {CATEGORIES.map((category) => (
-            <option key={category} value={category}>
+            <option key={category} value={category} style={optionDot(categoryColor(category))}>
               {category}
             </option>
           ))}
           {form.category && !CATEGORIES.includes(form.category as never) && (
-            <option value={form.category}>{form.category}</option>
+            <option value={form.category} style={optionDot(categoryColor(form.category))}>
+              {form.category}
+            </option>
           )}
         </Select>
       </Field>
@@ -399,7 +403,10 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
               {source.name} ···{source.identifier}
             </option>
           ))}
-          <option value={NEW_SOURCE}>+ New payment source…</option>
+          <hr />
+          <option value={NEW_SOURCE} className="font-semibold text-accent">
+            + New payment source…
+          </option>
         </Select>
         {addingSource && (
           <div className="mt-2.5">

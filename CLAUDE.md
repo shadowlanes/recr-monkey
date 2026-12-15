@@ -219,6 +219,9 @@ members; avoid free functions and static methods. The one exception is
   ChipGroup, DateTile, EmptyState, InlinePanel, SaveBar, Notice
   (`useNotice().notify/highlight`). Build screens from these; don't
   hand-roll buttons.
+  `Select` is a native `<select>`: its open list is styled by the `.select`
+  rules in `globals.css` (`appearance: base-select`, phones included), and
+  browsers without it (Firefox, Safari < 27) show the system menu.
 
 ## Conventions
 
