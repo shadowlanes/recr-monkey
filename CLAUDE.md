@@ -41,7 +41,8 @@ Two apps in one repo, deployed separately:
   `payment_source_id` and `category`, `start_date`, `kind`
   (`subscription|bill`) and `amount_type` (`fixed|variable`; only bills
   vary, the service forces subscriptions to `fixed`). `start_date` is the
-  first charge date, or any past one. `charges_through`: see "Charges".
+  first charge date, or any past one. `end_date`: see "Ending a payment".
+  `charges_through`: see "Charges".
 - `charges` — every payment's charges: posted bills of variable bills and
   recorded past charges of fixed payments. `payment_id`, `due_date`, `amount`
   (payment's currency), one per payment per due date (posting again replaces
@@ -62,6 +63,17 @@ start date. Variable bills are never filled in.
 
 Without a `start_date`, a new payment starts on 1 January this year (a variable
 bill: today, as its amount is its latest bill).
+
+### Ending a payment
+
+`end_date` (nullable) is the day a payment stops: nothing is charged on it or
+after, and the payment counts as ended once it comes (`hasEnded`). Until then
+it is in every number; after, only in the year (its charges stay). `nextCharge`
+is null when it ends first; `nextChargeDate` is the bare schedule. For a fixed
+payment, a past end date removes charges recorded since, moving it later brings
+those in between back, and clearing it (Resume) charges nothing for the gap
+(`BillService.applyEdit`). Posted bills are never removed. A PUT without
+`end_date` keeps it. Delete is for entries added by mistake.
 
 ### Bills (variable amounts)
 
@@ -165,10 +177,10 @@ members; avoid free functions and static methods. The one exception is
   agenda (rows link to the payment's page; `~` estimates get a Post bill
   button that expands the row in place), category bar, "Bills in {year}" card.
 - `dashboard/subscriptions/page.tsx` — sortable table; a row (its name is the
-  real link) opens the payment's page.
+  real link) opens the payment's page. Ended payments are listed below it.
 - `dashboard/payment/page.tsx` — a payment's page (`?id=…&from=…`): header
   with the last and next charge, Details (`payment-form.tsx`, saved through the
-  floating SaveBar), Delete section; a fixed payment lists its past charges, a
+  floating SaveBar), End (`end-section.tsx`) and Delete sections; a fixed payment lists its past charges, a
   variable bill adds Post a bill, the
   last 12 months and every posted bill (`bill-sections.tsx`).
 - `dashboard/payment/new/page.tsx` — the add page (`?from=…`). Saving goes

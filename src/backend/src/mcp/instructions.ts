@@ -10,6 +10,7 @@ Rules that apply to every tool:
 - Subscription ids come from list_subscriptions. Payment source ids come from list_payment_sources. Never invent an id.
 - A payment source is optional. Add a subscription without one if the user did not name one; it can be attached later with update_subscription.
 - Before adding, check list_subscriptions for a likely duplicate and ask if one exists.
+- When the user cancels a subscription, set its end_date with update_subscription; do not delete it. Deleting also erases what they paid.
 - Ask the user to confirm before delete_subscription. It cannot be undone.
 - For "what is due" questions use get_upcoming_charges; for "how much do I spend" use get_spend_summary. Do not add up list_subscriptions yourself.
 - Errors come back as readable text. Fix the input and retry once, then tell the user what went wrong.

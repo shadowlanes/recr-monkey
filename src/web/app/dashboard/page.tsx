@@ -9,7 +9,7 @@ import PostBillForm from './post-bill-form';
 import { convert, formatMoney, FREQUENCY_LABEL } from '../lib/money';
 import { billOn, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills';
 import { groupBills } from '../lib/bill-groups';
-import { upcomingCharges, startOfDay } from '../lib/upcoming';
+import { hasEnded, upcomingCharges, startOfDay } from '../lib/upcoming';
 import { categoryColor, categoryInk, categoryLabel, categorySoft } from '../lib/categories';
 import DateTile from '../components/ui/date-tile';
 import EmptyState from '../components/ui/empty-state';
@@ -31,6 +31,13 @@ export default function Overview() {
   const year = new Date().getFullYear();
   const billsByPayment = useMemo(() => groupBills(bills), [bills]);
 
+  // Once ended, a payment only counts in the year, not the monthly numbers.
+  const running = useMemo(
+    () => recurringPayments.filter((payment) => !hasEnded(payment, today)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [recurringPayments],
+  );
+
   // Native monthly cost of each payment: a variable bill counts its year / 12.
   const monthlyNative = useMemo(
     () =>
@@ -46,17 +53,17 @@ export default function Overview() {
   // Monthly total in the display currency
   const monthlyTotal = useMemo(() => {
     if (!rates) return null;
-    return recurringPayments.reduce(
+    return running.reduce(
       (total, payment) =>
         total + convert(monthlyNative.get(payment.id) ?? 0, payment.currency, displayCurrency, rates),
       0,
     );
-  }, [recurringPayments, monthlyNative, rates, displayCurrency]);
+  }, [running, monthlyNative, rates, displayCurrency]);
 
   // Native monthly subtotals per billing currency, largest first
   const perCurrency = useMemo(() => {
     const totals = new Map<string, number>();
-    for (const payment of recurringPayments) {
+    for (const payment of running) {
       const monthly = monthlyNative.get(payment.id) ?? 0;
       totals.set(payment.currency, (totals.get(payment.currency) || 0) + monthly);
     }
@@ -67,7 +74,7 @@ export default function Overview() {
       );
     }
     return entries;
-  }, [recurringPayments, monthlyNative, rates]);
+  }, [running, monthlyNative, rates]);
 
   // Each charge in the next 30 days. A variable bill uses the bill posted for
   // that date, else its last bill (an estimate).
@@ -94,13 +101,13 @@ export default function Overview() {
   const categories = useMemo(() => {
     if (!rates) return [];
     const totals = new Map<string, number>();
-    for (const payment of recurringPayments) {
+    for (const payment of running) {
       const monthly = convert(monthlyNative.get(payment.id) ?? 0, payment.currency, displayCurrency, rates);
       const key = categoryLabel(payment.category);
       totals.set(key, (totals.get(key) || 0) + monthly);
     }
     return [...totals.entries()].sort((a, b) => b[1] - a[1]);
-  }, [recurringPayments, monthlyNative, rates, displayCurrency]);
+  }, [running, monthlyNative, rates, displayCurrency]);
   const categoriesSum = categories.reduce((sum, [, amount]) => sum + amount, 0);
 
   // Each payment over this calendar year (charges so far + still to come), in
@@ -120,6 +127,8 @@ export default function Overview() {
           total: toDisplay(stats.total),
         };
       })
+      // Ended in an earlier year: nothing to show this year.
+      .filter((row) => row.total > 0 || !hasEnded(row.payment, today))
       .sort((a, b) => b.total - a.total);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recurringPayments, billsByPayment, rates, displayCurrency]);
@@ -128,8 +137,9 @@ export default function Overview() {
   const billRows = yearRows.filter((row) => row.payment.kind === 'bill');
   const billsTotal = billRows.reduce((sum, row) => sum + row.total, 0);
   const billsEstimated = billRows.reduce((sum, row) => sum + row.estimated, 0);
-  const billCount = recurringPayments.filter((payment) => payment.kind === 'bill').length;
-  const subscriptionCount = recurringPayments.length - billCount;
+  const counted = rates ? yearRows.map((row) => row.payment) : running;
+  const billCount = counted.filter((payment) => payment.kind === 'bill').length;
+  const subscriptionCount = counted.length - billCount;
 
   // The biggest yearly or quarterly renewal in the window: easy to forget, worth a heads-up
   const bigRenewal = useMemo(() => {
@@ -195,7 +205,7 @@ export default function Overview() {
             In {year} you&apos;ll spend{' '}
             <b className="font-mono font-medium tnum text-ink">{money(rates ? yearCharged + yearToCome : null)}</b> across{' '}
             {[
-              subscriptionCount > 0 ? plural(subscriptionCount, 'subscription') : null,
+              subscriptionCount > 0 || billCount === 0 ? plural(subscriptionCount, 'subscription') : null,
               billCount > 0 ? plural(billCount, 'bill') : null,
             ]
               .filter(Boolean)

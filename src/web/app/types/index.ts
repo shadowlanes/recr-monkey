@@ -22,6 +22,8 @@ export interface RecurringPayment {
   frequency: Frequency;
   payment_source_id: string | null;
   start_date: string;
+  // Nothing is charged on this day or after; null while it runs on.
+  end_date?: string | null;
   category: string | null;
   // A subscription, or a bill (utilities). Only bills vary: a variable
   // bill's amount is its latest posted bill.

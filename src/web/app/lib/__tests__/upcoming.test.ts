@@ -1,4 +1,4 @@
-import { nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly } from '../upcoming';
+import { hasEnded, nextCharge, nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly } from '../upcoming';
 import { Frequency } from '../money';
 
 const payment = (start_date: string, frequency: Frequency) => ({ start_date, frequency });
@@ -74,6 +74,28 @@ describe('nextChargeDate', () => {
   it('handles yearly Feb 29 start dates in non-leap years', () => {
     const next = nextChargeDate(payment('2024-02-29', 'yearly'), new Date(2026, 0, 1));
     expect(next).toEqual(new Date(2026, 1, 28));
+  });
+});
+
+describe('a payment with an end date', () => {
+  const from = new Date(2026, 10, 13); // 13 Nov 2026
+  const ending = (end_date: string | null) => ({ ...payment('2026-01-20', 'monthly'), end_date });
+
+  it('is charged up to, but not on, its end date', () => {
+    expect(nextCharge(ending('2026-11-21'), from)).toEqual(new Date(2026, 10, 20));
+    expect(nextCharge(ending('2026-11-20'), from)).toEqual(null);
+    expect(nextCharge(ending(null), from)).toEqual(new Date(2026, 10, 20));
+  });
+
+  it('has ended once that day comes', () => {
+    expect(hasEnded(ending('2026-11-14'), from)).toEqual(false);
+    expect(hasEnded(ending('2026-11-13'), from)).toEqual(true);
+    expect(hasEnded(ending(null), from)).toEqual(false);
+  });
+
+  it('drops out of the upcoming charges from then on', () => {
+    const dates = upcomingCharges([ending('2027-01-20')], 120, from).map(({ date }) => formatDateOnly(date));
+    expect(dates).toEqual(['2026-11-20', '2026-12-20']);
   });
 });
 

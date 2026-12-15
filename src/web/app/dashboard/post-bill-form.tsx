@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useData } from '../contexts/data-context';
 import { RecurringPayment } from '../types';
-import { formatDateOnly, nextChargeDate, parseDateOnly, startOfDay } from '../lib/upcoming';
+import { formatDateOnly, nextCharge, parseDateOnly, startOfDay } from '../lib/upcoming';
 import Button from '../components/ui/button';
 import { useNotice } from '../components/ui/notice';
 import { Field, Input } from '../components/ui/field';
@@ -27,7 +27,7 @@ export default function PostBillForm({ payment, dueDate, idPrefix, onPosted, onC
   const [amount, setAmount] = useState('');
   // A bill usually arrives before it is due: default to the next charge.
   const [due, setDue] = useState(() =>
-    formatDateOnly(dueDate ?? nextChargeDate(payment, startOfDay(new Date()))),
+    formatDateOnly(dueDate ?? nextCharge(payment, startOfDay(new Date())) ?? new Date()),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

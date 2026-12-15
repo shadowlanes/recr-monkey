@@ -20,6 +20,7 @@ export interface PaymentInput {
   start_date: string;
   category?: string | null;
   payment_source_id?: string | null;
+  end_date?: string | null;
   kind?: 'subscription' | 'bill';
   amount_type?: 'fixed' | 'variable';
 }

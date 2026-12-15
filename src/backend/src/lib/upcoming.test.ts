@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly } from './upcoming.ts';
+import { hasEnded, nextCharge, nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly } from './upcoming.ts';
 import type { Frequency } from './money.ts';
 const payment = (start_date: string, frequency: Frequency) => ({ start_date, frequency });
 
@@ -75,6 +75,28 @@ describe('nextChargeDate', () => {
   it('handles yearly Feb 29 start dates in non-leap years', () => {
     const next = nextChargeDate(payment('2024-02-29', 'yearly'), new Date(2026, 0, 1));
     assert.deepEqual(next, new Date(2026, 1, 28));
+  });
+});
+
+describe('a payment with an end date', () => {
+  const from = new Date(2026, 10, 13); // 13 Nov 2026
+  const ending = (end_date: string | null) => ({ ...payment('2026-01-20', 'monthly'), end_date });
+
+  it('is charged up to, but not on, its end date', () => {
+    assert.deepEqual(nextCharge(ending('2026-11-21'), from), new Date(2026, 10, 20));
+    assert.deepEqual(nextCharge(ending('2026-11-20'), from), null);
+    assert.deepEqual(nextCharge(ending(null), from), new Date(2026, 10, 20));
+  });
+
+  it('has ended once that day comes', () => {
+    assert.deepEqual(hasEnded(ending('2026-11-14'), from), false);
+    assert.deepEqual(hasEnded(ending('2026-11-13'), from), true);
+    assert.deepEqual(hasEnded(ending(null), from), false);
+  });
+
+  it('drops out of the upcoming charges from then on', () => {
+    const dates = upcomingCharges([ending('2027-01-20')], 120, from).map(({ date }) => formatDateOnly(date));
+    assert.deepEqual(dates, ['2026-11-20', '2026-12-20']);
   });
 });
 

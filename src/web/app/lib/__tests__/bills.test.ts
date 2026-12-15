@@ -91,6 +91,17 @@ describe('paymentYear', () => {
     expect(paymentYear(late, [], today)).toEqual({ year: 2027, charged: 0, pending: 3, price: 500, soFar: 0, toCome: 1500, estimated: 0, total: 1500 });
   });
 
+  it('keeps what was charged and drops what was due once it ends', () => {
+    const charges = [charge('2027-01-03', 1000), charge('2027-02-03', 1000)];
+    expect(paymentYear({ ...rent, end_date: '2027-04-03' }, charges, today).total).toEqual(3000);
+    expect(paymentYear({ ...rent, end_date: '2027-02-10' }, charges, today).total).toEqual(2000);
+    // A variable bill is not estimated past its end, but its monthly rate is unchanged.
+    const ending = { ...gas, end_date: '2027-04-09' };
+    const bills = [charge('2027-01-09', 120), charge('2027-02-09', 100)];
+    expect(paymentYear(ending, bills, today).estimated).toEqual(110);
+    expect(monthlyEquivalent(ending, bills, 2027)).toEqual(110);
+  });
+
   it('counts a charge due today as still to come, also once recorded', () => {
     const daily = payment('2027-02-10', 'yearly', 1200, 'fixed');
     expect(paymentYear(daily, [], today).toCome).toEqual(1200);

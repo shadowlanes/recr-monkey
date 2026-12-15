@@ -16,6 +16,7 @@ const gas: SubscriptionFields = {
   currency: 'AED',
   frequency: 'monthly',
   start_date: '2027-01-09',
+  end_date: null,
   payment_source_id: null,
   category: 'Utilities',
   kind: 'bill',
