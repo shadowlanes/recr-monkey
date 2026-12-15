@@ -6,7 +6,7 @@ import { useData } from '../../contexts/data-context';
 import { RecurringPayment } from '../../types';
 import { Frequency, SUPPORTED_CURRENCIES, FREQUENCY_LABEL } from '../../lib/money';
 import { AmountType, PaymentKind } from '../../lib/bills';
-import { CATEGORIES, categoryColor } from '../../lib/categories';
+import { CATEGORIES, DEFAULT_CATEGORY, categoryColor } from '../../lib/categories';
 import { suggestCategory } from '../../lib/autoCategory';
 import { formatDateOnly } from '../../lib/upcoming';
 import Button, { buttonClass } from '../../components/ui/button';
@@ -47,7 +47,7 @@ function toForm(payment: RecurringPayment): FormState {
     amount: String(payment.amount),
     currency: payment.currency,
     frequency: payment.frequency,
-    category: payment.category || '',
+    category: payment.category || DEFAULT_CATEGORY,
     sourceId: payment.payment_source_id || '',
     startDate: payment.start_date.slice(0, 10),
     kind: payment.kind,
@@ -62,7 +62,7 @@ function emptyForm(): FormState {
     amount: '',
     currency: lastCurrency || 'INR',
     frequency: 'monthly',
-    category: '',
+    category: DEFAULT_CATEGORY,
     sourceId: '',
     startDate: '',
     kind: 'subscription',
@@ -128,13 +128,13 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
   const set = (patch: Partial<FormState>) => setForm((prev) => ({ ...prev, ...patch }));
 
   const handleNameChange = (name: string) => {
-    set(categoryTouched ? { name } : { name, category: suggestCategory(name) ?? '' });
+    set(categoryTouched ? { name } : { name, category: suggestCategory(name) ?? DEFAULT_CATEGORY });
   };
 
   // Bills are mostly utilities: suggest that until a category is picked.
   const handleKindChange = (kind: PaymentKind) => {
     set(
-      kind === 'bill' && !categoryTouched && !form.category
+      kind === 'bill' && !categoryTouched && form.category === DEFAULT_CATEGORY
         ? { kind, category: 'Utilities' }
         : { kind },
     );
@@ -157,7 +157,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       : 'If you change this, charges before the new date are removed and this year’s are redone from it.';
   }
   const editingVariable = payment?.kind === 'bill' && payment.amount_type === 'variable';
-  const autoCategory = !categoryTouched && form.category ? form.category : null;
+  const autoCategory = !categoryTouched && form.category !== DEFAULT_CATEGORY ? form.category : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -176,7 +176,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       frequency: form.frequency,
       payment_source_id: form.sourceId || null,
       start_date: form.startDate || defaultStart,
-      category: form.category || null,
+      category: form.category,
       kind: form.kind,
       // Only bills vary.
       amount_type: isBill ? form.amountType : ('fixed' as const),
@@ -368,15 +368,12 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
             set({ category: e.target.value });
           }}
         >
-          <option value="" style={optionDot('var(--line)')}>
-            None
-          </option>
           {CATEGORIES.map((category) => (
             <option key={category} value={category} style={optionDot(categoryColor(category))}>
               {category}
             </option>
           ))}
-          {form.category && !CATEGORIES.includes(form.category as never) && (
+          {!CATEGORIES.includes(form.category as never) && (
             <option value={form.category} style={optionDot(categoryColor(form.category))}>
               {form.category}
             </option>

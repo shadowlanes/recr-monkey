@@ -59,6 +59,10 @@ const cases: Array<[string, string | null]> = [
   ['Gym membership', 'Health'],
   ['Parking', 'Transport'],
   ['Domain renewal', 'Tech'],
+  ['Zerodha AMC', 'Finance'],
+  ['Credit card annual fee', 'Finance'],
+  ['Personal loan EMI', 'Finance'],
+  ['Home loan EMI', 'Housing'],
   // No match
   ['', null],
   ['Pocket money for Riya', null],

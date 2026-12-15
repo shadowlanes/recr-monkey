@@ -95,6 +95,11 @@ test.describe('add and edit pages', () => {
     await page.getByRole('link', { name: 'Add your first subscription' }).click();
     const form = newPaymentForm(page);
 
+    // Other until something is suggested or picked; there is no "None".
+    const category = form.getByLabel('Category');
+    await expect(category).toHaveValue('Other');
+    await expect(category.locator('option', { hasText: 'None' })).toHaveCount(0);
+
     await form.getByLabel('Name').fill('Netflix');
     await expect(form.getByText('Category: Entertainment (picked from the name)')).toBeVisible();
     await expect(form.getByLabel('Category')).toHaveValue('Entertainment');

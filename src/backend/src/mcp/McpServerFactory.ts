@@ -9,7 +9,7 @@ import type { SubscriptionService } from '../services/SubscriptionService.ts';
 import { MCP_INSTRUCTIONS } from './instructions.ts';
 
 const CATEGORIES =
-  'Subscription, Tech, Entertainment, Housing, Utilities, Health, Insurance, Transport, Other';
+  'Subscription, Tech, Entertainment, Housing, Utilities, Health, Insurance, Finance, Transport, Other';
 
 const fields = {
   name: z.string().describe('What the payment is for, e.g. "Netflix"'),
@@ -22,7 +22,7 @@ const fields = {
     .string()
     .nullable()
     .describe('YYYY-MM-DD. Ends it: nothing is charged on this day or after. null resumes it'),
-  category: z.string().nullable().describe(`One of: ${CATEGORIES}. null clears it`),
+  category: z.string().nullable().describe(`One of: ${CATEGORIES}. null counts as Other`),
   payment_source_id: z
     .string()
     .nullable()

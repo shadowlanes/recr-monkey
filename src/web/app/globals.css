@@ -63,6 +63,9 @@
   --cat-insurance-soft: #fcebb0;
   --cat-insurance-ink: #6e5100;
   --cat-insurance: #efcb5c;
+  --cat-finance-soft: #f5dcfa;
+  --cat-finance-ink: #7a2a8f;
+  --cat-finance: #d79be8;
   --cat-transport-soft: #d3f1ef;
   --cat-transport-ink: #1d6762;
   --cat-transport: #7fd0c9;
@@ -117,6 +120,9 @@
   --color-cat-insurance: var(--cat-insurance);
   --color-cat-insurance-soft: var(--cat-insurance-soft);
   --color-cat-insurance-ink: var(--cat-insurance-ink);
+  --color-cat-finance: var(--cat-finance);
+  --color-cat-finance-soft: var(--cat-finance-soft);
+  --color-cat-finance-ink: var(--cat-finance-ink);
   --color-cat-transport: var(--cat-transport);
   --color-cat-transport-soft: var(--cat-transport-soft);
   --color-cat-transport-ink: var(--cat-transport-ink);

@@ -154,6 +154,15 @@ const MERCHANTS: Record<Exclude<Category, 'Other'>, string[]> = {
     'GEICO', 'Progressive', 'State Farm', 'Allstate', 'Lemonade', 'Aetna',
     'Prudential', 'Aviva', 'AIG', 'Chubb',
   ],
+  Finance: [
+    // Investing / banking
+    'Zerodha', 'Groww', 'Upstox', 'Angel One', 'INDmoney', 'Kuvera',
+    'Smallcase', 'CRED', 'Bajaj Finserv', 'Robinhood', 'Coinbase',
+    'Binance', 'TradingView', 'Sarwa', 'PayPal', 'Wise', 'American Express',
+    'Amex', 'Tabby', 'Tamara',
+    // Budgeting / accounting
+    'YNAB', 'Monarch Money', 'Rocket Money', 'Copilot Money', 'QuickBooks', 'Xero',
+  ],
   Transport: [
     // Global
     'Uber', 'Uber One', 'Lyft', 'Bolt', 'Zipcar', 'Lime', 'Tesla',
@@ -206,6 +215,12 @@ const KEYWORDS: Record<Exclude<Category, 'Other'>, string[]> = {
     'term insurance', 'health insurance', 'medical insurance', 'car insurance',
     'motor insurance', 'bike insurance', 'home insurance', 'travel insurance',
     'renters insurance', 'takaful',
+  ],
+  Finance: [
+    'finance', 'loan', 'personal loan', 'education loan', 'student loan', 'emi',
+    'credit card', 'bank', 'bank fee', 'sip', 'mutual fund', 'mutual funds',
+    'investment', 'investments', 'brokerage', 'demat', 'ppf', 'nps',
+    'income tax', 'accountant', 'accounting',
   ],
   Transport: [
     'car', 'bike', 'scooter', 'car loan', 'bike loan', 'auto loan', 'car emi',
