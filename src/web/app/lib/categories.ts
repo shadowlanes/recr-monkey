@@ -9,11 +9,15 @@ export const CATEGORIES = [
   'Utilities',
   'Health',
   'Insurance',
+  'Finance',
   'Transport',
   'Other',
 ] as const;
 
 export type Category = (typeof CATEGORIES)[number];
+
+/** What a payment without a category counts as. */
+export const DEFAULT_CATEGORY: Category = 'Other';
 
 const CATEGORY_VAR: Record<string, string> = {
   Subscription: '--cat-subscription',
@@ -23,6 +27,7 @@ const CATEGORY_VAR: Record<string, string> = {
   Utilities: '--cat-utilities',
   Health: '--cat-health',
   Insurance: '--cat-insurance',
+  Finance: '--cat-finance',
   Transport: '--cat-transport',
   Other: '--cat-other',
   // Legacy categories from the pre-rewrite data map onto the new palette
@@ -34,7 +39,7 @@ const CATEGORY_VAR: Record<string, string> = {
 };
 
 function categoryVar(category: string | null): string {
-  return CATEGORY_VAR[category || 'Other'] || '--cat-other';
+  return CATEGORY_VAR[category || DEFAULT_CATEGORY] || '--cat-other';
 }
 
 /** Saturated-ish pastel for bars and dots. */
@@ -53,5 +58,5 @@ export function categoryInk(category: string | null): string {
 }
 
 export function categoryLabel(category: string | null): string {
-  return category || 'Uncategorized';
+  return category || DEFAULT_CATEGORY;
 }

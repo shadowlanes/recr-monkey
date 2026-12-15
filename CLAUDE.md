@@ -38,7 +38,8 @@ Two apps in one repo, deployed separately:
   is `ON DELETE SET NULL`: deleting a source detaches, never deletes payments.
 - `recurring_payments` — name, amount, **currency** (billing currency, kept
   native), frequency (`weekly|monthly|4weeks|quarterly|yearly`), nullable
-  `payment_source_id` and `category`, `start_date`, `kind`
+  `payment_source_id` and `category` (NULL counts and shows as Other; the form
+  always saves one), `start_date`, `kind`
   (`subscription|bill`) and `amount_type` (`fixed|variable`; only bills
   vary, the service forces subscriptions to `fixed`). `start_date` is the
   first charge date, or any past one. `end_date`: see "Ending a payment".

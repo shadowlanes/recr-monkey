@@ -411,33 +411,30 @@ export default function Overview() {
                       className="block min-w-2 rounded-full"
                       style={{
                         width: `${(amount / categoriesSum) * 100}%`,
-                        background: categoryColor(category === 'Uncategorized' ? null : category),
+                        background: categoryColor(category),
                       }}
                     />
                   ))}
                 </div>
                 <ul className="flex flex-col gap-1.5">
-                  {categories.map(([category, amount]) => {
-                    const key = category === 'Uncategorized' ? null : category;
-                    return (
-                      <li key={category} className="grid grid-cols-[34px_1fr_auto] items-center gap-3 py-1.5">
-                        <span
-                          aria-hidden
-                          className="w-[34px] h-[34px] rounded-xl flex items-center justify-center"
-                          style={{ background: categorySoft(key) }}
-                        >
-                          <span className="w-3 h-3 rounded-full" style={{ background: categoryColor(key) }} />
+                  {categories.map(([category, amount]) => (
+                    <li key={category} className="grid grid-cols-[34px_1fr_auto] items-center gap-3 py-1.5">
+                      <span
+                        aria-hidden
+                        className="w-[34px] h-[34px] rounded-xl flex items-center justify-center"
+                        style={{ background: categorySoft(category) }}
+                      >
+                        <span className="w-3 h-3 rounded-full" style={{ background: categoryColor(category) }} />
+                      </span>
+                      <span className="font-semibold text-[14.5px] min-w-0 truncate">
+                        {category}
+                        <span className="tnum font-medium text-muted text-[12.5px] ml-1.5">
+                          {Math.round((amount / categoriesSum) * 100)}%
                         </span>
-                        <span className="font-semibold text-[14.5px] min-w-0 truncate">
-                          {category}
-                          <span className="tnum font-medium text-muted text-[12.5px] ml-1.5">
-                            {Math.round((amount / categoriesSum) * 100)}%
-                          </span>
-                        </span>
-                        <span className="font-mono tnum text-sm">{formatMoney(amount, displayCurrency)}</span>
-                      </li>
-                    );
-                  })}
+                      </span>
+                      <span className="font-mono tnum text-sm">{formatMoney(amount, displayCurrency)}</span>
+                    </li>
+                  ))}
                 </ul>
               </div>
             </section>
