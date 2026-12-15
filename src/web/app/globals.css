@@ -51,6 +51,9 @@
   --cat-subscription-soft: #e4dcff;
   --cat-subscription-ink: #4b3cc4;
   --cat-subscription: #b3a5f5;
+  --cat-tech-soft: #e3f0c0;
+  --cat-tech-ink: #4a5f10;
+  --cat-tech: #b5d36b;
   --cat-utilities-soft: #cfe6fb;
   --cat-utilities-ink: #1f5a8a;
   --cat-utilities: #8ec3ee;
@@ -102,6 +105,9 @@
   --color-cat-subscription: var(--cat-subscription);
   --color-cat-subscription-soft: var(--cat-subscription-soft);
   --color-cat-subscription-ink: var(--cat-subscription-ink);
+  --color-cat-tech: var(--cat-tech);
+  --color-cat-tech-soft: var(--cat-tech-soft);
+  --color-cat-tech-ink: var(--cat-tech-ink);
   --color-cat-utilities: var(--cat-utilities);
   --color-cat-utilities-soft: var(--cat-utilities-soft);
   --color-cat-utilities-ink: var(--cat-utilities-ink);

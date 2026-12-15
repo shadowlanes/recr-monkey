@@ -3,6 +3,7 @@
 
 export const CATEGORIES = [
   'Subscription',
+  'Tech',
   'Entertainment',
   'Housing',
   'Utilities',
@@ -16,6 +17,7 @@ export type Category = (typeof CATEGORIES)[number];
 
 const CATEGORY_VAR: Record<string, string> = {
   Subscription: '--cat-subscription',
+  Tech: '--cat-tech',
   Entertainment: '--cat-entertainment',
   Housing: '--cat-housing',
   Utilities: '--cat-utilities',

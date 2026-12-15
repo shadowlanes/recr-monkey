@@ -9,7 +9,7 @@ import type { SubscriptionService } from '../services/SubscriptionService.ts';
 import { MCP_INSTRUCTIONS } from './instructions.ts';
 
 const CATEGORIES =
-  'Subscription, Entertainment, Housing, Utilities, Health, Insurance, Transport, Other';
+  'Subscription, Tech, Entertainment, Housing, Utilities, Health, Insurance, Transport, Other';
 
 const fields = {
   name: z.string().describe('What the payment is for, e.g. "Netflix"'),

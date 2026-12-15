@@ -39,7 +39,7 @@ const MERCHANTS: Record<Exclude<Category, 'Other'>, string[]> = {
     'Ubisoft+', 'Apple Arcade', 'Kindle Unlimited', 'Scribd', 'Patreon',
     'OnlyFans', 'Pratilipi',
   ],
-  Subscription: [
+  Tech: [
     // AI / dev / productivity software
     'ChatGPT', 'OpenAI', 'Claude', 'Anthropic', 'Gemini', 'Perplexity',
     'Midjourney', 'Cursor', 'GitHub', 'Copilot', 'JetBrains', 'Notion', 'Figma',
@@ -50,18 +50,21 @@ const MERCHANTS: Record<Exclude<Category, 'Other'>, string[]> = {
     'Surfshark', 'Proton', 'ProtonMail', 'Grammarly', 'Slack', 'Zoom',
     'Evernote', 'Todoist', 'Obsidian', 'Linear', 'Atlassian', 'Jira', 'Trello',
     'Calendly', 'Loom', 'Superhuman', 'Fastmail', 'Zoho', 'Tally',
-    'LinkedIn Premium', 'LinkedIn', 'Setapp', 'CleanMyMac', 'Raycast',
+    'Setapp', 'CleanMyMac', 'Raycast',
     // Hosting / infra
     'AWS', 'Amazon Web Services', 'Google Cloud', 'Azure', 'DigitalOcean',
     'Vercel', 'Netlify', 'Cloudflare', 'Heroku', 'Hetzner', 'Linode',
     'Supabase', 'GoDaddy', 'Namecheap', 'Hostinger', 'Bluehost', 'Squarespace',
-    'Wix', 'WordPress', 'Shopify', 'Substack', 'Medium', 'Mailchimp',
+    'Wix', 'WordPress', 'Shopify', 'Mailchimp',
+  ],
+  Subscription: [
     // Learning
     'Duolingo', 'Coursera', 'Udemy', 'edX', 'Skillshare', 'MasterClass',
     'Brilliant', 'Blinkist', 'Byjus', "Byju's", 'Unacademy', 'Physics Wallah',
     'PhysicsWallah', 'Vedantu', 'upGrad', 'Simplilearn', 'Scaler', 'Testbook',
     'Great Learning', 'Babbel', 'Khan Academy',
-    // News
+    // News / networks
+    'LinkedIn Premium', 'LinkedIn', 'Substack', 'Medium',
     'New York Times', 'NYTimes', 'Washington Post', 'The Economist', 'WSJ',
     'Wall Street Journal', 'Financial Times', 'Bloomberg', 'The Atlantic',
     'Times of India', 'TOI Plus', 'The Hindu', 'Hindustan Times',
@@ -171,9 +174,12 @@ const KEYWORDS: Record<Exclude<Category, 'Other'>, string[]> = {
     'streaming', 'ott', 'movies', 'movie', 'music', 'cinema', 'gaming', 'game',
     'tv', 'cable', 'dth', 'podcast', 'audiobook', 'comics',
   ],
-  Subscription: [
+  Tech: [
     'software', 'saas', 'app', 'cloud storage', 'storage', 'vpn', 'domain',
-    'hosting', 'newsletter', 'newspaper', 'magazine', 'news', 'course',
+    'hosting',
+  ],
+  Subscription: [
+    'newsletter', 'newspaper', 'magazine', 'news', 'course',
     'tuition', 'tutor', 'coaching', 'school fees', 'college fees', 'membership',
     'license', 'licence', 'plan',
   ],
