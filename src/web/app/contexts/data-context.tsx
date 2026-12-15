@@ -8,7 +8,7 @@ import { RecurringPayment, PaymentSource, BillAmount } from '../types';
 interface DataContextType {
   recurringPayments: RecurringPayment[];
   paymentSources: PaymentSource[];
-  // Posted bills of variable bills, newest due date first.
+  // Posted bills and fixed payments' recorded charges, newest first.
   bills: BillAmount[];
   isLoading: boolean;
   error: string | null;
@@ -153,7 +153,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             payment.id === paymentId ? data : payment
           )
         );
-        await reloadBillsFor(data);
+        await reloadBills();
         return data;
       }
       return null;
@@ -183,7 +183,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       
       if (data) {
         setRecurringPayments([...recurringPayments, data]);
-        await reloadBillsFor(data);
+        await reloadBills();
         return data;
       }
       return null;
@@ -213,9 +213,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // Saving a variable bill records or corrects its latest bill server-side.
-  const reloadBillsFor = async (payment: RecurringPayment) => {
-    if (payment.amount_type !== 'variable') return;
+  // Saving a payment can record or correct its bills and charges server-side.
+  const reloadBills = async () => {
     try {
       setBills(await api.getBills());
     } catch (error: unknown) {

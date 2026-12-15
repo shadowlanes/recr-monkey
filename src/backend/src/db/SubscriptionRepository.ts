@@ -4,6 +4,9 @@ import type { CreatedVia, Subscription, SubscriptionFields } from '../domain/typ
 const COLUMNS =
   'id, user_id, name, amount, currency, frequency, payment_source_id, start_date, category, kind, amount_type, created_via, created_at';
 
+/** A fixed payment and the last day its charges are recorded for (null: none yet). */
+export type BehindSubscription = Subscription & { charges_through: string | null };
+
 /** recurring_payments rows. Every query is scoped to the owning user. */
 export class SubscriptionRepository {
   readonly #pool: pg.Pool;
@@ -62,6 +65,24 @@ export class SubscriptionRepository {
       [amount, id, userId],
     );
     return rows[0] ?? null;
+  }
+
+  /** Fixed payments whose charges are not recorded up to `through` (YYYY-MM-DD) yet. */
+  async listBehind(userId: string, through: string): Promise<BehindSubscription[]> {
+    const { rows } = await this.#pool.query<BehindSubscription>(
+      `SELECT ${COLUMNS}, charges_through FROM recurring_payments
+       WHERE user_id = $1 AND amount_type = 'fixed'
+         AND (charges_through IS NULL OR charges_through < $2)`,
+      [userId, through],
+    );
+    return rows;
+  }
+
+  async setChargesThrough(userId: string, id: string, through: string): Promise<void> {
+    await this.#pool.query(
+      'UPDATE recurring_payments SET charges_through = $1 WHERE id = $2 AND user_id = $3',
+      [through, id, userId],
+    );
   }
 
   async delete(userId: string, id: string): Promise<boolean> {

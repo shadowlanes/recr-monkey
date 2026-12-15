@@ -64,7 +64,7 @@ function emptyForm(): FormState {
     frequency: 'monthly',
     category: '',
     sourceId: '',
-    startDate: formatDateOnly(new Date()),
+    startDate: '',
     kind: 'subscription',
     amountType: 'fixed',
   };
@@ -143,6 +143,19 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
 
   const isBill = form.kind === 'bill';
   const isVariable = isBill && form.amountType === 'variable';
+  // Only a new bill starts at its latest bill; an existing one keeps its own history.
+  const datedByLatestBill = isVariable && !editing;
+  // What an empty date means when adding.
+  const today = new Date();
+  const defaultStart = datedByLatestBill ? formatDateOnly(today) : `${today.getFullYear()}-01-01`;
+  let dateHint = `Not sure? Any past charge date works. Leave it empty to use 1 January ${today.getFullYear()}.`;
+  if (datedByLatestBill) {
+    dateHint = 'Leave it empty if it is due today. Future charges are projected from this date.';
+  } else if (editing) {
+    dateHint = isVariable
+      ? 'Future charges are projected from this date. Your posted bills stay as they are.'
+      : 'If you change this, charges before the new date are removed and this year’s are redone from it.';
+  }
   const editingVariable = payment?.kind === 'bill' && payment.amount_type === 'variable';
   const autoCategory = !categoryTouched && form.category ? form.category : null;
 
@@ -162,7 +175,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       currency: form.currency,
       frequency: form.frequency,
       payment_source_id: form.sourceId || null,
-      start_date: form.startDate,
+      start_date: form.startDate || defaultStart,
       category: form.category || null,
       kind: form.kind,
       // Only bills vary.
@@ -333,17 +346,16 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       </Field>
 
       <Field
-        // Only a new bill starts at its latest bill; an existing one keeps its own history.
-        label={isVariable && !editing ? 'Latest bill due on' : 'First / next charge date'}
+        label={datedByLatestBill ? 'Latest bill due on' : 'First charge date'}
         htmlFor={`${formId}-date`}
-        hint="Future charges are projected from this date."
+        hint={dateHint}
       >
         <Input
           id={`${formId}-date`}
           type="date"
           value={form.startDate}
           onChange={(e) => set({ startDate: e.target.value })}
-          required
+          required={editing}
         />
       </Field>
 

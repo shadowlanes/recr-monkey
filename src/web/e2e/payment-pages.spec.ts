@@ -30,6 +30,7 @@ test.describe('add and edit pages', () => {
     await form.getByLabel('Amount').fill('20');
     await form.getByLabel('Currency').selectOption('USD');
     await form.getByRole('radio', { name: 'Yearly' }).click();
+    await form.getByLabel('First charge date').fill('2027-02-10');
     await form.getByRole('button', { name: 'Add subscription' }).click();
 
     // Back where it started, with a notice.
@@ -62,6 +63,7 @@ test.describe('add and edit pages', () => {
 
     await headerAdd(page).click();
     const form = newPaymentForm(page);
+    await expect(form).toContainText('Not sure? Any past charge date works. Leave it empty to use 1 January 2027.');
     await form.getByLabel('Name').fill('Property tax');
     await form.getByLabel('Amount').fill('3000');
     await form.getByLabel('Currency').selectOption('INR');
@@ -74,8 +76,9 @@ test.describe('add and edit pages', () => {
     await expect(row).toContainText('₹1,000');
     await expect(page.locator('tfoot')).toContainText('₹1,000 /mo');
 
+    // No date given: 1 January this year.
     const [saved] = await user.payments();
-    expect(saved).toMatchObject({ name: 'Property tax', frequency: 'quarterly' });
+    expect(saved).toMatchObject({ name: 'Property tax', frequency: 'quarterly', start_date: '2027-01-01' });
   });
 
   test('Cancel goes back without saving', async ({ page, user }) => {
@@ -211,6 +214,64 @@ test.describe('add and edit pages', () => {
     await expect(row).toContainText('₹7,788');
     await expect(row).toContainText('/yr');
     await expect(row).toContainText('₹649'); // 7788 / 12 per month
+  });
+
+  test('shows the last and next charge, and past charges can be removed', async ({ page, user }) => {
+    // The backend records charges by its own (real) clock: start 8 days ago,
+    // weekly, so two have passed (fewer in the first days of January).
+    const start = new Date();
+    start.setDate(start.getDate() - 8);
+    const { id } = await user.addPayment({
+      name: 'Veg box',
+      amount: 450,
+      currency: 'INR',
+      frequency: 'weekly',
+      start_date: start.toLocaleDateString('en-CA'),
+    });
+    const recorded = await user.bills();
+    expect(recorded.map((charge) => Number(charge.amount))).toEqual([450, 450]);
+
+    await gotoDashboard(page, `/dashboard/payment?id=${id}`);
+    const term = (name: RegExp) => page.locator('dl > div').filter({ has: page.locator('dt', { hasText: name }) });
+    await expect(term(/^Last charge · /)).toContainText('₹450');
+    await expect(term(/^Next charge · /)).toContainText('₹450');
+
+    await expect(detailsForm(page)).toContainText('charges before the new date are removed');
+    const past = page.getByRole('region', { name: 'Past charges' });
+    await expect(past.getByRole('listitem')).toHaveCount(2);
+    await past.getByRole('button', { name: /^Remove the .* charge$/ }).first().click();
+    await past.getByRole('button', { name: /^Confirm removing the .* charge$/ }).click();
+    await expect(past.getByRole('listitem')).toHaveCount(1);
+
+    // It stays removed, and the price is untouched.
+    await page.reload();
+    await expect(past.getByRole('listitem')).toHaveCount(1);
+    expect((await user.bills()).map((charge) => charge.id)).toEqual([recorded[1].id]);
+    expect(Number((await user.payments())[0].amount)).toBe(450);
+  });
+
+  test('changing the first charge date redoes the past charges', async ({ page, user }) => {
+    // Real clock, as above: weekly from 8 days ago, then corrected to yesterday.
+    const daysAgo = (days: number) => {
+      const date = new Date();
+      date.setDate(date.getDate() - days);
+      return date.toLocaleDateString('en-CA');
+    };
+    const { id } = await user.addPayment({
+      name: 'Veg box',
+      amount: 450,
+      currency: 'INR',
+      frequency: 'weekly',
+      start_date: daysAgo(8),
+    });
+    await gotoDashboard(page, `/dashboard/payment?id=${id}`);
+    const past = page.getByRole('region', { name: 'Past charges' });
+    await expect(past.getByRole('listitem')).toHaveCount(2);
+
+    await detailsForm(page).getByLabel('First charge date').fill(daysAgo(1));
+    await saveDetails(page);
+    await expect(past.getByRole('listitem')).toHaveCount(1);
+    expect((await user.bills()).map((charge) => charge.due_date)).toEqual([daysAgo(1)]);
   });
 
   test('deletes a subscription after a second confirming click', async ({ page, user }) => {

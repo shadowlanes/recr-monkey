@@ -1,4 +1,4 @@
-import { billOn, billYear, chargeDatesInYear, monthlyEquivalent, AmountType } from '../bills';
+import { billOn, billYear, chargeDatesBetween, chargeDatesInYear, monthlyEquivalent, AmountType } from '../bills';
 import { Frequency } from '../money';
 import { formatDateOnly } from '../upcoming';
 
@@ -10,6 +10,13 @@ const payment = (
   amount = 100,
   amount_type: AmountType = 'variable',
 ) => ({ start_date, frequency, amount, amount_type });
+
+describe('chargeDatesBetween', () => {
+  it('includes both ends and is empty for an empty range', () => {
+    expect(days(chargeDatesBetween(payment('2027-05-31', 'monthly'), new Date(2027, 1, 28), new Date(2027, 3, 29)))).toEqual(['2027-02-28', '2027-03-31']);
+    expect(days(chargeDatesBetween(payment('2027-05-31', 'monthly'), new Date(2027, 1, 2), new Date(2027, 1, 1)))).toEqual([]);
+  });
+});
 
 describe('chargeDatesInYear', () => {
   it('lists a monthly payment once a month', () => {

@@ -31,7 +31,8 @@ export interface RecurringPayment {
   created_at?: string;
 }
 
-// One posted bill of a variable bill, in the payment's billing currency.
+// One charge, in the payment's billing currency: a posted bill of a variable
+// bill, or a past charge of a fixed payment (the backend records those).
 export interface BillAmount {
   id: string;
   user_id: string;

@@ -5,7 +5,7 @@ import { OAuthTokenVerifier } from './auth/OAuthTokenVerifier.ts';
 import { PrincipalResolver } from './auth/PrincipalResolver.ts';
 import type { AppConfig } from './config/AppConfig.ts';
 import { ApiKeyRepository } from './db/ApiKeyRepository.ts';
-import { BillRepository } from './db/BillRepository.ts';
+import { ChargeRepository } from './db/ChargeRepository.ts';
 import { Database } from './db/Database.ts';
 import { MigrationRunner } from './db/MigrationRunner.ts';
 import { OAuthRepository } from './db/OAuthRepository.ts';
@@ -59,7 +59,7 @@ export class Application {
     const preferencesRepository = new PreferencesRepository(pool);
     const subscriptionRepository = new SubscriptionRepository(pool);
     this.rates = new RatesService();
-    this.bills = new BillService(new BillRepository(pool), subscriptionRepository);
+    this.bills = new BillService(new ChargeRepository(pool), subscriptionRepository);
     this.subscriptions = new SubscriptionService(
       subscriptionRepository,
       sourceRepository,

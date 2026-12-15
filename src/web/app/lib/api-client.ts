@@ -251,7 +251,7 @@ export const api = {
     await request(`/api/recurring-payments/${id}`, 'Failed to delete subscription', { method: 'DELETE' });
   },
 
-  // Posted bills of variable bills, newest due date first. Posting or
+  // Posted bills and fixed payments' recorded charges, newest first. Posting or
   // deleting one also returns the payment, its amount synced to the latest bill.
   getBills: () => list<BillAmount>('/api/bills', 'Failed to load bills'),
 

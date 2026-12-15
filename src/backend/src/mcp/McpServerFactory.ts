@@ -2,7 +2,6 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Principal } from '../domain/types.ts';
-import { formatDateOnly } from '../lib/upcoming.ts';
 import type { BillService } from '../services/BillService.ts';
 import type { PaymentSourceService } from '../services/PaymentSourceService.ts';
 import { ServiceError } from '../services/ServiceError.ts';
@@ -18,7 +17,7 @@ const fields = {
   currency: z.string().describe('3-letter ISO currency code, e.g. INR, USD, AED'),
   start_date: z
     .string()
-    .describe('YYYY-MM-DD. First or most recent charge date; anchors future charge dates'),
+    .describe('YYYY-MM-DD. First charge date (any past charge date works if unknown); anchors charge dates'),
   category: z.string().nullable().describe(`One of: ${CATEGORIES}. null clears it`),
   payment_source_id: z
     .string()
@@ -116,9 +115,9 @@ export class McpServerFactory {
     server.registerTool(
       'list_bills',
       {
-        title: 'List posted bills',
+        title: 'List bills and past charges',
         description:
-          'List the posted bills of bills whose amount varies (amount_type variable), newest due date first, in their billing currency. Optionally for one subscription id and/or one calendar year.',
+          'List charges, newest first, in their billing currency: the posted bills of variable bills, and the past charges of every fixed subscription or bill, recorded automatically once their date passes (earliest: January 2026). Optionally for one subscription id and/or one calendar year.',
         inputSchema: {
           payment_id: fields.id.optional(),
           year: z.number().int().min(2000).max(2100).optional().describe('Calendar year, e.g. 2027'),
@@ -135,7 +134,7 @@ export class McpServerFactory {
       'add_subscription',
       {
         title: 'Add subscription',
-        description: `Add a recurring payment: a subscription, or a bill (kind bill) for utilities and the like. amount is in the billing currency (3-letter ISO code such as INR, USD, AED). frequency is weekly, monthly, quarterly or yearly. start_date (YYYY-MM-DD) is the first or most recent charge date and anchors future charge dates; it defaults to today. category is optional, one of: ${CATEGORIES}. A bill whose amount changes with usage is amount_type variable: give its latest bill as amount and its due date as start_date.`,
+        description: `Add a recurring payment: a subscription, or a bill (kind bill) for utilities and the like. amount is in the billing currency (3-letter ISO code such as INR, USD, AED). frequency is weekly, monthly, quarterly or yearly. start_date (YYYY-MM-DD) is the first charge date and anchors the others; any past charge date works if the first is unknown. Past charges this year are recorded from it. Left out, it is 1 January this year (today for a variable bill). category is optional, one of: ${CATEGORIES}. A bill whose amount changes with usage is amount_type variable: give its latest bill as amount and its due date as start_date.`,
         inputSchema: {
           name: fields.name,
           amount: fields.amount,
@@ -155,7 +154,7 @@ export class McpServerFactory {
           this.#withoutOwner(
             await this.#subscriptions.create(
               userId,
-              { ...input, start_date: input.start_date ?? formatDateOnly(new Date()) },
+              input,
               'mcp',
             ),
           ),

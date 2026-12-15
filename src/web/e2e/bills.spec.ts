@@ -177,6 +177,7 @@ test.describe('bills', () => {
     await expect(page.getByRole('heading', { name: 'Gas', level: 1 })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Overview' }).last()).toHaveAttribute('href', '/dashboard');
     await expect(page.getByText('estimate from your last bill')).toBeVisible();
+    await expect(page.locator('dl > div').filter({ hasText: /^Last charge/ })).toContainText('9 FebAED 100');
 
     const stats = page.getByRole('region', { name: 'Last 12 months' });
     await expect(stats).toContainText('Last billAED 100');
@@ -293,7 +294,6 @@ test.describe('bills', () => {
 
     const [saved] = await user.payments();
     expect(saved).toMatchObject({ name: 'Netflix', kind: 'subscription', amount_type: 'fixed' });
-    expect(await user.bills()).toEqual([]);
   });
 
   test('editing a variable bill corrects its latest bill', async ({ page, user }) => {
@@ -305,7 +305,7 @@ test.describe('bills', () => {
     await expect(form.getByRole('radio', { name: /^Varies/ })).toBeChecked();
     await expect(form.getByLabel('Latest bill amount')).toHaveValue('100');
     // The date is still where the bill started, not its latest bill.
-    await expect(form.getByLabel('First / next charge date')).toHaveValue('2027-01-09');
+    await expect(form.getByLabel('First charge date')).toHaveValue('2027-01-09');
     await expect(form.getByLabel('Latest bill due on')).toHaveCount(0);
     await expect(form).toContainText('To add a new bill, use Post a bill on this page.');
     await form.getByLabel('Latest bill amount').fill('104');

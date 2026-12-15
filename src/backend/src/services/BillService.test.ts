@@ -1,11 +1,11 @@
 import { describe, it, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import type { BillRepository } from '../db/BillRepository.ts';
+import type { ChargeRepository } from '../db/ChargeRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
 import type { SubscriptionFields } from '../domain/types.ts';
 import { BillService } from './BillService.ts';
 import { ServiceError } from './ServiceError.ts';
-import { MemoryBills, MemorySubscriptions } from './testing/MemoryRepositories.ts';
+import { MemoryCharges, MemorySubscriptions } from './testing/MemoryRepositories.ts';
 
 const USER = 'user-1';
 const OTHER_USER = 'user-2';
@@ -24,15 +24,15 @@ const gas: SubscriptionFields = {
 
 describe('BillService', () => {
   let subscriptions: MemorySubscriptions;
-  let bills: MemoryBills;
+  let bills: MemoryCharges;
   let service: BillService;
   let gasId: string;
 
   beforeEach(async () => {
     subscriptions = new MemorySubscriptions();
-    bills = new MemoryBills();
+    bills = new MemoryCharges();
     service = new BillService(
-      bills as unknown as BillRepository,
+      bills as unknown as ChargeRepository,
       subscriptions as unknown as SubscriptionRepository,
     );
     const created = await subscriptions.create(USER, gas, 'web');

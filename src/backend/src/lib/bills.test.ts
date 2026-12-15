@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { billOn, billYear, chargeDatesInYear, monthlyEquivalent } from './bills.ts';
+import { billOn, billYear, chargeDatesBetween, chargeDatesInYear, monthlyEquivalent } from './bills.ts';
 import type { AmountType } from './bills.ts';
 import type { Frequency } from './money.ts';
 import { formatDateOnly } from './upcoming.ts';
@@ -13,6 +13,13 @@ const payment = (
   amount = 100,
   amount_type: AmountType = 'variable',
 ) => ({ start_date, frequency, amount, amount_type });
+
+describe('chargeDatesBetween', () => {
+  it('includes both ends and is empty for an empty range', () => {
+    assert.deepEqual(days(chargeDatesBetween(payment('2027-05-31', 'monthly'), new Date(2027, 1, 28), new Date(2027, 3, 29))), ['2027-02-28', '2027-03-31']);
+    assert.deepEqual(days(chargeDatesBetween(payment('2027-05-31', 'monthly'), new Date(2027, 1, 2), new Date(2027, 1, 1))), []);
+  });
+});
 
 describe('chargeDatesInYear', () => {
   it('lists a monthly payment once a month', () => {

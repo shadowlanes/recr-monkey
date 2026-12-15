@@ -1,10 +1,12 @@
 // In-memory stand-ins for the repositories, for service unit tests.
-import type { BillFilter } from '../../db/BillRepository.ts';
-import type { BillAmount, CreatedVia, Subscription, SubscriptionFields } from '../../domain/types.ts';
+import type { ChargeFilter, NewCharge } from '../../db/ChargeRepository.ts';
+import type { Charge, CreatedVia, Subscription, SubscriptionFields } from '../../domain/types.ts';
 
 /** recurring_payments */
 export class MemorySubscriptions {
   readonly rows: Subscription[] = [];
+  /** charges_through by subscription id; absent is NULL. */
+  readonly chargesThrough = new Map<string, string>();
   #nextId = 1;
 
   async list(userId: string) {
@@ -41,6 +43,17 @@ export class MemorySubscriptions {
     return row;
   }
 
+  async listBehind(userId: string, through: string) {
+    return this.rows
+      .filter((row) => row.user_id === userId && row.amount_type === 'fixed')
+      .map((row) => ({ ...row, charges_through: this.chargesThrough.get(row.id) ?? null }))
+      .filter((row) => row.charges_through === null || row.charges_through < through);
+  }
+
+  async setChargesThrough(_userId: string, id: string, through: string) {
+    this.chargesThrough.set(id, through);
+  }
+
   async delete(userId: string, id: string) {
     const index = this.rows.findIndex((row) => row.user_id === userId && row.id === id);
     if (index < 0) return false;
@@ -49,12 +62,12 @@ export class MemorySubscriptions {
   }
 }
 
-/** bill_amounts */
-export class MemoryBills {
-  readonly rows: BillAmount[] = [];
+/** charges */
+export class MemoryCharges {
+  readonly rows: Charge[] = [];
   #nextId = 1;
 
-  async list(userId: string, filter: BillFilter = {}) {
+  async list(userId: string, filter: ChargeFilter = {}) {
     return this.rows
       .filter(
         (row) =>
@@ -72,7 +85,7 @@ export class MemoryBills {
       existing.amount = amount;
       return existing;
     }
-    const row: BillAmount = {
+    const row: Charge = {
       id: `bill-${this.#nextId++}`,
       user_id: userId,
       payment_id: paymentId,
@@ -82,6 +95,21 @@ export class MemoryBills {
     };
     this.rows.push(row);
     return row;
+  }
+
+  async addMissing(userId: string, paymentId: string, charges: NewCharge[]) {
+    for (const { due_date, amount } of charges) {
+      if (this.rows.some((row) => row.payment_id === paymentId && row.due_date === due_date)) continue;
+      await this.upsert(userId, paymentId, due_date, amount);
+    }
+  }
+
+  async clear(userId: string, paymentId: string, before: string, from: string) {
+    const cleared = (await this.list(userId, { paymentId })).filter(
+      (row) => row.due_date < before || row.due_date >= from,
+    );
+    for (const { id } of cleared) await this.delete(userId, id);
+    return cleared.reverse();
   }
 
   async latest(userId: string, paymentId: string) {
