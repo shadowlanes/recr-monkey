@@ -230,7 +230,8 @@ const KEYWORDS: Record<Exclude<Category, 'Other'>, string[]> = {
   ],
 };
 
-function normalize(text: string): string {
+/** Lowercase words separated by single spaces; shared with brands.ts. */
+export function normalize(text: string): string {
   return text
     .toLowerCase()
     .replace(/&/g, ' and ')

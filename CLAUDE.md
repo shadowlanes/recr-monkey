@@ -215,9 +215,12 @@ members; avoid free functions and static methods. The one exception is
   the envelope, turns non-JSON error pages into readable errors); add new
   endpoints with its helpers (`list`, `requireData`, `saved`), not raw fetch.
 - `lib/categories.ts` — category list + token-based colors.
+- `lib/brands.ts` — payment name → logo file in `public/logos/` (no match: the
+  name's initial). Add a logo by hand: drop the file there and add its line to
+  `BRAND_LOGOS`; a unit test keeps the two in step.
 - `e2e/` — Playwright suite (see "E2E tests").
 - `components/ui/` — Button (+ `buttonClass` for links), Field/Input/Select,
-  ChipGroup, DateTile, EmptyState, InlinePanel, SaveBar, Notice
+  ChipGroup, DateTile, BrandIcon (a payment's logo or initial), EmptyState, InlinePanel, SaveBar, Notice
   (`useNotice().notify/highlight`). Build screens from these; don't
   hand-roll buttons.
   `Select` is a native `<select>`: its open list is styled by the `.select`
