@@ -11,6 +11,7 @@ import { billOn, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills
 import { groupBills } from '../lib/bill-groups';
 import { hasEnded, upcomingCharges, startOfDay } from '../lib/upcoming';
 import { categoryColor, categoryInk, categoryLabel, categorySoft } from '../lib/categories';
+import BrandIcon from '../components/ui/brand-icon';
 import DateTile from '../components/ui/date-tile';
 import EmptyState from '../components/ui/empty-state';
 import Button, { buttonClass } from '../components/ui/button';
@@ -314,9 +315,17 @@ export default function Overview() {
                     <div className="flex items-center rounded-[20px] hover:bg-hover transition-colors">
                       <Link
                         href={paymentHref(charge.payment.id, '/dashboard')}
-                        className="flex-1 min-w-0 grid grid-cols-[56px_1fr_auto] items-center gap-4 px-3.5 py-2.5 rounded-[20px] text-left max-sm:gap-3"
+                        className="flex-1 min-w-0 grid grid-cols-[auto_1fr_auto] items-center gap-4 px-3.5 py-2.5 rounded-[20px] text-left max-sm:gap-3"
                       >
-                        <DateTile date={charge.date} highlight={isToday} category={charge.payment.category} />
+                        {/* On phones the logo is a badge on the date, leaving the width to the name. */}
+                        <span className="relative flex items-center gap-4">
+                          <DateTile date={charge.date} highlight={isToday} category={charge.payment.category} />
+                          <BrandIcon
+                            name={charge.payment.name}
+                            category={charge.payment.category}
+                            className="max-sm:absolute max-sm:-top-2 max-sm:-right-2.5 max-sm:w-6 max-sm:h-6 max-sm:rounded-[8px] max-sm:text-xs max-sm:ring-2 max-sm:ring-surface"
+                          />
+                        </span>
                         <span className="min-w-0">
                           <span className="block font-bold text-[15.5px] truncate">{charge.payment.name}</span>
                           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[12.5px] text-muted">
@@ -462,8 +471,11 @@ export default function Overview() {
                     return (
                       <li
                         key={payment.id}
-                        className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 py-2.5 border-b border-line"
+                        className="grid grid-cols-[auto_1fr_auto] gap-x-3 gap-y-0.5 py-2.5 border-b border-line"
                       >
+                        <span className="row-span-2 self-center flex">
+                          <BrandIcon name={payment.name} category={payment.category} />
+                        </span>
                         <span className="font-bold text-[14.5px] min-w-0 truncate">{payment.name}</span>
                         <span className="font-mono tnum text-sm text-right">{formatMoney(total, displayCurrency)}</span>
                         <span className="text-[12.5px] text-muted">{detail}</span>

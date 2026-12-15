@@ -7,6 +7,7 @@ import { useData } from '../../contexts/data-context';
 import { RecurringPayment } from '../../types';
 import { formatMoney, FREQUENCY_LABEL } from '../../lib/money';
 import { billOn, isVariable } from '../../lib/bills';
+import BrandIcon from '../../components/ui/brand-icon';
 import { categoryInk, categoryLabel, categorySoft } from '../../lib/categories';
 import { formatDateOnly, hasEnded, nextCharge, parseDateOnly, startOfDay } from '../../lib/upcoming';
 import Button, { buttonClass } from '../../components/ui/button';
@@ -106,9 +107,12 @@ function PaymentPage() {
               </span>
             )}
           </div>
-          <h1 className="font-display font-extrabold text-[clamp(32px,5vw,44px)] leading-[1.05] tracking-[-0.03em] break-words">
-            {payment.name}
-          </h1>
+          <div className="flex items-center gap-4">
+            <BrandIcon name={payment.name} category={payment.category} size="lg" />
+            <h1 className="min-w-0 font-display font-extrabold text-[clamp(32px,5vw,44px)] leading-[1.05] tracking-[-0.03em] break-words">
+              {payment.name}
+            </h1>
+          </div>
           {source && (
             <p className="text-sm text-muted mt-2">
               Paid from {source.name} <span className="font-mono tnum">···{source.identifier}</span>

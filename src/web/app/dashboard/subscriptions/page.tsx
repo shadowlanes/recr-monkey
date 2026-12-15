@@ -11,6 +11,7 @@ import { convert, formatMoney, FREQUENCY_SHORT } from '../../lib/money';
 import { isVariable, monthlyEquivalent } from '../../lib/bills';
 import { groupBills } from '../../lib/bill-groups';
 import { hasEnded, nextCharge, parseDateOnly, startOfDay } from '../../lib/upcoming';
+import BrandIcon from '../../components/ui/brand-icon';
 import { categoryInk, categoryLabel, categorySoft } from '../../lib/categories';
 import EmptyState from '../../components/ui/empty-state';
 import { buttonClass } from '../../components/ui/button';
@@ -165,16 +166,20 @@ export default function Subscriptions() {
                   }`}
                 >
                   <td className="px-4 py-3 text-sm font-semibold">
-                    <Link href={paymentHref(payment.id, FROM)} className="hover:text-accent">
+                    <Link
+                      href={paymentHref(payment.id, FROM)}
+                      className="inline-flex align-middle items-center gap-2.5 hover:text-accent"
+                    >
+                      <BrandIcon name={payment.name} category={payment.category} size="sm" />
                       {payment.name}
                     </Link>
                     {payment.kind === 'bill' && (
-                      <span className="ml-2 rounded-full border-[1.5px] border-line px-2 py-px text-[11px] font-semibold text-ink-soft whitespace-nowrap">
+                      <span className="ml-2 align-middle rounded-full border-[1.5px] border-line px-2 py-px text-[11px] font-semibold text-ink-soft whitespace-nowrap">
                         bill · {isVariable(payment) ? 'varies' : 'fixed'}
                       </span>
                     )}
                     {payment.end_date && (
-                      <span className="ml-2 rounded-full bg-note px-2 py-0.5 text-[11px] font-semibold text-note-ink whitespace-nowrap">
+                      <span className="ml-2 align-middle rounded-full bg-note px-2 py-0.5 text-[11px] font-semibold text-note-ink whitespace-nowrap">
                         ends {endOf(payment).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                       </span>
                     )}
@@ -239,9 +244,12 @@ export default function Subscriptions() {
               <li key={payment.id} className="border-b border-line last:border-b-0">
                 <Link
                   href={paymentHref(payment.id, FROM)}
-                  className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 py-3 text-sm hover:text-accent"
+                  className="flex flex-wrap items-center gap-x-4 gap-y-0.5 py-3 text-sm hover:text-accent"
                 >
-                  <span className="flex-1 min-w-[140px] font-semibold">{payment.name}</span>
+                  <span className="flex-1 min-w-[140px] flex items-center gap-2.5 font-semibold">
+                    <BrandIcon name={payment.name} category={payment.category} size="sm" />
+                    {payment.name}
+                  </span>
                   <span className="font-mono tnum text-muted">
                     {formatMoney(payment.amount, payment.currency)}
                     <span className="text-[11px] font-sans font-medium"> /{FREQUENCY_SHORT[payment.frequency]}</span>
