@@ -2,8 +2,8 @@
 //
 // To add a logo: drop a square file in `public/logos/` and add a line here.
 // - SVG (preferred): shown with a margin on a white tile. Most are from Simple
-//   Icons (CC0), filled with each brand's color; Cricbuzz, DEWA, du and
-//   Splitwise are made from the brands' own logos.
+//   Icons (CC0), filled with each brand's color; Cricbuzz, DEWA, du,
+//   Emirates Post and Splitwise are made from the brands' own logos.
 // - PNG: fills the whole tile, so it needs its own background (128px is
 //   plenty). Only LIC, whose emblem (licindia.in) is too small to trace.
 //
@@ -34,6 +34,7 @@ export const BRAND_LOGOS: Record<string, string[]> = {
   'dropbox.svg': ['Dropbox'],
   'du.svg': ['du'],
   'duolingo.svg': ['Duolingo'],
+  'emiratespost.svg': ['Emirates Post'],
   'expressvpn.svg': ['ExpressVPN', 'Express VPN'],
   'figma.svg': ['Figma'],
   'github.svg': ['GitHub'],
