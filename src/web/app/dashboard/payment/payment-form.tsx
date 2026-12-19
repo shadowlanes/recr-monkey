@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useData } from '../../contexts/data-context';
 import { RecurringPayment } from '../../types';
 import { Frequency, SUPPORTED_CURRENCIES, FREQUENCY_LABEL } from '../../lib/money';
-import { AmountType, PaymentKind } from '../../lib/bills';
+import { AmountType, PaymentKind, isPaidByHand } from '../../lib/bills';
 import { CATEGORIES, DEFAULT_CATEGORY, categoryColor } from '../../lib/categories';
 import { suggestCategory } from '../../lib/autoCategory';
 import { formatDateOnly } from '../../lib/upcoming';
@@ -39,6 +39,7 @@ interface FormState {
   startDate: string;
   kind: PaymentKind;
   amountType: AmountType;
+  autopay: boolean;
 }
 
 function toForm(payment: RecurringPayment): FormState {
@@ -52,6 +53,7 @@ function toForm(payment: RecurringPayment): FormState {
     startDate: payment.start_date.slice(0, 10),
     kind: payment.kind,
     amountType: payment.amount_type,
+    autopay: !isPaidByHand(payment),
   };
 }
 
@@ -67,6 +69,7 @@ function emptyForm(): FormState {
     startDate: '',
     kind: 'subscription',
     amountType: 'fixed',
+    autopay: true,
   };
 }
 
@@ -76,12 +79,69 @@ const sameForm = (a: FormState, b: FormState) =>
 const KIND_OPTIONS: { value: PaymentKind; label: string }[] = [
   { value: 'subscription', label: 'Subscription' },
   { value: 'bill', label: 'Bill' },
+  { value: 'transfer', label: 'Transfer' },
+];
+
+const KIND_HINT: Partial<Record<PaymentKind, string>> = {
+  transfer: 'A credit card repayment, or moving money to savings. It is listed when due, but never counted as spending.',
+};
+
+const PAYERS: { value: 'me' | 'auto'; label: string; description: string }[] = [
+  { value: 'me', label: 'I pay it', description: 'It stays on your list until you mark it paid.' },
+  { value: 'auto', label: 'Autopay', description: 'It charges itself. Listed only so you know.' },
 ];
 
 const AMOUNT_TYPES: { value: AmountType; label: string; description: string }[] = [
   { value: 'fixed', label: 'Fixed', description: 'Same amount each time, like a phone plan or rent.' },
-  { value: 'variable', label: 'Varies', description: 'Changes with usage, like gas or electricity.' },
+  { value: 'variable', label: 'Varies', description: 'Changes each time, like electricity or a card balance.' },
 ];
+
+/** A question answered by picking one of a few described cards. */
+function RadioCards<T extends string>({
+  legend,
+  name,
+  options,
+  value,
+  onChange,
+}: {
+  legend: string;
+  name: string;
+  options: { value: T; label: string; description: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <fieldset className="mb-4">
+      <legend className="block text-[13px] font-semibold text-ink-soft mb-1.5">{legend}</legend>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2.5">
+        {options.map((option) => {
+          const selected = value === option.value;
+          return (
+            <label
+              key={option.value}
+              className={`flex gap-2.5 items-start rounded-[18px] border-[1.5px] px-3.5 py-3 cursor-pointer transition-colors ${
+                selected ? 'border-accent bg-hover' : 'border-line bg-surface hover:bg-hover'
+              }`}
+            >
+              <input
+                type="radio"
+                name={name}
+                value={option.value}
+                checked={selected}
+                onChange={() => onChange(option.value)}
+                className="mt-0.5 w-4.5 h-4.5 accent-accent shrink-0"
+              />
+              <span>
+                <span className="block font-bold text-sm">{option.label}</span>
+                <span className="block text-xs text-muted mt-0.5 leading-snug">{option.description}</span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
 
 interface PaymentFormProps {
   /** Edit this payment (changes go through the save bar); omit to add one. */
@@ -96,7 +156,7 @@ interface PaymentFormProps {
   onSaved: (saved: RecurringPayment) => void;
 }
 
-/** Every field of a subscription or bill, all on the page: the add page and a payment's page share it. */
+/** Every field of a subscription, bill or transfer, all on the page: the add page and a payment's page share it. */
 export default function PaymentForm({ payment, formId, label, cancelHref, onKindChange, onSaved }: PaymentFormProps) {
   const { paymentSources, addRecurringPayment, updateRecurringPayment } = useData();
   const editing = Boolean(payment);
@@ -106,6 +166,8 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
   // True once the category was chosen by hand (or already set on an edited
   // payment); until then, typing a name auto-fills it.
   const [categoryTouched, setCategoryTouched] = useState(Boolean(payment?.category));
+  // Until it is answered, who pays follows the kind.
+  const [payerTouched, setPayerTouched] = useState(editing);
   const [addingSource, setAddingSource] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -133,16 +195,18 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
 
   // Bills are mostly utilities: suggest that until a category is picked.
   const handleKindChange = (kind: PaymentKind) => {
-    set(
-      kind === 'bill' && !categoryTouched && form.category === DEFAULT_CATEGORY
-        ? { kind, category: 'Utilities' }
-        : { kind },
-    );
+    set({
+      kind,
+      ...(kind === 'bill' && !categoryTouched && form.category === DEFAULT_CATEGORY ? { category: 'Utilities' } : {}),
+      ...(payerTouched ? {} : { autopay: kind === 'subscription' }),
+    });
     onKindChange?.(kind);
   };
 
   const isBill = form.kind === 'bill';
-  const isVariable = isBill && form.amountType === 'variable';
+  const isTransfer = form.kind === 'transfer';
+  const canVary = form.kind !== 'subscription';
+  const isVariable = canVary && form.amountType === 'variable';
   // Only a new bill starts at its latest bill; an existing one keeps its own history.
   const datedByLatestBill = isVariable && !editing;
   // What an empty date means when adding.
@@ -156,7 +220,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       ? 'Future charges are projected from this date. Your posted bills stay as they are.'
       : 'If you change this, charges before the new date are removed and this year’s are redone from it.';
   }
-  const editingVariable = payment?.kind === 'bill' && payment.amount_type === 'variable';
+  const editingVariable = payment?.amount_type === 'variable';
   const autoCategory = !categoryTouched && form.category !== DEFAULT_CATEGORY ? form.category : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -176,10 +240,11 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       frequency: form.frequency,
       payment_source_id: form.sourceId || null,
       start_date: form.startDate || defaultStart,
-      category: form.category,
+      category: isTransfer ? null : form.category,
       kind: form.kind,
-      // Only bills vary.
-      amount_type: isBill ? form.amountType : ('fixed' as const),
+      // A subscription never varies.
+      amount_type: canVary ? form.amountType : ('fixed' as const),
+      autopay: form.autopay,
     };
 
     setSaving(true);
@@ -234,55 +299,31 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
         </p>
       )}
 
-      <Field label="What is it?" htmlFor={`${formId}-kind`}>
+      <Field label="What is it?" htmlFor={`${formId}-kind`} hint={KIND_HINT[form.kind]}>
         <ChipGroup aria-label="What is it?" options={KIND_OPTIONS} value={form.kind} onChange={handleKindChange} />
       </Field>
 
-      {isBill && (
-        <fieldset className="mb-4">
-          <legend className="block text-[13px] font-semibold text-ink-soft mb-1.5">
-            Is the amount the same every time?
-          </legend>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2.5">
-            {AMOUNT_TYPES.map((option) => {
-              const selected = form.amountType === option.value;
-              return (
-                <label
-                  key={option.value}
-                  className={`flex gap-2.5 items-start rounded-[18px] border-[1.5px] px-3.5 py-3 cursor-pointer transition-colors ${
-                    selected ? 'border-accent bg-hover' : 'border-line bg-surface hover:bg-hover'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name={`${formId}-amount-type`}
-                    value={option.value}
-                    checked={selected}
-                    onChange={() => set({ amountType: option.value })}
-                    className="mt-0.5 w-4.5 h-4.5 accent-accent shrink-0"
-                  />
-                  <span>
-                    <span className="block font-bold text-sm">{option.label}</span>
-                    <span className="block text-xs text-muted mt-0.5 leading-snug">{option.description}</span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+      {canVary && (
+        <RadioCards
+          legend="Is the amount the same every time?"
+          name={`${formId}-amount-type`}
+          options={AMOUNT_TYPES}
+          value={form.amountType}
+          onChange={(amountType) => set({ amountType })}
+        />
       )}
 
       <Field
         label="Name"
         htmlFor={`${formId}-name`}
-        hint={autoCategory ? `Category: ${autoCategory} (picked from the name)` : undefined}
+        hint={autoCategory && !isTransfer ? `Category: ${autoCategory} (picked from the name)` : undefined}
       >
         <Input
           id={`${formId}-name`}
           list={`${formId}-name-suggestions`}
           value={form.name}
           onChange={(e) => handleNameChange(e.target.value)}
-          placeholder={isBill ? 'Phone, internet, gas…' : 'Netflix, rent, gym…'}
+          placeholder={isTransfer ? 'Visa card, savings…' : isBill ? 'Phone, internet, gas…' : 'Netflix, rent, gym…'}
           autoComplete="off"
           required
           autoFocus={!editing}
@@ -331,7 +372,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       {isVariable && (
         <p className="-mt-2 mb-4 text-xs text-muted">
           {editingVariable
-            ? 'Changing this corrects your latest bill. To add a new bill, use Post a bill on this page.'
+            ? `Changing this corrects your latest bill. To add a new bill, use ${isPaidByHand(payment ?? {}) ? 'the box for what is due' : 'Post a bill'} on this page.`
             : 'Enter your most recent bill. Upcoming charges use it until you post the next one.'}
         </p>
       )}
@@ -359,27 +400,40 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
         />
       </Field>
 
-      <Field label="Category" htmlFor={`${formId}-category`}>
-        <Select
-          id={`${formId}-category`}
-          value={form.category}
-          onChange={(e) => {
-            setCategoryTouched(true);
-            set({ category: e.target.value });
-          }}
-        >
-          {CATEGORIES.map((category) => (
-            <option key={category} value={category} style={optionDot(categoryColor(category))}>
-              {category}
-            </option>
-          ))}
-          {!CATEGORIES.includes(form.category as never) && (
-            <option value={form.category} style={optionDot(categoryColor(form.category))}>
-              {form.category}
-            </option>
-          )}
-        </Select>
-      </Field>
+      <RadioCards
+        legend="Who makes the payment?"
+        name={`${formId}-payer`}
+        options={PAYERS}
+        value={form.autopay ? 'auto' : 'me'}
+        onChange={(payer) => {
+          setPayerTouched(true);
+          set({ autopay: payer === 'auto' });
+        }}
+      />
+
+      {!isTransfer && (
+        <Field label="Category" htmlFor={`${formId}-category`}>
+          <Select
+            id={`${formId}-category`}
+            value={form.category}
+            onChange={(e) => {
+              setCategoryTouched(true);
+              set({ category: e.target.value });
+            }}
+          >
+            {CATEGORIES.map((category) => (
+              <option key={category} value={category} style={optionDot(categoryColor(category))}>
+                {category}
+              </option>
+            ))}
+            {!CATEGORIES.includes(form.category as never) && (
+              <option value={form.category} style={optionDot(categoryColor(form.category))}>
+                {form.category}
+              </option>
+            )}
+          </Select>
+        </Field>
+      )}
 
       <Field label="Payment source" htmlFor={`${formId}-source`}>
         <Select
@@ -435,7 +489,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
             </Link>
           )}
           <Button type="submit" disabled={saving}>
-            {isBill ? 'Add bill' : 'Add subscription'}
+            Add {form.kind}
           </Button>
         </div>
       )}

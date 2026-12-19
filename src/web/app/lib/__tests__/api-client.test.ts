@@ -61,6 +61,7 @@ describe('api client: envelope endpoints', () => {
       category: null,
       kind: 'subscription' as const,
       amount_type: 'fixed' as const,
+      autopay: true,
     };
     await expect(api.createRecurringPayment(payment)).resolves.toEqual({ id: 'p1', name: 'Netflix' });
     expect(calls[0].init.method).toBe('POST');

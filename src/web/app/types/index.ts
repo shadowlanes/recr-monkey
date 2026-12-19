@@ -25,10 +25,15 @@ export interface RecurringPayment {
   // Nothing is charged on this day or after; null while it runs on.
   end_date?: string | null;
   category: string | null;
-  // A subscription, or a bill (utilities). Only bills vary: a variable
-  // bill's amount is its latest posted bill.
+  // A subscription, a bill (utilities), or a transfer (a card repayment, never
+  // spending). A subscription never varies; what varies has its latest posted
+  // bill as amount.
   kind: PaymentKind;
   amount_type: AmountType;
+  // It charges itself; false: the user pays it and marks each charge paid.
+  autopay: boolean;
+  // Charges before this day are not asked about. Set by the backend.
+  pay_since?: string;
   created_via?: string;
   created_at?: string;
 }
@@ -41,5 +46,7 @@ export interface BillAmount {
   payment_id: string;
   due_date: string;
   amount: number;
+  // false: the user still has to pay it.
+  paid: boolean;
   created_at?: string;
 }

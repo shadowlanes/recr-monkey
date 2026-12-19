@@ -21,14 +21,17 @@ export interface PaymentInput {
   category?: string | null;
   payment_source_id?: string | null;
   end_date?: string | null;
-  kind?: 'subscription' | 'bill';
+  kind?: 'subscription' | 'bill' | 'transfer';
   amount_type?: 'fixed' | 'variable';
+  // Left out: a subscription is on autopay, the rest is paid by hand.
+  autopay?: boolean;
 }
 
 export interface BillInput {
   payment_id: string;
   amount: number;
   due_date?: string;
+  paid?: boolean;
 }
 
 export interface SourceInput {
@@ -72,7 +75,7 @@ export class TestUser {
     return (await this.call<{ bill: { id: string } }>('POST', '/api/bills', input)).bill;
   }
 
-  async bills(): Promise<{ id: string; payment_id: string; due_date: string; amount: number }[]> {
+  async bills(): Promise<{ id: string; payment_id: string; due_date: string; amount: number; paid: boolean }[]> {
     return this.call('GET', '/api/bills');
   }
 
@@ -81,15 +84,16 @@ export class TestUser {
    * (none for the rest). The backend records them by its own, real clock, not
    * the browser's TODAY. Posted bills of variable bills stay live.
    */
-  async stubCharges(page: Page, charges: Record<string, [due_date: string, amount: number][]>): Promise<void> {
+  async stubCharges(page: Page, charges: Record<string, [due_date: string, amount: number, paid?: boolean][]>): Promise<void> {
     const payments = await this.payments();
     const variable = new Set(payments.filter((row) => row.amount_type === 'variable').map((row) => row.id));
     const fixed = payments.flatMap((payment) =>
-      (charges[payment.name] ?? []).map(([due_date, amount]) => ({
+      (charges[payment.name] ?? []).map(([due_date, amount, paid = true]) => ({
         id: `${payment.id}-${due_date}`,
         payment_id: payment.id,
         due_date,
         amount,
+        paid,
       })),
     );
     await page.route(`${API_URL}/api/bills`, async (route) => {
@@ -100,6 +104,20 @@ export class TestUser {
         variable.has(row.payment_id),
       );
       const data = [...posted, ...fixed].sort((a, b) => b.due_date.localeCompare(a.due_date));
+      await route.fulfill({ response, json: { ...body, data } });
+    });
+  }
+
+  /**
+   * Fixes the day from which the page asks about payments made by hand. The
+   * backend sets it by its real clock, not the browser's TODAY.
+   */
+  async stubPaySince(page: Page, pay_since: string): Promise<void> {
+    await page.route(`${API_URL}/api/recurring-payments`, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      const body = await response.json();
+      const data = (body.data as object[]).map((row) => ({ ...row, pay_since }));
       await route.fulfill({ response, json: { ...body, data } });
     });
   }
@@ -185,14 +203,20 @@ export { expect };
 
 // ---- Page helpers ---------------------------------------------------------
 
-/** The add page's form, named after its heading ("New subscription" or "New bill"). */
-export function newPaymentForm(page: Page, kind: 'subscription' | 'bill' = 'subscription') {
+/** The add page's form, named after its heading (such as "New bill"). */
+export function newPaymentForm(page: Page, kind: NonNullable<PaymentInput['kind']> = 'subscription') {
   return page.getByRole('form', { name: `New ${kind}` });
 }
 
 /** A payment's own page: its Details form. */
 export function detailsForm(page: Page) {
   return page.getByRole('form', { name: 'Details' });
+}
+
+/** The agenda's rows on the overview, or the one of a payment. */
+export function comingUpRows(page: Page, name?: string) {
+  const rows = page.getByRole('region', { name: 'Coming up' }).getByRole('listitem');
+  return name ? rows.filter({ has: page.getByText(name, { exact: true }) }) : rows;
 }
 
 /** The header's "+ Add" link. */

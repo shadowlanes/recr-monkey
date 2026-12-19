@@ -22,7 +22,7 @@ export default function EndSection({ payment }: { payment: RecurringPayment }) {
   const [endDate, setEndDate] = useState(() => current ?? formatDateOnly(nextCharge(payment, today) ?? today));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const noun = payment.kind === 'bill' ? 'bill' : 'subscription';
+  const noun = payment.kind;
 
   const save = async (end_date: string | null, message: string) => {
     setSaving(true);
@@ -56,8 +56,8 @@ export default function EndSection({ payment }: { payment: RecurringPayment }) {
       <p className="text-[13px] text-muted mt-1 mb-3.5">
         {current
           ? ended
-            ? 'It no longer counts in your monthly spend. Resuming it won’t charge for the time it was off.'
-            : 'It counts in your monthly spend until then.'
+            ? 'It is out of your monthly numbers. Resuming it won’t charge for the time it was off.'
+            : 'It counts in your monthly numbers until then.'
           : 'Cancelled it? Set the date it stops. Its history is kept.'}
       </p>
       {error && (

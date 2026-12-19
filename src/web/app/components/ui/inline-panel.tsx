@@ -8,8 +8,6 @@ interface InlinePanelProps {
   /** Esc closes the panel. */
   onClose: () => void;
   children: React.ReactNode;
-  /** White instead of tinted, for a panel on a tinted row. */
-  onTint?: boolean;
   className?: string;
 }
 
@@ -20,7 +18,7 @@ const FOCUSABLE = 'input:not([type="hidden"]), select, textarea';
  * no second scroll. Focuses its first field on open, closes on Esc and hands
  * focus back to whatever opened it.
  */
-export default function InlinePanel({ label, onClose, children, onTint = false, className = '' }: InlinePanelProps) {
+export default function InlinePanel({ label, onClose, children, className = '' }: InlinePanelProps) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -46,7 +44,7 @@ export default function InlinePanel({ label, onClose, children, onTint = false, 
           onClose();
         }
       }}
-      className={`${onTint ? 'bg-surface' : 'bg-hover'} border-[1.5px] border-accent-soft rounded-[20px] p-4 motion-safe:animate-[panel-in_.16s_ease-out] ${className}`}
+      className={`bg-hover border-[1.5px] border-accent-soft rounded-[20px] p-4 motion-safe:animate-[panel-in_.16s_ease-out] ${className}`}
     >
       {children}
     </div>

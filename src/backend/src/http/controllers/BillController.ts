@@ -29,6 +29,20 @@ export class BillController extends Controller {
       this.respond('Failed to post bill', (req) => this.#bills.post(this.userId(req), req.body)),
     );
 
+    // Marks a charge of a payment made by hand paid (recording it if needed).
+    router.post(
+      '/pay',
+      this.respond('Failed to mark paid', (req) => this.#bills.pay(this.userId(req), req.body)),
+    );
+
+    // { paid }: changes it back, or marks a listed charge paid.
+    router.put(
+      '/:id',
+      this.respond('Failed to update bill', (req) =>
+        this.#bills.setPaid(this.userId(req), this.param(req, 'id'), req.body),
+      ),
+    );
+
     router.delete(
       '/:id',
       this.respond('Failed to delete bill', async (req) => ({

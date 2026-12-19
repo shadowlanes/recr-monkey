@@ -18,7 +18,7 @@ test.describe('overview', () => {
     // Next charge and the 30-day sum
     await expect(hero.getByRole('link', { name: /Next up/ })).toContainText('Gym');
     await expect(hero.getByRole('link', { name: /Next up/ })).toContainText('₹1,000');
-    await expect(hero).toContainText('Next 30 days · 8 charges₹41,320');
+    await expect(hero.getByLabel('Next 30 days')).toHaveText('Autopay in 30 days₹41,320');
 
     await hero.getByRole('link', { name: /Next up/ }).click();
     await expect(detailsForm(page).getByLabel('Name')).toHaveValue('Gym');
@@ -42,17 +42,17 @@ test.describe('overview', () => {
       /^11 Thu\s*Gym/,
     ]);
 
-    // Everything in the display currency; the billed amount is a tag, only
-    // when the currency differs. "Monthly" goes without saying.
-    await expect(rows.nth(1)).toContainText('$10 ₹800');
+    // Everything in the display currency; the billed amount is noted
+    // only when the currency differs. "Monthly" goes without saying.
+    await expect(rows.nth(1)).toHaveText(/Entertainment\s*\$10\s*₹800$/);
     await expect(rows.nth(1)).not.toContainText('monthly');
-    await expect(rows.nth(0)).toContainText('weekly AED 50 ₹1,000');
+    await expect(rows.nth(0)).toHaveText(/Health\s*weekly · AED\s50\s*₹1,000$/);
     await expect(rows.nth(4)).toHaveText(/Housing\s*₹24,000$/);
 
     // One card per month: Feb 3 × ₹1,000 + ₹800 + ₹24,000; Mar ₹11,520 + 2 × ₹1,000.
     const comingUp = page.getByRole('region', { name: 'Coming up' });
-    await expect(comingUp).toContainText('February₹27,800');
-    await expect(comingUp).toContainText('March₹13,520');
+    await expect(comingUp).toContainText('Februaryautopay ₹27,800');
+    await expect(comingUp).toContainText('Marchautopay ₹13,520');
   });
 
   test('hovering the category dot names the category', async ({ page, user }) => {
@@ -95,7 +95,7 @@ test.describe('overview', () => {
     );
     const hero = page.getByRole('region', { name: 'Monthly spend' });
     await expect(hero).toContainText('₹1,000a month');
-    await expect(hero).not.toContainText('Next 30 days');
+    await expect(hero.getByLabel('Next 30 days')).toHaveCount(0);
   });
 
   test('breaks the monthly total down by category', async ({ page, user }) => {

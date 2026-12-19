@@ -26,8 +26,8 @@ test.describe('display currency', () => {
     // Table: "Billed" stays native, "/ month" converts.
     await page.getByRole('link', { name: 'Subscriptions' }).click();
     const spotify = page.getByRole('row', { name: /Spotify/ });
-    await expect(spotify.getByRole('cell').nth(2)).toHaveText('$10 /mo');
-    await expect(spotify.getByRole('cell').nth(3)).toHaveText('AED 40');
+    await expect(spotify.getByRole('cell').nth(3)).toHaveText('$10 /mo');
+    await expect(spotify.getByRole('cell').nth(4)).toHaveText('AED 40');
   });
 
   test('the choice is saved to the account and survives a reload', async ({ page, user }) => {

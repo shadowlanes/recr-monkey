@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import type { Charge } from '../domain/types.ts';
 
-const COLUMNS = 'id, user_id, payment_id, due_date, amount, created_at';
+const COLUMNS = 'id, user_id, payment_id, due_date, amount, paid, created_at';
 
 export interface ChargeFilter {
   paymentId?: string;
@@ -10,7 +10,7 @@ export interface ChargeFilter {
   to?: string;
 }
 
-export type NewCharge = Pick<Charge, 'due_date' | 'amount'>;
+export type NewCharge = Pick<Charge, 'due_date' | 'amount' | 'paid'>;
 
 /** charges rows: posted bills and recorded charges. Every query is scoped to the owning user. */
 export class ChargeRepository {
@@ -39,14 +39,24 @@ export class ChargeRepository {
     return rows;
   }
 
-  /** Records the bill for a due date, replacing one already posted for it. */
-  async upsert(userId: string, paymentId: string, dueDate: string, amount: number): Promise<Charge> {
+  /**
+   * Records the bill for a due date, replacing one already posted for it.
+   * Without `paid`, an existing bill keeps its state and a new one is paid.
+   */
+  async upsert(
+    userId: string,
+    paymentId: string,
+    dueDate: string,
+    amount: number,
+    paid: boolean | null = null,
+  ): Promise<Charge> {
     const { rows } = await this.#pool.query<Charge>(
-      `INSERT INTO charges (user_id, payment_id, due_date, amount)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (payment_id, due_date) DO UPDATE SET amount = EXCLUDED.amount
+      `INSERT INTO charges (user_id, payment_id, due_date, amount, paid)
+       VALUES ($1, $2, $3, $4, COALESCE($5::boolean, TRUE))
+       ON CONFLICT (payment_id, due_date) DO UPDATE
+         SET amount = EXCLUDED.amount, paid = COALESCE($5::boolean, charges.paid)
        RETURNING ${COLUMNS}`,
-      [userId, paymentId, dueDate, amount],
+      [userId, paymentId, dueDate, amount, paid],
     );
     return rows[0];
   }
@@ -55,10 +65,34 @@ export class ChargeRepository {
   async addMissing(userId: string, paymentId: string, charges: NewCharge[]): Promise<void> {
     if (!charges.length) return;
     await this.#pool.query(
-      `INSERT INTO charges (user_id, payment_id, due_date, amount)
-       SELECT $1, $2, due_date, amount FROM unnest($3::date[], $4::numeric[]) AS charge (due_date, amount)
+      `INSERT INTO charges (user_id, payment_id, due_date, amount, paid)
+       SELECT $1, $2, due_date, amount, paid
+       FROM unnest($3::date[], $4::numeric[], $5::boolean[]) AS charge (due_date, amount, paid)
        ON CONFLICT (payment_id, due_date) DO NOTHING`,
-      [userId, paymentId, charges.map((charge) => charge.due_date), charges.map((charge) => charge.amount)],
+      [
+        userId,
+        paymentId,
+        charges.map((charge) => charge.due_date),
+        charges.map((charge) => charge.amount),
+        charges.map((charge) => charge.paid),
+      ],
+    );
+  }
+
+  /** Marks one charge paid or not; null when there is no such charge. */
+  async setPaid(userId: string, id: string, paid: boolean): Promise<Charge | null> {
+    const { rows } = await this.#pool.query<Charge>(
+      `UPDATE charges SET paid = $1 WHERE id = $2 AND user_id = $3 RETURNING ${COLUMNS}`,
+      [paid, id, userId],
+    );
+    return rows[0] ?? null;
+  }
+
+  /** Marks every charge of a payment paid. */
+  async setAllPaid(userId: string, paymentId: string): Promise<void> {
+    await this.#pool.query(
+      'UPDATE charges SET paid = TRUE WHERE user_id = $1 AND payment_id = $2 AND NOT paid',
+      [userId, paymentId],
     );
   }
 

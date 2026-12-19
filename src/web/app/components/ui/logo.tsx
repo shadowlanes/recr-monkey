@@ -1,6 +1,6 @@
 // The loop glyph (two arrows chasing each other: a recurring charge), on a
 // 24-unit grid. icon.svg and the .ico/.png favicons are drawn from these paths.
-const LOOP_PATHS = [
+export const LOOP_PATHS = [
   'M5 12a7 7 0 0 1 13.06-3.5',
   'M18.96 5.12 18.06 8.5 14.68 7.6',
   'M19 12a7 7 0 0 1-13.06 3.5',

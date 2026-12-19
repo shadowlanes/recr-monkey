@@ -40,12 +40,13 @@ Two apps in one repo, deployed separately:
   native), frequency (`weekly|monthly|4weeks|quarterly|yearly`), nullable
   `payment_source_id` and `category` (NULL counts and shows as Other; the form
   always saves one), `start_date`, `kind`
-  (`subscription|bill`) and `amount_type` (`fixed|variable`; only bills
-  vary, the service forces subscriptions to `fixed`). `start_date` is the
+  (`subscription|bill|transfer`) and `amount_type` (`fixed|variable`; the
+  service forces subscriptions to `fixed`), `autopay` and `pay_since`: see
+  "Who pays, and transfers". `start_date` is the
   first charge date, or any past one. `end_date`: see "Ending a payment".
   `charges_through`: see "Charges".
 - `charges` — every payment's charges: posted bills of variable bills and
-  recorded past charges of fixed payments. `payment_id`, `due_date`, `amount`
+  recorded past charges of fixed payments. `payment_id`, `due_date`, `amount`, `paid`
   (payment's currency), one per payment per due date (posting again replaces
   it). Cascades with the payment.
 - `user_preferences` — `display_currency` per user.
@@ -65,6 +66,25 @@ start date. Variable bills are never filled in.
 Without a `start_date`, a new payment starts on 1 January this year (a variable
 bill: today, as its amount is its latest bill).
 
+### Who pays, and transfers
+
+`autopay` says who makes a payment: the provider charges it (default for
+subscriptions) or the user pays it by hand (default for bills and transfers).
+A charge made by hand stays due, then **late**, until it is marked paid
+(`BillService.pay`; `setPaid` undoes it). Autopay is never late: its charges
+are always `paid`, and switching to it settles what was open. `pay_since` (the
+day it went on paying by hand) is the first date asked about, so older charges
+never turn up late. `dueCharges` returns late ones first, however old. A fixed
+payment's past date is late only if its recorded row has `paid = false`
+(removed charges stay removed); a variable one's also when it has no bill. A
+posted bill that is not paid stays due on its own date and amount. Paid or
+not never changes a spend number.
+
+A **transfer** is the user's own money moving (a card repayment, savings). It
+behaves like a bill, due dates and posted amounts included, but has no
+category and counts in **no** spend number: filter with `isSpending` anywhere
+you add payments up.
+
 ### Ending a payment
 
 `end_date` (nullable) is the day a payment stops: nothing is charged on it or
@@ -82,7 +102,7 @@ A variable bill's `recurring_payments.amount` is always its bill with the
 latest due date (`BillService` keeps it in sync on post/delete; creating one
 records its first bill on `start_date`; editing its amount corrects the latest
 bill). So upcoming charges use the last bill, marked as an estimate.
-**Posted means dealt with**: once a charge has its bill it is no longer
+**Posted means dealt with**: once a charge has its (paid) bill it is no longer
 upcoming, even when the bill is dated ahead.
 
 A bill's date can be off the schedule. `settledCharge` (`lib/bills.ts`) decides
@@ -106,7 +126,7 @@ year on its own date. Everything that shows what is due goes through
 ### Multi-currency model (the key invariant)
 
 Subscriptions always store their **native billing currency** and always show it
-(in the agenda as a tag beside the converted amount).
+(in the agenda as a note beside the converted amount).
 Totals/normalized values convert at render time to the user's display currency
 via USD-based rates from `GET /api/rates` (backend fetches open.er-api.com,
 24h in-memory cache, stale-cache fallback). Never store converted amounts.
@@ -154,7 +174,7 @@ members; avoid free functions and static methods. The one exception is
   ServiceError mapping), one controller per route group in `controllers/`,
   `CorsPolicy`, and `HttpServer`, which owns the (load-bearing) mount order.
 - `mcp/` — `McpServerFactory` (tool definitions; write tools only when
-  `canWrite`; bills: `post_bill`, `list_bills`; ending and resuming:
+  `canWrite`; bills: `post_bill`, `mark_paid`, `list_bills`; ending and resuming:
   `update_subscription`'s `end_date`). Removing a charge and adding payment
   sources are deliberately app-only. `McpController` (stateless
   transport, bearer-only).
@@ -187,24 +207,25 @@ members; avoid free functions and static methods. The one exception is
   rate; this year so far + to come; the subscriptions / bills / estimated split
   once there are bills), 30-day
   agenda (one card per month; every amount in the display currency, with the
-  billed amount as a tag when its currency differs; a category dot named on
-  hover; frequency only when not monthly; rows link to the payment's page; an
-  estimated amount is a dashed button that expands the row to post the bill), category bar, "Bills in {year}" card.
+  billed amount noted when its currency differs; a category dot named on
+  hover; frequency only when not monthly; a hand or loop icon (`PayIcon`) says
+  who pays; late ones first, in red; filter by who pays; rows only link to the
+  payment's page, where bills are posted and charges marked paid), category bar, "Bills in {year}" card.
 - `dashboard/subscriptions/page.tsx` — sortable table (soonest charge first); a row (its name is the
-  real link) opens the payment's page. Ended payments are listed below it.
+  real link) opens the payment's page. Transfers, then ended payments, are listed below it.
 - `dashboard/payment/page.tsx` — a payment's page (`?id=…&from=…`): header
   with the last and next charge, Details (`payment-form.tsx`, saved through the
-  floating SaveBar), End (`end-section.tsx`) and Delete sections; a fixed payment lists its past charges, a
-  variable bill adds Post a bill, the
+  floating SaveBar), End (`end-section.tsx`) and Delete sections; a payment made by hand
+  starts with what is due and Mark paid (`due-section.tsx`); a fixed one lists its past
+  charges, a variable bill on autopay adds Post a bill (`post-bill-form.tsx`), and both variable kinds the
   bill chart (`lib/bill-periods.ts`: 12 weeks, 12 months, 8 quarters or 5
   years, by frequency) and every posted bill (`bill-sections.tsx`).
 - `dashboard/payment/new/page.tsx` — the add page (`?from=…`). Saving goes
   back to `from` with the new row highlighted; a new **variable** bill opens
   its own page instead. `dashboard/routes.ts` builds these URLs; `safeFrom`
   only ever returns one of our three dashboard pages.
-- `dashboard/source-form.tsx`, `dashboard/post-bill-form.tsx` — the in-place
-  forms (Settings rows, the payment form's "+ New payment source…", the
-  agenda row and the bill page).
+- `dashboard/source-form.tsx` — the in-place source form (Settings rows, the
+  payment form's "+ New payment source…").
 - `dashboard/settings/page.tsx` — payment sources (rows edit in place) +
   display currency.
 - `dashboard/settings/ai-access.tsx` — API keys (created in place; the new
@@ -300,7 +321,8 @@ prefer it to browser-driving by hand for regression checks.
   pinned to Wed 10 Feb 2027 IST, so money and agenda assertions are exact.
   `e2e/seed.ts` is the shared portfolio; its header works out every number.
 - The backend records past charges by its own real clock, not the pinned one:
-  a test that asserts yearly numbers fixes them with `user.stubCharges`.
+  a test that asserts yearly numbers fixes them with `user.stubCharges`, and
+  one about late charges fixes `pay_since` with `user.stubPaySince`.
 - Select by role/label. Forms are named (`newPaymentForm`, `detailsForm`
   in `fixtures.ts`), in-place panels are `role="region"` named by their
   label, notices are `role="status"`; error banners are `p[role="alert"]` (`errorBanner()`: Next renders its own

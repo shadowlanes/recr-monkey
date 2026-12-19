@@ -29,13 +29,18 @@ const fields = {
     .describe('Id from list_payment_sources. null detaches the source'),
   id: z.string().describe('Subscription id from list_subscriptions'),
   kind: z
-    .enum(['subscription', 'bill'])
-    .describe('bill for utilities and similar (electricity, gas, phone, internet); subscription otherwise'),
+    .enum(['subscription', 'bill', 'transfer'])
+    .describe(
+      "bill for utilities and similar (electricity, gas, phone, internet); transfer for the user's own money moving (a credit card repayment, savings), which never counts as spending; subscription otherwise",
+    ),
   amount_type: z
     .enum(['fixed', 'variable'])
     .describe(
-      "Bills only: fixed if the amount is the same every time, variable if it changes with usage. For a variable bill, amount is the latest bill; post each new one with post_bill",
+      "Bills and transfers only: fixed if the amount is the same every time, variable if it changes with usage. For a variable bill, amount is the latest bill; post each new one with post_bill",
     ),
+  autopay: z
+    .boolean()
+    .describe('true if it charges itself; false if the user has to pay it, so each charge stays due until mark_paid'),
 };
 
 /**
@@ -71,7 +76,7 @@ export class McpServerFactory {
       {
         title: 'List subscriptions',
         description:
-          "List all of the user's recurring payments and subscriptions with their native billing amount, currency, frequency, start date and end date. One whose end_date is today or earlier has ended. Use this to find a subscription's id before updating or deleting it.",
+          "List all of the user's recurring payments (subscriptions, bills and transfers) with their native billing amount, currency, frequency, start date, end date, and whether they are on autopay. One whose end_date is today or earlier has ended. Use this to find a subscription's id before updating or deleting it.",
         inputSchema: {},
         annotations: { readOnlyHint: true },
       },
@@ -83,7 +88,7 @@ export class McpServerFactory {
       {
         title: 'Upcoming charges',
         description:
-          "List every charge due in the next N days (default 30), in date order, with the amount in its billing currency and converted to the user's display currency. Use this for 'what is due next' or 'what do I pay this week'. estimated: true marks a variable bill; its amount is the last bill. A charge whose bill is already posted is dealt with and not listed; see list_bills for those.",
+          "List every charge due in the next N days (default 30), in date order, with the amount in its billing currency and converted to the user's display currency. Use this for 'what is due next' or 'what do I pay this week'. autopay: false means the user has to pay it themselves: it is listed until marked paid, with late: true once its date passes (late ones come first, whatever the window). autopay: true charges itself, nothing to do. For 'what do I need to pay' use only autopay: false charges and to_pay_in_display_currency. Transfers are listed too, so these totals are money leaving, not spending. estimated: true marks a variable bill not posted yet; its amount is the last bill. Charges already dealt with are in list_bills.",
         inputSchema: {
           days: z.number().int().min(1).max(365).optional().describe('Window in days, default 30'),
         },
@@ -97,7 +102,7 @@ export class McpServerFactory {
       {
         title: 'Spend summary',
         description:
-          "Spend across all subscriptions and bills, converted to the user's display currency. monthly_total (and by_category) is the current monthly rate. yearly_total is this calendar year: yearly_charged (charges so far) plus yearly_to_come (charges still due by 31 December); it is not monthly_total x 12. Variable bills without a bill for a date count at this year's average. yearly_breakdown splits the year into subscriptions, bills, and the estimated part of variable bills.",
+          "Spend across all subscriptions and bills, converted to the user's display currency. monthly_total (and by_category) is the current monthly rate. yearly_total is this calendar year: yearly_charged (charges so far) plus yearly_to_come (charges still due by 31 December); it is not monthly_total x 12. Variable bills without a bill for a date count at this year's average. yearly_breakdown splits the year into subscriptions, bills, and the estimated part of variable bills. Transfers (card repayments, savings) are not spending: they are only in transfers.",
         inputSchema: {},
         annotations: { readOnlyHint: true },
       },
@@ -121,7 +126,7 @@ export class McpServerFactory {
       {
         title: 'List bills and past charges',
         description:
-          'List charges, newest first, in their billing currency: the posted bills of variable bills, and the past charges of every fixed subscription or bill, recorded automatically once their date passes (earliest: January 2026). Optionally for one subscription id and/or one calendar year.',
+          'List charges, newest first, in their billing currency: the posted bills of variable bills, and the past charges of every fixed subscription or bill, recorded automatically once their date passes (earliest: January 2026). paid: false is one the user still has to pay. Optionally for one subscription id and/or one calendar year.',
         inputSchema: {
           payment_id: fields.id.optional(),
           year: z.number().int().min(2000).max(2100).optional().describe('Calendar year, e.g. 2027'),
@@ -138,7 +143,7 @@ export class McpServerFactory {
       'add_subscription',
       {
         title: 'Add subscription',
-        description: `Add a recurring payment: a subscription, or a bill (kind bill) for utilities and the like. amount is in the billing currency (3-letter ISO code such as INR, USD, AED). frequency is weekly, monthly, quarterly or yearly. start_date (YYYY-MM-DD) is the first charge date and anchors the others; any past charge date works if the first is unknown. Past charges this year are recorded from it. Left out, it is 1 January this year (today for a variable bill). category is optional, one of: ${CATEGORIES}. A bill whose amount changes with usage is amount_type variable: give its latest bill as amount and its due date as start_date.`,
+        description: `Add a recurring payment: a subscription, a bill (kind bill) for utilities and the like, or a transfer (kind transfer) for a credit card repayment or savings, which is due like a bill but never counts as spending and has no category. autopay defaults to true for a subscription and false for a bill or transfer; set it when the user says which. amount is in the billing currency (3-letter ISO code such as INR, USD, AED). frequency is weekly, monthly, quarterly or yearly. start_date (YYYY-MM-DD) is the first charge date and anchors the others; any past charge date works if the first is unknown. Past charges this year are recorded from it. Left out, it is 1 January this year (today for a variable bill). category is optional, one of: ${CATEGORIES}. A bill whose amount changes with usage is amount_type variable: give its latest bill as amount and its due date as start_date.`,
         inputSchema: {
           name: fields.name,
           amount: fields.amount,
@@ -150,6 +155,7 @@ export class McpServerFactory {
           payment_source_id: fields.payment_source_id.optional(),
           kind: fields.kind.optional(),
           amount_type: fields.amount_type.optional(),
+          autopay: fields.autopay.optional(),
         },
         annotations: { readOnlyHint: false, destructiveHint: false },
       },
@@ -170,7 +176,7 @@ export class McpServerFactory {
       {
         title: 'Update subscription',
         description:
-          "Change fields on an existing subscription or bill. Only pass the fields to change. Get the id from list_subscriptions. When the user cancelled or ends one, set end_date (usually its next charge date) rather than deleting it; its past charges stay in the year's spend. To record a variable bill's new amount, use post_bill instead; changing amount here corrects its latest bill.",
+          "Change fields on an existing subscription, bill or transfer. Only pass the fields to change. Get the id from list_subscriptions. When the user cancelled or ends one, set end_date (usually its next charge date) rather than deleting it; its past charges stay in the year's spend. To record a variable bill's new amount, use post_bill instead; changing amount here corrects its latest bill. Setting autopay to true also marks everything still due as paid.",
         inputSchema: {
           id: fields.id,
           name: fields.name.optional(),
@@ -183,6 +189,7 @@ export class McpServerFactory {
           payment_source_id: fields.payment_source_id.optional(),
           kind: fields.kind.optional(),
           amount_type: fields.amount_type.optional(),
+          autopay: fields.autopay.optional(),
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       },
@@ -195,17 +202,38 @@ export class McpServerFactory {
       {
         title: 'Post a bill',
         description:
-          "Record the amount of a new bill for a bill whose amount varies (kind bill, amount_type variable). amount is in the bill's billing currency. due_date (YYYY-MM-DD) is when the bill is due or was paid; a date before the scheduled charge settles that charge. It defaults to the next charge without a bill. Posting again for the same due date replaces that bill. The bill's amount becomes the bill with the latest due date.",
+          "Record the amount of a new bill for a bill or transfer whose amount varies (amount_type variable). amount is in the bill's billing currency. due_date (YYYY-MM-DD) is when the bill is due or was paid; a date before the scheduled charge settles that charge. It defaults to the next charge without a bill. It counts as paid unless paid is false: use that when the bill is in but the user has not paid it. Posting again for the same due date replaces that bill. The bill's amount becomes the bill with the latest due date.",
         inputSchema: {
           payment_id: fields.id,
           amount: z.number().positive().describe('Amount on the bill, in its billing currency'),
           due_date: z.string().optional().describe('YYYY-MM-DD; defaults to the next charge without a bill'),
+          paid: z.boolean().optional().describe('Default true. false keeps it due until mark_paid (no effect on autopay)'),
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       },
       (input) =>
         this.#run(async () => {
           const { bill, subscription } = await this.#bills.post(userId, input);
+          return { bill: this.#withoutOwner(bill), subscription: this.#withoutOwner(subscription) };
+        }),
+    );
+
+    server.registerTool(
+      'mark_paid',
+      {
+        title: 'Mark paid',
+        description:
+          "Mark a charge paid, for a payment the user makes themselves (autopay false). It leaves the upcoming list. due_date picks the charge, as listed by get_upcoming_charges; left out, it is the oldest one not paid yet, so pass it when several are due. amount is needed only for a variable bill that is not posted yet; otherwise it defaults to the posted bill or the fixed price. Tell the user which due date was marked. Only call it when the user says they paid.",
+        inputSchema: {
+          payment_id: fields.id,
+          due_date: z.string().optional().describe('YYYY-MM-DD; defaults to the oldest charge not paid yet'),
+          amount: z.number().positive().optional().describe('What was paid, in the billing currency'),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false },
+      },
+      (input) =>
+        this.#run(async () => {
+          const { bill, subscription } = await this.#bills.pay(userId, input);
           return { bill: this.#withoutOwner(bill), subscription: this.#withoutOwner(subscription) };
         }),
     );

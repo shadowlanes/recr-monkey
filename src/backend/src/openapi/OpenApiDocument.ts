@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { billInput } from '../services/BillService.ts';
+import { billInput, paidInput, payInput } from '../services/BillService.ts';
 import { paymentSourceInput } from '../services/PaymentSourceService.ts';
 import { subscriptionCreate, subscriptionInput } from '../services/SubscriptionService.ts';
 
@@ -56,16 +56,20 @@ export class OpenApiDocument {
               },
               payment_source_id: { type: 'string', nullable: true },
               category: { type: 'string', nullable: true },
-              kind: { type: 'string', enum: ['subscription', 'bill'] },
+              kind: { type: 'string', enum: ['subscription', 'bill', 'transfer'] },
               amount_type: {
                 type: 'string',
                 enum: ['fixed', 'variable'],
-                description: 'variable (bills only): amount is the latest posted bill',
+                description: 'variable (never a subscription): amount is the latest posted bill',
               },
+              autopay: { type: 'boolean', description: 'It charges itself; false: the user pays it and marks it paid' },
+              pay_since: { type: 'string', description: 'Charges before this day are not asked about' },
               created_via: { type: 'string', enum: ['web', 'api', 'mcp'] },
             },
           },
           BillInput: this.#schema(billInput.zod),
+          PayInput: this.#schema(payInput.zod),
+          PaidInput: this.#schema(paidInput.zod),
           Bill: {
             type: 'object',
             properties: {
@@ -73,6 +77,7 @@ export class OpenApiDocument {
               payment_id: { type: 'string' },
               due_date: { type: 'string', example: '2027-01-09' },
               amount: { type: 'number', description: 'Billing currency of the payment' },
+              paid: { type: 'boolean', description: 'false: the user still has to pay it' },
             },
           },
           PaymentSourceInput: this.#schema(paymentSourceInput.zod),
@@ -91,7 +96,9 @@ export class OpenApiDocument {
               from: { type: 'string' },
               to: { type: 'string' },
               display_currency: { type: 'string' },
-              total_in_display_currency: { type: 'number' },
+              total_in_display_currency: { type: 'number', description: 'Money leaving, transfers included' },
+              to_pay_in_display_currency: { type: 'number', description: 'The part to pay by hand, late charges included' },
+              autopay_in_display_currency: { type: 'number', description: 'The part that charges itself' },
               charges: {
                 type: 'array',
                 items: {
@@ -104,12 +111,14 @@ export class OpenApiDocument {
                     currency: { type: 'string' },
                     amount_in_display_currency: { type: 'number' },
                     category: { type: 'string', nullable: true },
-                    kind: { type: 'string', enum: ['subscription', 'bill'] },
+                    kind: { type: 'string', enum: ['subscription', 'bill', 'transfer'] },
                     amount_type: { type: 'string', enum: ['fixed', 'variable'] },
+                    autopay: { type: 'boolean' },
                     estimated: {
                       type: 'boolean',
-                      description: 'A variable bill: amount is its last bill. A charge whose bill is posted is not listed',
+                      description: 'A variable bill not posted yet: amount is its last bill',
                     },
+                    late: { type: 'boolean', description: 'To pay by hand, and its date has passed' },
                   },
                 },
               },
@@ -119,7 +128,7 @@ export class OpenApiDocument {
             type: 'object',
             properties: {
               display_currency: { type: 'string' },
-              subscription_count: { type: 'integer', description: 'Every recurring payment still running, bills included' },
+              subscription_count: { type: 'integer', description: 'Every subscription and bill still running' },
               ended_count: { type: 'integer', description: 'Payments that have ended: only in the yearly numbers' },
               bill_count: { type: 'integer' },
               monthly_total: { type: 'number', description: 'Current monthly rate; not yearly_total / 12' },
@@ -134,6 +143,11 @@ export class OpenApiDocument {
                   bills: { type: 'number', description: 'Fixed bills (charged and to come) plus variable bills posted this year' },
                   bills_estimated: { type: 'number', description: "Variable bills' charges without a bill, at this year's average" },
                 },
+              },
+              transfers: {
+                type: 'object',
+                description: 'Transfers still running: not spending, in no other number',
+                properties: { count: { type: 'integer' }, monthly_total: { type: 'number' } },
               },
               by_category: {
                 type: 'array',
@@ -165,7 +179,7 @@ export class OpenApiDocument {
         },
         '/api/recurring-payments/upcoming': {
           get: {
-            summary: 'Charges due in the next N days, in date order',
+            summary: 'Charges due in the next N days, in date order, after late ones still to pay',
             parameters: [
               { name: 'days', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 365, default: 30 } },
             ],
@@ -180,7 +194,7 @@ export class OpenApiDocument {
         },
         '/api/recurring-payments/{id}': {
           put: {
-            summary: 'Replace a subscription (send every field; an absent end_date is kept). Set end_date to end it',
+            summary: 'Replace a subscription (send every field; an absent end_date or autopay is kept). Set end_date to end it',
             parameters: [ID_PARAM],
             requestBody: this.#jsonBody({ $ref: '#/components/schemas/SubscriptionInput' }),
             responses: { '200': this.#ok('Updated, as a one-item array', this.#arrayOf('Subscription')), ...ERRORS },
@@ -204,18 +218,25 @@ export class OpenApiDocument {
             summary: "Post a variable bill's amount for a due date (replaces one already posted for that date)",
             requestBody: this.#jsonBody({ $ref: '#/components/schemas/BillInput' }),
             responses: {
-              '200': this.#ok('The bill and its payment, amount synced to the latest bill', {
-                type: 'object',
-                properties: {
-                  bill: { $ref: '#/components/schemas/Bill' },
-                  subscription: { $ref: '#/components/schemas/Subscription' },
-                },
-              }),
+              '200': this.#ok('The bill and its payment, amount synced to the latest bill', this.#billAndPayment()),
               ...ERRORS,
             },
           },
         },
+        '/api/bills/pay': {
+          post: {
+            summary: 'Mark a charge paid, for a payment that is not on autopay (default: the oldest not paid)',
+            requestBody: this.#jsonBody({ $ref: '#/components/schemas/PayInput' }),
+            responses: { '200': this.#ok('The charge and its payment', this.#billAndPayment()), ...ERRORS },
+          },
+        },
         '/api/bills/{id}': {
+          put: {
+            summary: "Mark a recorded charge paid or not (a fixed payment's charge still to come is unrecorded again: bill is null)",
+            parameters: [ID_PARAM],
+            requestBody: this.#jsonBody({ $ref: '#/components/schemas/PaidInput' }),
+            responses: { '200': this.#ok('The charge and its payment', this.#billAndPayment()), ...ERRORS },
+          },
           delete: {
             summary: "Delete a posted bill or recorded charge; a variable bill's amount falls back to its latest remaining bill",
             parameters: [ID_PARAM],
@@ -305,6 +326,16 @@ export class OpenApiDocument {
 
   #jsonBody(schema: unknown) {
     return { required: true, content: { 'application/json': { schema } } };
+  }
+
+  #billAndPayment() {
+    return {
+      type: 'object',
+      properties: {
+        bill: { $ref: '#/components/schemas/Bill' },
+        subscription: { $ref: '#/components/schemas/Subscription' },
+      },
+    };
   }
 
   #arrayOf(ref: string) {

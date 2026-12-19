@@ -29,15 +29,19 @@ export interface Subscription {
   /** Nothing is charged on this day or after; null while it runs on. */
   end_date: string | null;
   category: string | null;
-  /** A subscription, or a bill (utilities and the like). */
+  /** A subscription, a bill (utilities and the like), or a transfer (a card repayment, savings): never spending. */
   kind: PaymentKind;
-  /** 'variable' only for bills: amount is then the latest posted bill. */
+  /** 'variable' (never a subscription): amount is then the latest posted bill. */
   amount_type: AmountType;
+  /** It charges itself. Otherwise the user pays it and marks each charge paid. */
+  autopay: boolean;
+  /** Paid by hand since: charges before this day count as paid. */
+  pay_since: string;
   created_via: CreatedVia;
   created_at: string;
 }
 
-/** The fields a user sets on a subscription. */
+/** The fields set when a subscription is saved; pay_since is the service's. */
 export type SubscriptionFields = Pick<
   Subscription,
   | 'name'
@@ -50,6 +54,8 @@ export type SubscriptionFields = Pick<
   | 'category'
   | 'kind'
   | 'amount_type'
+  | 'autopay'
+  | 'pay_since'
 >;
 
 /**
@@ -62,6 +68,8 @@ export interface Charge {
   payment_id: string;
   due_date: string;
   amount: number;
+  /** False only for a payment made by hand that is not marked paid yet. */
+  paid: boolean;
   created_at: string;
 }
 

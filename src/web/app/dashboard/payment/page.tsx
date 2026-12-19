@@ -6,15 +6,17 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useData } from '../../contexts/data-context';
 import { RecurringPayment } from '../../types';
 import { formatMoney, FREQUENCY_LABEL } from '../../lib/money';
-import { isVariable, nextDue } from '../../lib/bills';
+import { isPaidByHand, isVariable, nextDue } from '../../lib/bills';
 import BrandIcon from '../../components/ui/brand-icon';
-import { categoryInk, categoryLabel, categorySoft } from '../../lib/categories';
+import PayIcon, { payLabel } from '../../components/ui/pay-icon';
+import { categoryInk, categoryOf, categorySoft } from '../../lib/categories';
 import { formatDateOnly, hasEnded, parseDateOnly, startOfDay } from '../../lib/upcoming';
 import Button, { buttonClass } from '../../components/ui/button';
 import EmptyState from '../../components/ui/empty-state';
 import LoadingAnimation from '../../components/loading-animation';
 import { useNotice } from '../../components/ui/notice';
-import PostBillForm from '../post-bill-form';
+import PostBillForm from './post-bill-form';
+import DueSection from './due-section';
 import { backLabel, safeFrom } from '../routes';
 import PaymentForm from './payment-form';
 import { BillHistory, BillStats } from './bill-sections';
@@ -67,7 +69,9 @@ function PaymentPage() {
     );
   }
 
-  const variable = payment.kind === 'bill' && isVariable(payment);
+  const variable = isVariable(payment);
+  const byHand = isPaidByHand(payment);
+  const category = categoryOf(payment);
   const source = paymentSources.find((row) => row.id === payment.payment_source_id);
   const today = startOfDay(new Date());
   const next = nextDue(payment, history, today);
@@ -93,13 +97,13 @@ function PaymentPage() {
           <div className="flex flex-wrap gap-1.5 mb-2.5 text-xs font-semibold">
             <span
               className="rounded-full px-2.5 py-0.5"
-              style={{ background: categorySoft(payment.category), color: categoryInk(payment.category) }}
+              style={{ background: categorySoft(category), color: categoryInk(category) }}
             >
-              {categoryLabel(payment.category)}
+              {category}
             </span>
-            {payment.kind === 'bill' && (
+            {payment.kind !== 'subscription' && (
               <span className="rounded-full border-[1.5px] border-line px-2 py-px text-ink-soft">
-                bill · {variable ? 'varies' : 'fixed'}
+                {payment.kind} · {variable ? 'varies' : 'fixed'}
               </span>
             )}
             <span className="rounded-full border-[1.5px] border-line px-2 py-px text-ink-soft">
@@ -112,13 +116,17 @@ function PaymentPage() {
             )}
           </div>
           <div className="flex items-center gap-4">
-            <BrandIcon name={payment.name} category={payment.category} size="lg" />
+            <BrandIcon name={payment.name} category={category} size="lg" />
             <h1 className="min-w-0 font-display font-extrabold text-[clamp(32px,5vw,44px)] leading-[1.05] tracking-[-0.03em] break-words">
               {payment.name}
             </h1>
           </div>
+          <p className="flex items-center gap-2 text-sm text-ink-soft mt-2.5">
+            <PayIcon byHand={byHand} decorative /> {payLabel(payment)}
+            {payment.kind === 'transfer' && ' · not counted as spending'}
+          </p>
           {source && (
-            <p className="text-sm text-muted mt-2">
+            <p className="text-sm text-muted mt-1">
               Paid from {source.name} <span className="font-mono tnum">···{source.identifier}</span>
             </p>
           )}
@@ -132,7 +140,7 @@ function PaymentPage() {
             {!last && <dd className="text-xs text-muted mt-0.5">none recorded</dd>}
           </div>
           <div>
-            <dt className={dateLabel}>Next charge{next ? ` · ${formatDay(next.date)}` : ''}</dt>
+            <dt className={next?.late ? 'text-[13px] font-semibold text-danger' : dateLabel}>{next?.late ? 'Late' : 'Next charge'}{next ? ` · ${formatDay(next.date)}` : ''}</dt>
             <dd className="font-mono tnum font-medium text-[32px] leading-tight mt-1">
               {next ? `${next.estimated ? '~' : ''}${formatMoney(next.amount, payment.currency)}` : '—'}
             </dd>
@@ -145,15 +153,19 @@ function PaymentPage() {
       {variable ? (
         <div className="flex flex-wrap gap-6 items-start">
           <div className="flex-[999_1_520px] min-w-0 flex flex-col gap-6">
-            <section aria-labelledby="post-bill-heading" className="bg-hero rounded-[28px] px-6 pt-5.5 pb-1.5">
-              <h2 id="post-bill-heading" className={cardHeading}>
-                Post a bill
-              </h2>
-              <p className="text-sm text-ink-soft mt-1 mb-4">
-                Got the bill? Once posted, that charge is off your upcoming list.
-              </p>
-              <PostBillForm key={history.length} payment={payment} idPrefix="post-bill" />
-            </section>
+            {byHand ? (
+              <DueSection payment={payment} due={next} />
+            ) : (
+              <section aria-labelledby="post-bill-heading" className="bg-hero rounded-[28px] px-6 pt-5.5 pb-1.5">
+                <h2 id="post-bill-heading" className={cardHeading}>
+                  Post a bill
+                </h2>
+                <p className="text-sm text-ink-soft mt-1 mb-4">
+                  Got the bill? Once posted, that charge is off your upcoming list.
+                </p>
+                <PostBillForm key={history.length} payment={payment} />
+              </section>
+            )}
             <BillStats payment={payment} history={history} />
             <BillHistory payment={payment} history={history} />
           </div>
@@ -165,6 +177,7 @@ function PaymentPage() {
         </div>
       ) : (
         <div className="max-w-2xl flex flex-col gap-6">
+          {byHand && <DueSection payment={payment} due={next} />}
           {details}
           <BillHistory payment={payment} history={history} />
           <EndSection key={payment.end_date ?? 'running'} payment={payment} />
@@ -192,7 +205,7 @@ function DeleteSection({
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const noun = payment.kind === 'bill' ? 'bill' : 'subscription';
+  const noun = payment.kind;
 
   const handleDelete = async () => {
     if (!confirming) {

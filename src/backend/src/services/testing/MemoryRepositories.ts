@@ -79,10 +79,11 @@ export class MemoryCharges {
       .sort((a, b) => b.due_date.localeCompare(a.due_date));
   }
 
-  async upsert(userId: string, paymentId: string, dueDate: string, amount: number) {
+  async upsert(userId: string, paymentId: string, dueDate: string, amount: number, paid: boolean | null = null) {
     const existing = this.rows.find((row) => row.payment_id === paymentId && row.due_date === dueDate);
     if (existing) {
       existing.amount = amount;
+      existing.paid = paid ?? existing.paid;
       return existing;
     }
     const row: Charge = {
@@ -91,6 +92,7 @@ export class MemoryCharges {
       payment_id: paymentId,
       due_date: dueDate,
       amount,
+      paid: paid ?? true,
       created_at: '2027-02-10T00:00:00Z',
     };
     this.rows.push(row);
@@ -98,10 +100,21 @@ export class MemoryCharges {
   }
 
   async addMissing(userId: string, paymentId: string, charges: NewCharge[]) {
-    for (const { due_date, amount } of charges) {
+    for (const { due_date, amount, paid } of charges) {
       if (this.rows.some((row) => row.payment_id === paymentId && row.due_date === due_date)) continue;
-      await this.upsert(userId, paymentId, due_date, amount);
+      await this.upsert(userId, paymentId, due_date, amount, paid);
     }
+  }
+
+  async setPaid(userId: string, id: string, paid: boolean) {
+    const row = this.rows.find((charge) => charge.user_id === userId && charge.id === id);
+    if (!row) return null;
+    row.paid = paid;
+    return row;
+  }
+
+  async setAllPaid(userId: string, paymentId: string) {
+    for (const row of await this.list(userId, { paymentId })) row.paid = true;
   }
 
   async clear(userId: string, paymentId: string, before: string, from: string) {
@@ -120,6 +133,11 @@ export class MemoryCharges {
     const index = this.rows.findIndex((row) => row.user_id === userId && row.id === id);
     if (index < 0) return null;
     return this.rows.splice(index, 1)[0];
+  }
+
+  /** The due dates of one payment's charges not marked paid, newest first. */
+  async unpaid(userId: string, paymentId: string) {
+    return (await this.list(userId, { paymentId })).filter((row) => !row.paid).map((row) => row.due_date);
   }
 
   /** The bills of one payment as [due_date, amount] pairs, newest first. */

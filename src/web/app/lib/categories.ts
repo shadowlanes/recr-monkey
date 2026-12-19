@@ -1,6 +1,8 @@
 // Category vocabulary and colors. Colors resolve to the CSS tokens
 // defined in globals.css so they adapt to the theme-neutral palette.
 
+import type { PaymentKind } from './bills';
+
 export const CATEGORIES = [
   'Subscription',
   'Tech',
@@ -30,6 +32,8 @@ const CATEGORY_VAR: Record<string, string> = {
   Finance: '--cat-finance',
   Transport: '--cat-transport',
   Other: '--cat-other',
+  // Not a category to pick: what a transfer shows instead of one
+  Transfer: '--cat-other',
   // Legacy categories from the pre-rewrite data map onto the new palette
   'Mortgage/Rent': '--cat-housing',
   Transportation: '--cat-transport',
@@ -59,4 +63,9 @@ export function categoryInk(category: string | null): string {
 
 export function categoryLabel(category: string | null): string {
   return category || DEFAULT_CATEGORY;
+}
+
+/** What a payment is shown under: a transfer has no category. */
+export function categoryOf(payment: { kind: PaymentKind; category: string | null }): string {
+  return payment.kind === 'transfer' ? 'Transfer' : categoryLabel(payment.category);
 }

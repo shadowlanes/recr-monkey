@@ -192,7 +192,7 @@ describe('bills dated off the schedule', () => {
     const vpn = payment('2027-01-12', 'yearly', 60);
     const paid = [bill('2028-01-12', 60), bill('2027-01-12', 60)];
     expect(dueCharges([vpn], () => paid, 365, today)).toEqual([]);
-    expect(nextDue(vpn, paid, today)).toEqual({ date: new Date(2029, 0, 12), amount: 60, estimated: true });
+    expect(nextDue(vpn, paid, today)).toEqual({ date: new Date(2029, 0, 12), amount: 60, estimated: true, late: false });
   });
 
   it('does not estimate the year for a charge already settled', () => {
@@ -200,5 +200,64 @@ describe('bills dated off the schedule', () => {
     expect([year.soFar, year.toCome, year.total]).toEqual([361, 0, 361]);
     const january = paymentYear(payment('2026-01-01', 'monthly'), [bill('2026-12-29')], new Date(2027, 0, 5));
     expect([january.charged, january.pending]).toEqual([0, 11]);
+  });
+});
+
+describe('payments made by hand', () => {
+  const today = new Date(2026, 11, 19);
+  const since = { autopay: false, pay_since: '2026-12-01' };
+  const rent = { ...payment('2026-01-17', 'monthly', 5500, 'fixed'), ...since };
+  const dewa = { ...payment('2026-01-17', 'monthly', 412), ...since };
+  const row = (due_date: string, amount: number, paid: boolean) => ({ due_date, amount, paid });
+  type Row = ReturnType<typeof row>;
+  const list = (on: typeof rent, rows: Row[], days = 30) =>
+    dueCharges([on], () => rows, days, today).map((c) => [formatDateOnly(c.date), c.amount, c.estimated, c.late]);
+
+  it('keeps a charge that is not marked paid, however old, as late', () => {
+    const rows = [row('2026-12-17', 5500, false), row('2026-10-17', 5000, false), row('2026-11-17', 5500, true)];
+    expect(list(rent, rows)).toEqual([
+      ['2026-10-17', 5000, false, true],
+      ['2026-12-17', 5500, false, true],
+      ['2027-01-17', 5500, false, false],
+    ]);
+    expect(formatDateOnly(nextDue(rent, rows, today)!.date)).toEqual('2026-10-17');
+  });
+
+  it('asks nothing about a past date of a fixed payment that is not on record: it was removed', () => {
+    expect(list(rent, [])).toEqual([['2027-01-17', 5500, false, false]]);
+  });
+
+  it('drops a charge paid early', () => {
+    const rows = [row('2027-01-17', 5500, true)];
+    expect(list(rent, rows)).toEqual([]);
+    expect(formatDateOnly(nextDue(rent, rows, today)!.date)).toEqual('2027-02-17');
+  });
+
+  it('estimates a variable bill whose date passed without a bill, from pay_since on', () => {
+    expect(list(dewa, [])).toEqual([['2026-12-17', 412, true, true], ['2027-01-17', 412, true, false]]);
+    expect(list({ ...dewa, pay_since: '2026-12-18' }, [])).toEqual([['2027-01-17', 412, true, false]]);
+    expect(list({ ...dewa, pay_since: '2026-10-18' }, []).length).toEqual(3);
+  });
+
+  it('keeps a posted bill on its own date and amount until it is paid', () => {
+    // Dated 5 January, it is the 17 January bill, posted early.
+    expect(list(dewa, [row('2026-12-17', 430, true), row('2027-01-05', 390, false)])).toEqual([['2027-01-05', 390, false, false]]);
+    expect(list(dewa, [row('2026-12-17', 430, true), row('2027-01-05', 390, true)])).toEqual([]);
+  });
+
+  it('leaves unpaid charges past the window out', () => {
+    expect(list(dewa, [row('2026-12-17', 430, true), row('2027-01-17', 390, false)], 10)).toEqual([]);
+  });
+
+  it('is never late on autopay, whatever is on record', () => {
+    const auto = { ...rent, autopay: true };
+    expect(list(auto, [row('2026-12-17', 5500, false)])).toEqual([['2027-01-17', 5500, false, false]]);
+    expect(list({ ...dewa, autopay: true }, [])).toEqual([['2027-01-17', 412, true, false]]);
+  });
+
+  it('still owes what was due before it ended', () => {
+    const ended = { ...rent, end_date: '2026-12-18' };
+    expect(list(ended, [row('2026-12-17', 5500, false)])).toEqual([['2026-12-17', 5500, false, true]]);
+    expect(nextDue(ended, [row('2026-12-17', 5500, true)], today)).toEqual(null);
   });
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useData } from '../../contexts/data-context';
@@ -8,11 +8,12 @@ import { RecurringPayment } from '../../types';
 import { useSettings } from '../../contexts/settings-context';
 import { newPaymentHref, paymentHref } from '../routes';
 import { convert, formatMoney, FREQUENCY_SHORT } from '../../lib/money';
-import { isVariable, monthlyEquivalent, nextDue } from '../../lib/bills';
+import { isPaidByHand, isSpending, isVariable, monthlyEquivalent, nextDue } from '../../lib/bills';
 import { groupBills } from '../../lib/bill-groups';
 import { hasEnded, parseDateOnly, startOfDay } from '../../lib/upcoming';
 import BrandIcon from '../../components/ui/brand-icon';
-import { categoryInk, categoryLabel, categorySoft } from '../../lib/categories';
+import PayIcon, { payLabel } from '../../components/ui/pay-icon';
+import { categoryInk, categoryOf, categorySoft } from '../../lib/categories';
 import EmptyState from '../../components/ui/empty-state';
 import { buttonClass } from '../../components/ui/button';
 import { FLASH_CLASS, useNotice } from '../../components/ui/notice';
@@ -51,6 +52,7 @@ export default function Subscriptions() {
       monthly: rates ? convert(native, payment.currency, displayCurrency, rates) : native,
       // null: it ends before its next charge.
       next: nextDue(payment, own, today)?.date ?? null,
+      late: nextDue(payment, own, today)?.late ?? false,
       };
     });
     withDerived.sort((a, b) => {
@@ -73,8 +75,10 @@ export default function Subscriptions() {
     .filter((payment) => hasEnded(payment, today))
     .sort((a, b) => endOf(b).getTime() - endOf(a).getTime());
 
+  const spending = rows.filter((row) => isSpending(row.payment));
+  const transfers = rows.filter((row) => !isSpending(row.payment));
   const total = rates
-    ? rows.reduce((sum, row) => sum + row.monthly, 0)
+    ? spending.reduce((sum, row) => sum + row.monthly, 0)
     : null;
 
   const toggleSort = (key: SortKey) => {
@@ -117,6 +121,111 @@ export default function Subscriptions() {
   const sortButtonClass =
     'uppercase cursor-pointer select-none hover:text-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 rounded';
 
+  const table = (shown: typeof rows, foot: React.ReactNode = null) => (
+    <div className="card overflow-x-auto">
+      <table className="w-full min-w-[760px] border-collapse">
+        <thead>
+          <tr>
+            <th className={headerClass} aria-sort={ariaSort('name')}>
+              <button type="button" className={sortButtonClass} onClick={() => toggleSort('name')}>
+                Name{arrow('name')}
+              </button>
+            </th>
+            <th className={headerClass}>Category</th>
+            <th className={headerClass}>Payment</th>
+            <th className={`${headerClass} text-right`}>Billed</th>
+            <th className={`${headerClass} text-right`} aria-sort={ariaSort('monthly')}>
+              <button type="button" className={sortButtonClass} onClick={() => toggleSort('monthly')}>
+                / month{arrow('monthly')}
+              </button>
+            </th>
+            <th className={headerClass} aria-sort={ariaSort('next')}>
+              <button type="button" className={sortButtonClass} onClick={() => toggleSort('next')}>
+                Next charge{arrow('next')}
+              </button>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map(({ payment, monthly, next, late }) => {
+            const category = categoryOf(payment);
+            const comingSoon = next !== null && next <= soon;
+            return (
+              <tr
+                key={payment.id}
+                // The whole row opens the payment; its name is the real link for keyboards.
+                onClick={(e) => {
+                  if (!(e.target as HTMLElement).closest('a')) router.push(paymentHref(payment.id, FROM));
+                }}
+                className={`border-b border-line cursor-pointer hover:bg-hover transition-colors ${
+                  highlightedId === payment.id ? FLASH_CLASS : ''
+                }`}
+              >
+                <td className="px-4 py-3 text-sm font-semibold">
+                  <Link
+                    href={paymentHref(payment.id, FROM)}
+                    className="inline-flex align-middle items-center gap-2.5 hover:text-accent"
+                  >
+                    <BrandIcon name={payment.name} category={category} size="sm" />
+                    {payment.name}
+                  </Link>
+                  {payment.kind !== 'subscription' && (
+                    <span className="ml-2 align-middle rounded-full border-[1.5px] border-line px-2 py-px text-[11px] font-semibold text-ink-soft whitespace-nowrap">
+                      {payment.kind} · {isVariable(payment) ? 'varies' : 'fixed'}
+                    </span>
+                  )}
+                  {payment.end_date && (
+                    <span className="ml-2 align-middle rounded-full bg-note px-2 py-0.5 text-[11px] font-semibold text-note-ink whitespace-nowrap">
+                      ends {endOf(payment).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                    </span>
+                  )}
+                </td>
+                <td className="px-4 py-3">
+                  <span
+                    className="inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap"
+                    style={{ color: categoryInk(category), background: categorySoft(category) }}
+                  >
+                    {category}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-sm whitespace-nowrap">
+                  <span className="inline-flex items-center gap-2">
+                    <PayIcon byHand={isPaidByHand(payment)} decorative /> {payLabel(payment)}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-right font-mono tnum whitespace-nowrap">
+                  <span className="font-medium text-sm">
+                    {isVariable(payment) ? '~' : ''}
+                    {formatMoney(payment.amount, payment.currency)}
+                  </span>{' '}
+                  <span className="text-[11px] font-sans font-medium text-muted">
+                    /{FREQUENCY_SHORT[payment.frequency]}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-right font-mono tnum text-sm font-medium text-muted whitespace-nowrap">
+                  {isSpending(payment) ? (
+                    rates ? formatMoney(monthly, displayCurrency) : '…'
+                  ) : (
+                    <span className="font-sans text-[13px]">not counted</span>
+                  )}
+                </td>
+                <td
+                  className={`px-4 py-3 font-mono tnum text-[13px] whitespace-nowrap ${
+                    late ? 'text-danger font-medium' : comingSoon ? 'text-accent font-medium' : 'text-muted'
+                  }`}
+                >
+                  {next ? formatDay(next) : '—'}
+                  {late && ' · late'}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        {foot}
+      </table>
+    </div>
+  );
+
   return (
     <section>
       <h2 className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
@@ -129,111 +238,35 @@ export default function Subscriptions() {
         </p>
       )}
 
-      <div className="card overflow-x-auto">
-        <table className="w-full min-w-[640px] border-collapse">
-          <thead>
-            <tr>
-              <th className={headerClass} aria-sort={ariaSort('name')}>
-                <button type="button" className={sortButtonClass} onClick={() => toggleSort('name')}>
-                  Name{arrow('name')}
-                </button>
-              </th>
-              <th className={headerClass}>Category</th>
-              <th className={`${headerClass} text-right`}>Billed</th>
-              <th className={`${headerClass} text-right`} aria-sort={ariaSort('monthly')}>
-                <button type="button" className={sortButtonClass} onClick={() => toggleSort('monthly')}>
-                  / month{arrow('monthly')}
-                </button>
-              </th>
-              <th className={headerClass} aria-sort={ariaSort('next')}>
-                <button type="button" className={sortButtonClass} onClick={() => toggleSort('next')}>
-                  Next charge{arrow('next')}
-                </button>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ payment, monthly, next }) => {
-              const comingSoon = next !== null && next <= soon;
-              return (
-                <tr
-                  key={payment.id}
-                  // The whole row opens the payment; its name is the real link for keyboards.
-                  onClick={(e) => {
-                    if (!(e.target as HTMLElement).closest('a')) router.push(paymentHref(payment.id, FROM));
-                  }}
-                  className={`border-b border-line cursor-pointer hover:bg-hover transition-colors ${
-                    highlightedId === payment.id ? FLASH_CLASS : ''
-                  }`}
-                >
-                  <td className="px-4 py-3 text-sm font-semibold">
-                    <Link
-                      href={paymentHref(payment.id, FROM)}
-                      className="inline-flex align-middle items-center gap-2.5 hover:text-accent"
-                    >
-                      <BrandIcon name={payment.name} category={payment.category} size="sm" />
-                      {payment.name}
-                    </Link>
-                    {payment.kind === 'bill' && (
-                      <span className="ml-2 align-middle rounded-full border-[1.5px] border-line px-2 py-px text-[11px] font-semibold text-ink-soft whitespace-nowrap">
-                        bill · {isVariable(payment) ? 'varies' : 'fixed'}
-                      </span>
-                    )}
-                    {payment.end_date && (
-                      <span className="ml-2 align-middle rounded-full bg-note px-2 py-0.5 text-[11px] font-semibold text-note-ink whitespace-nowrap">
-                        ends {endOf(payment).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className="inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap"
-                      style={{ color: categoryInk(payment.category), background: categorySoft(payment.category) }}
-                    >
-                      {categoryLabel(payment.category)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono tnum whitespace-nowrap">
-                    <span className="font-medium text-sm">
-                      {payment.kind === 'bill' && isVariable(payment) ? '~' : ''}
-                      {formatMoney(payment.amount, payment.currency)}
-                    </span>{' '}
-                    <span className="text-[11px] font-sans font-medium text-muted">
-                      /{FREQUENCY_SHORT[payment.frequency]}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono tnum text-sm font-medium text-muted whitespace-nowrap">
-                    {rates ? formatMoney(monthly, displayCurrency) : '…'}
-                  </td>
-                  <td
-                    className={`px-4 py-3 font-mono tnum text-[13px] whitespace-nowrap ${
-                      comingSoon ? 'text-accent font-medium' : 'text-muted'
-                    }`}
-                  >
-                    {next ? formatDay(next) : '—'}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td colSpan={3} className="px-4 py-3 text-sm font-bold">
-                Total
-              </td>
-              <td className="px-4 py-3 text-right font-mono tnum text-sm font-medium whitespace-nowrap">
-                {total === null ? '…' : `${formatMoney(total, displayCurrency)} /mo`}
-              </td>
-              <td />
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      {table(
+        spending,
+        <tfoot>
+          <tr>
+            <td colSpan={4} className="px-4 py-3 text-sm font-bold">
+              Total
+            </td>
+            <td className="px-4 py-3 text-right font-mono tnum text-sm font-medium whitespace-nowrap">
+              {total === null ? '…' : `${formatMoney(total, displayCurrency)} /mo`}
+            </td>
+            <td />
+          </tr>
+        </tfoot>,
+      )}
       <p className="text-xs text-muted mt-2.5">
         “Billed” is each subscription in its own currency; “/ month” normalizes the billing cycle
         and converts to {displayCurrency}. A bill that varies shows its last bill (~), and its / month
         is this year&apos;s bills averaged. Charges in the next 30 days are highlighted. Click a row to open it.
       </p>
+
+      {transfers.length > 0 && (
+        <section aria-labelledby="transfers-heading" className="mt-8">
+          <h2 id="transfers-heading" className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
+            Transfers
+          </h2>
+          {table(transfers)}
+          <p className="text-xs text-muted mt-2.5">Your own money moving. Not in the total above, or in any spend.</p>
+        </section>
+      )}
 
       {ended.length > 0 && (
         <section aria-labelledby="ended-heading" className="mt-8">
@@ -263,7 +296,7 @@ export default function Subscriptions() {
             ))}
           </ul>
           <p className="text-xs text-muted mt-2.5">
-            These no longer count in your monthly spend. What you paid this year stays in the yearly total.
+            These no longer count in your monthly numbers. What you paid this year stays in the yearly total.
           </p>
         </section>
       )}

@@ -14,7 +14,7 @@ function NewPaymentPage() {
   const router = useRouter();
   const { notify, highlight } = useNotice();
   const [kind, setKind] = useState<PaymentKind>('subscription');
-  const title = kind === 'bill' ? 'New bill' : 'New subscription';
+  const title = `New ${kind}`;
 
   return (
     <div className="max-w-[640px] mx-auto pb-8">
@@ -29,7 +29,7 @@ function NewPaymentPage() {
           cancelHref={from}
           onKindChange={setKind}
           onSaved={(saved) => {
-            if (saved.kind === 'bill' && saved.amount_type === 'variable') {
+            if (saved.amount_type === 'variable') {
               // A bill that varies opens its page, ready for its earlier bills.
               notify(`Added ${saved.name}. Post its earlier bills here.`);
               router.replace(paymentHref(saved.id, from));
