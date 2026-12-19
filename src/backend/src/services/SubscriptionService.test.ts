@@ -482,7 +482,7 @@ describe('SubscriptionService', () => {
         mock.timers.enable({ apis: ['Date'], now: new Date(2027, 1, 10, 12) });
       });
 
-      it('upcoming uses the bill posted for a date, else the last bill, marked estimated', async (t) => {
+      it('upcoming estimates a variable bill from its last bill, and drops charges already posted', async (t) => {
         t.after(() => mock.timers.reset());
         const { id } = await service.create(USER, gas, 'web');
         await billService.post(USER, { payment_id: id, amount: 100, due_date: '2027-02-09' });
@@ -497,7 +497,6 @@ describe('SubscriptionService', () => {
             ['2027-03-03', 'du', 300, 6000, false],
             ['2027-03-09', 'Gas', 90, 1800, true],
             ['2027-04-03', 'du', 300, 6000, false],
-            ['2027-04-09', 'Gas', 90, 1800, false],
           ],
         );
         assert.equal(result.charges[1].kind, 'bill');

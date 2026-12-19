@@ -194,50 +194,29 @@ export function nextUnposted(payment: RecurringLike, bills: BillLike[], from: Da
 export interface DueCharge {
   date: Date;
   amount: number; // in the payment's billing currency
-  estimated: boolean; // a variable bill not posted yet: amount is its last bill
+  estimated: boolean; // a variable bill: amount is its last bill
 }
 
-// The next charge on or after `from`: for a variable bill, a bill posted ahead
-// (on its own date) or the next charge without one, whichever is first.
+// The next charge on or after `from`. For a variable bill, posting a bill
+// deals with its charge, so it is the next one without a bill.
 export function nextDue(payment: PayableLike, bills: BillLike[], from: Date): DueCharge | null {
-  if (!isVariable(payment)) {
-    const date = nextCharge(payment, from);
-    return date && { date, amount: payment.amount, estimated: false };
-  }
-  const open = nextUnposted(payment, bills, from);
-  const due: DueCharge[] = open ? [{ date: open, amount: payment.amount, estimated: true }] : [];
-  return [...due, ...postedAhead(payment, bills, from)].sort(byDate)[0] ?? null;
+  const variable = isVariable(payment);
+  const date = variable ? nextUnposted(payment, bills, from) : nextCharge(payment, from);
+  return date && { date, amount: payment.amount, estimated: variable };
 }
 
-// Every charge in the window [from, from + days], sorted by date. A posted
-// bill takes the place of the charge it settles, on the bill's own date; once
-// that date has passed, nothing is due for it any more.
+// Every charge still to deal with in the window [from, from + days], sorted by
+// date: one whose bill is posted is left out, even when the bill is dated ahead.
 export function dueCharges<T extends PayableLike>(
   payments: T[],
   billsOf: (payment: T) => BillLike[],
   days: number,
   from: Date,
 ): (DueCharge & { payment: T })[] {
-  const fromDay = startOfDay(from);
-  const limit = new Date(fromDay.getFullYear(), fromDay.getMonth(), fromDay.getDate() + days);
-  return payments
-    .flatMap((payment) => {
-      const variable = isVariable(payment);
-      const bills = variable ? billsOf(payment) : [];
-      const settled = settledDays(payment, bills);
-      const scheduled = upcomingCharges([payment], days, fromDay)
-        .filter(({ date }) => !settled.has(formatDateOnly(date)))
-        .map(({ date }) => ({ date, amount: payment.amount, estimated: variable }));
-      const posted = postedAhead(payment, bills, fromDay).filter(({ date }) => date <= limit);
-      return [...scheduled, ...posted].map((charge) => ({ payment, ...charge }));
-    })
-    .sort(byDate);
-}
-
-const byDate = (a: DueCharge, b: DueCharge) => a.date.getTime() - b.date.getTime();
-
-function postedAhead(payment: RecurringLike, bills: BillLike[], from: Date): DueCharge[] {
-  return bills
-    .map((bill) => ({ date: parseDateOnly(bill.due_date), amount: bill.amount, estimated: false }))
-    .filter(({ date }) => date >= startOfDay(from) && chargesOn(payment, date));
+  const settled = new Map(
+    payments.filter(isVariable).map((payment) => [payment, settledDays(payment, billsOf(payment))]),
+  );
+  return upcomingCharges(payments, days, from)
+    .filter(({ payment, date }) => !settled.get(payment)?.has(formatDateOnly(date)))
+    .map(({ payment, date }) => ({ payment, date, amount: payment.amount, estimated: isVariable(payment) }));
 }

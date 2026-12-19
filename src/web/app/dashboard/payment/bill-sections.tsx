@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useData } from '../../contexts/data-context';
 import { BillAmount, RecurringPayment } from '../../types';
+import { billPeriods } from '../../lib/bill-periods';
 import { isVariable, paymentYear } from '../../lib/bills';
 import { formatMoney } from '../../lib/money';
 import { categoryColor } from '../../lib/categories';
@@ -15,8 +16,8 @@ const formatDay = (dateStr: string) =>
 const cardHeading = 'font-display font-extrabold text-xl tracking-tight';
 
 /**
- * The last 12 months of bills (up to the latest posted one, which may be
- * ahead of today) and this year's numbers, as the totals count them.
+ * A chart of the bills so far, over a span that suits how often they come
+ * (`billPeriods`), and the numbers that go with it.
  */
 export function BillStats({ payment, history }: { payment: RecurringPayment; history: BillAmount[] }) {
   const today = startOfDay(new Date());
@@ -24,39 +25,42 @@ export function BillStats({ payment, history }: { payment: RecurringPayment; his
   const stats = paymentYear(payment, history, today);
   const money = (value: number) => formatMoney(value, payment.currency);
 
-  const latest = history.length > 0 ? parseDateOnly(history[0].due_date) : today;
-  const end = latest > today ? latest : today;
-  const months = Array.from({ length: 12 }, (_, index) => {
-    const date = new Date(end.getFullYear(), end.getMonth() - 11 + index, 1);
-    const total = history
-      .filter((bill) => {
-        const due = parseDateOnly(bill.due_date);
-        return due.getFullYear() === date.getFullYear() && due.getMonth() === date.getMonth();
-      })
-      .reduce((sum, bill) => sum + bill.amount, 0);
-    return { date, total };
-  });
-  const posted = months.filter((month) => month.total > 0);
-  const max = Math.max(0, ...months.map((month) => month.total));
-  const low = posted.length > 0 ? Math.min(...posted.map((month) => month.total)) : 0;
+  const { title, unit, periods } = billPeriods(payment.frequency, history, today);
+  const posted = periods.filter((period) => period.total > 0);
+  const max = Math.max(0, ...periods.map((period) => period.total));
+  const low = posted.length > 0 ? Math.min(...posted.map((period) => period.total)) : 0;
+  const total = posted.reduce((sum, period) => sum + period.total, 0);
+  const columns = { gridTemplateColumns: `repeat(${periods.length}, minmax(0, 1fr))` };
+  // One calendar year says little about a yearly bill: sum up the chart instead.
+  const numbers =
+    unit === 'year'
+      ? [
+          ['Average a year', posted.length > 0 ? money(total / posted.length) : '—'],
+          [`${periods.length}-year total`, posted.length > 0 ? money(total) : '—'],
+        ]
+      : [
+          [`${year} average`, stats.charged > 0 ? money(stats.price) : '—'],
+          [`${year} so far`, stats.charged > 0 ? money(stats.soFar) : '—'],
+        ];
 
   return (
     <section aria-labelledby="bill-stats-heading" className="card px-6 py-5.5">
       <h2 id="bill-stats-heading" className={`${cardHeading} mb-4`}>
-        Last 12 months
+        {title}
       </h2>
       {posted.length === 0 ? (
-        <p className="text-sm text-muted">No bills posted in the last 12 months.</p>
+        <p className="text-sm text-muted">No bills posted in this time.</p>
       ) : (
         <>
           <div
             role="img"
-            aria-label={`${posted.length} month${posted.length === 1 ? '' : 's'} with bills, from ${money(low)} to ${money(max)}`}
-            className="h-32 grid grid-cols-12 gap-1.5 sm:gap-2.5 items-end border-b-[1.5px] border-line"
+            aria-label={`${posted.length} ${unit}${posted.length === 1 ? '' : 's'} with bills, from ${money(low)} to ${money(max)}`}
+            className="h-32 grid gap-1.5 sm:gap-2.5 items-end border-b-[1.5px] border-line"
+            style={columns}
           >
-            {months.map(({ date, total }) => (
+            {periods.map(({ label, total }, index) => (
               <span
-                key={date.getTime()}
+                key={`${index}-${label}`}
                 className={`block rounded-t-lg rounded-b-sm ${total > 0 ? '' : 'bg-line'}`}
                 style={{
                   height: total > 0 ? `${(total / max) * 100}%` : '4px',
@@ -65,20 +69,22 @@ export function BillStats({ payment, history }: { payment: RecurringPayment; his
               />
             ))}
           </div>
-          <div aria-hidden className="grid grid-cols-12 gap-1.5 sm:gap-2.5 mt-1.5">
-            {months.map(({ date }) => (
-              <span key={date.getTime()} className="text-center text-[11px] font-semibold text-muted">
-                {date.toLocaleDateString('en-IN', { month: 'short' }).slice(0, 1)}
+          <div aria-hidden className="grid gap-1.5 sm:gap-2.5 mt-1.5" style={columns}>
+            {periods.map(({ label }, index) => (
+              <span
+                key={`${index}-${label}`}
+                className="text-center text-[11px] font-semibold text-muted whitespace-nowrap"
+              >
+                {label}
               </span>
             ))}
           </div>
         </>
       )}
-      <dl aria-label={`${year} bills`} className="grid grid-cols-3 gap-2.5 mt-4">
+      <dl aria-label="Bill totals" className="grid grid-cols-3 gap-2.5 mt-4">
         {[
           ['Last bill', money(payment.amount)],
-          [`${year} average`, stats.charged > 0 ? money(stats.price) : '—'],
-          [`${year} so far`, stats.charged > 0 ? money(stats.soFar) : '—'],
+          ...numbers,
         ].map(([label, value]) => (
           <div key={label} className="bg-bg rounded-2xl px-3.5 py-3">
             <dt className="text-xs text-muted">{label}</dt>

@@ -81,11 +81,14 @@ describe('BillService', () => {
       assert.equal(bills.rows.length, 2);
     });
 
-    it('defaults the due date to the next charge', async (t) => {
+    it('defaults the due date to the next charge without a bill', async (t) => {
       mock.timers.enable({ apis: ['Date'], now: new Date(2027, 1, 10, 12) });
       t.after(() => mock.timers.reset());
       const { bill } = await service.post(USER, { payment_id: gasId, amount: 100 });
       assert.equal(bill.due_date, '2027-03-09');
+      // That charge now has its bill, so the next one is for April.
+      const { bill: second } = await service.post(USER, { payment_id: gasId, amount: 100 });
+      assert.equal(second.due_date, '2027-04-09');
     });
 
     it('only takes bills whose amount varies', async () => {

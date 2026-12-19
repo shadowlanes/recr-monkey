@@ -81,13 +81,14 @@ those in between back, and clearing it (Resume) charges nothing for the gap
 A variable bill's `recurring_payments.amount` is always its bill with the
 latest due date (`BillService` keeps it in sync on post/delete; creating one
 records its first bill on `start_date`; editing its amount corrects the latest
-bill). So upcoming charges use the last bill, marked as an estimate unless a
-bill was posted for that charge.
+bill). So upcoming charges use the last bill, marked as an estimate.
+**Posted means dealt with**: once a charge has its bill it is no longer
+upcoming, even when the bill is dated ahead.
 
 A bill's date can be off the schedule. `settledCharge` (`lib/bills.ts`) decides
 which charge it settles: one at most `LATE_DAYS` before it (a week for a
-monthly bill), else the next one, posted early. A settled charge is no longer
-due; the bill counts on its own date. Everything that shows what is due goes through
+monthly bill), else the next one, posted early. The bill counts in the
+year on its own date. Everything that shows what is due goes through
 `dueCharges`, `nextDue` or `nextUnposted`, never an exact date match.
 
 ### Totals (`lib/bills.ts`)
@@ -195,7 +196,8 @@ members; avoid free functions and static methods. The one exception is
   with the last and next charge, Details (`payment-form.tsx`, saved through the
   floating SaveBar), End (`end-section.tsx`) and Delete sections; a fixed payment lists its past charges, a
   variable bill adds Post a bill, the
-  last 12 months and every posted bill (`bill-sections.tsx`).
+  bill chart (`lib/bill-periods.ts`: 12 weeks, 12 months, 8 quarters or 5
+  years, by frequency) and every posted bill (`bill-sections.tsx`).
 - `dashboard/payment/new/page.tsx` — the add page (`?from=…`). Saving goes
   back to `from` with the new row highlighted; a new **variable** bill opens
   its own page instead. `dashboard/routes.ts` builds these URLs; `safeFrom`

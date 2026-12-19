@@ -186,9 +186,16 @@ describe('bills dated off the schedule', () => {
     assert.deepEqual(formatDateOnly(nextDue(ista, [bill('2026-12-10')], today)!.date), '2027-01-25');
   });
 
-  it('shows a bill posted ahead on its own date, once', () => {
-    assert.deepEqual(due([bill('2026-12-22', 400)], 10), [['2026-12-22', 400, false]]);
-    assert.deepEqual(nextDue(ista, [bill('2026-12-22', 400)], today), { date: new Date(2026, 11, 22), amount: 400, estimated: false });
+  it('drops a charge whose bill is posted ahead, on its date or off it', () => {
+    assert.deepEqual(due([bill('2026-12-25', 400)], 10), []);
+    assert.deepEqual(due([bill('2026-12-22', 400)], 10), []);
+  });
+
+  it('skips every year paid in advance', () => {
+    const vpn = payment('2027-01-12', 'yearly', 60);
+    const paid = [bill('2028-01-12', 60), bill('2027-01-12', 60)];
+    assert.deepEqual(dueCharges([vpn], () => paid, 365, today), []);
+    assert.deepEqual(nextDue(vpn, paid, today), { date: new Date(2029, 0, 12), amount: 60, estimated: true });
   });
 
   it('does not estimate the year for a charge already settled', () => {
