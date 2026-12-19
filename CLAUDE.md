@@ -85,6 +85,32 @@ behaves like a bill, due dates and posted amounts included, but has no
 category and counts in **no** spend number: filter with `isSpending` anywhere
 you add payments up.
 
+### Google Tasks
+
+`docs/google-tasks-spec.md` is the product spec. Each charge the user pays by
+hand in the next 30 days (and any late one) is a task in a "recr" list of their
+Google account. Delivered so far: everything but typed amounts (spec, "Delivery").
+
+- `TaskSync` compares states, both ways: `charge_tasks` holds what each task
+  was last told, so a difference in Google is the user's doing and goes to recr
+  first; then the tasks are made to match recr, which wins. A sync that stopped
+  half way is just run again.
+- A charge is identified by payment + `charge_date`, its date on the schedule
+  (`settledCharge`), as a posted bill can have its own date.
+- It runs when the app opens, on Sync now, after every change in recr, and
+  every 6 hours (a timer in `Application`; due times are in the database). One
+  at a time per user: a queue in `GoogleTasksService` and a lock in the row.
+- `BillService` and `SubscriptionService` report changes through `onChange`;
+  `TaskSync` has a `BillService` without it, or syncs would start each other.
+- Ticked before the bill came in, the charge takes the last bill's amount with
+  `charges.amount_confirmed = false`, until the user confirms or corrects it.
+- Connecting is its own OAuth flow, apart from Google sign-in, for a browser
+  session only. The refresh token is sealed with a key from
+  `BETTER_AUTH_SECRET` (changing that means reconnecting); `status = 'lost'`
+  once Google refuses it.
+- Google Cloud needs the Tasks API on, the `auth/tasks` scope, and
+  `<api>/api/google-tasks/callback` as a redirect URI.
+
 ### Ending a payment
 
 `end_date` (nullable) is the day a payment stops: nothing is charged on it or
@@ -173,6 +199,8 @@ members; avoid free functions and static methods. The one exception is
 - `http/` — `Controller` base class (`respond` = `{ data, error }` envelope +
   ServiceError mapping), one controller per route group in `controllers/`,
   `CorsPolicy`, and `HttpServer`, which owns the (load-bearing) mount order.
+- `google/` — `GoogleTasksClient` (the only code that talks to Google) and
+  `TokenCipher`.
 - `mcp/` — `McpServerFactory` (tool definitions; write tools only when
   `canWrite`; bills: `post_bill`, `mark_paid`, `list_bills`; ending and resuming:
   `update_subscription`'s `end_date`). Removing a charge and adding payment
@@ -239,6 +267,8 @@ members; avoid free functions and static methods. The one exception is
   recorded charges (`bills`) over the API.
 - `contexts/settings-context.tsx` — rates + display currency (optimistic,
   localStorage warm start, persisted via /api/preferences).
+- `contexts/google-tasks-context.tsx` — the Google Tasks connection; syncs when
+  the app opens or its tab comes back (`settings/google-tasks.tsx` is its section).
 - `lib/money.ts` — convert / monthlyAmount / formatMoney. Pure, unit-tested.
 - `lib/bills.ts` — a payment's year and monthly cost (shared with the
   backend); `lib/bill-groups.ts` groups bills by payment.
@@ -339,6 +369,9 @@ prefer it to browser-driving by hand for regression checks.
   code exchange); its redirect URI is
   `e2e/callback-server.mjs` on :5999, a third `webServer`. Test clients are
   named `e2e-…` and cleanup deletes them too.
+- `google-tasks.spec.ts` runs against `e2e/google-server.mjs` (:5998), which the
+  backend uses through `FAKE_GOOGLE_URL` (ignored in production): stop your own
+  backend first. Tasks follow the backend's clock, so it uses the real date.
 - Jest ignores `e2e/`; ESLint turns off `rules-of-hooks` there (fixture `use()`).
 
 ## Gotchas

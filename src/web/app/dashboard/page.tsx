@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useGoogleTasks } from '../contexts/google-tasks-context';
 import { useData } from '../contexts/data-context';
 import { RecurringPayment } from '../types';
 import { useSettings } from '../contexts/settings-context';
@@ -369,6 +370,7 @@ export default function Overview() {
               </div>
             )}
           </div>
+          <TasksNote />
           {charges.length === 0 ? (
             <p className="card text-muted text-sm px-6 py-6">No charges in the next 30 days.</p>
           ) : (
@@ -533,6 +535,36 @@ export default function Overview() {
         </aside>
       </div>
     </div>
+  );
+}
+
+/** What Google Tasks needs from the user, if anything. */
+function TasksNote() {
+  const { status } = useGoogleTasks();
+  const { recurringPayments, bills } = useData();
+  const unconfirmed = recurringPayments.filter((payment) =>
+    bills.some((bill) => bill.payment_id === payment.id && bill.amount_confirmed === false),
+  );
+  const notes = unconfirmed.map((payment) => ({
+    text: `${payment.name} was marked paid with your last bill's amount.`,
+    action: 'Check it',
+    href: paymentHref(payment.id, '/dashboard'),
+  }));
+  if (status?.connection?.status === 'lost') {
+    notes.push({ text: 'Google Tasks is disconnected.', action: 'Reconnect', href: '/dashboard/settings' });
+  }
+  if (notes.length === 0) return null;
+  return (
+    <ul aria-label="Google Tasks" className="bg-note text-note-ink rounded-[22px] px-5 py-3 mb-3.5 text-sm">
+      {notes.map(({ text, action, href }) => (
+        <li key={text} className="py-1">
+          {text}{' '}
+          <Link href={href} className="font-semibold underline">
+            {action}
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 

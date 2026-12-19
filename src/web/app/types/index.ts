@@ -48,5 +48,7 @@ export interface BillAmount {
   amount: number;
   // false: the user still has to pay it.
   paid: boolean;
+  // false: ticked in Google Tasks without its bill, so amount is the last bill's.
+  amount_confirmed?: boolean;
   created_at?: string;
 }

@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import type { Charge } from '../domain/types.ts';
 
-const COLUMNS = 'id, user_id, payment_id, due_date, amount, paid, created_at';
+const COLUMNS = 'id, user_id, payment_id, due_date, amount, paid, amount_confirmed, created_at';
 
 export interface ChargeFilter {
   paymentId?: string;
@@ -49,14 +49,16 @@ export class ChargeRepository {
     dueDate: string,
     amount: number,
     paid: boolean | null = null,
+    amountConfirmed = true,
   ): Promise<Charge> {
     const { rows } = await this.#pool.query<Charge>(
-      `INSERT INTO charges (user_id, payment_id, due_date, amount, paid)
-       VALUES ($1, $2, $3, $4, COALESCE($5::boolean, TRUE))
+      `INSERT INTO charges (user_id, payment_id, due_date, amount, paid, amount_confirmed)
+       VALUES ($1, $2, $3, $4, COALESCE($5::boolean, TRUE), $6)
        ON CONFLICT (payment_id, due_date) DO UPDATE
-         SET amount = EXCLUDED.amount, paid = COALESCE($5::boolean, charges.paid)
+         SET amount = EXCLUDED.amount, paid = COALESCE($5::boolean, charges.paid),
+             amount_confirmed = EXCLUDED.amount_confirmed
        RETURNING ${COLUMNS}`,
-      [userId, paymentId, dueDate, amount, paid],
+      [userId, paymentId, dueDate, amount, paid, amountConfirmed],
     );
     return rows[0];
   }
@@ -84,6 +86,14 @@ export class ChargeRepository {
     const { rows } = await this.#pool.query<Charge>(
       `UPDATE charges SET paid = $1 WHERE id = $2 AND user_id = $3 RETURNING ${COLUMNS}`,
       [paid, id, userId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async find(userId: string, id: string): Promise<Charge | null> {
+    const { rows } = await this.#pool.query<Charge>(
+      `SELECT ${COLUMNS} FROM charges WHERE id = $1 AND user_id = $2`,
+      [id, userId],
     );
     return rows[0] ?? null;
   }

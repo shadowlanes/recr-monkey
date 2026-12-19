@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useData } from '../../contexts/data-context';
 import { useSettings } from '../../contexts/settings-context';
 import { PaymentSource } from '../../types';
@@ -11,6 +11,7 @@ import { FLASH_CLASS, useNotice } from '../../components/ui/notice';
 import SourceForm from '../source-form';
 import LoadingAnimation from '../../components/loading-animation';
 import AiAccess from './ai-access';
+import GoogleTasks from './google-tasks';
 
 const TYPE_LABEL: Record<PaymentSource['type'], string> = {
   credit_card: 'Credit card',
@@ -153,8 +154,12 @@ export default function Settings() {
         </p>
       </section>
 
-      <AiAccess />
+      {/* Reads the address: Suspense keeps the rest of the page static. */}
+      <Suspense>
+        <GoogleTasks />
+      </Suspense>
 
+      <AiAccess />
     </div>
   );
 }

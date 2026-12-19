@@ -70,6 +70,8 @@ export interface Charge {
   amount: number;
   /** False only for a payment made by hand that is not marked paid yet. */
   paid: boolean;
+  /** False when ticked in Google Tasks without its bill: amount is the last bill's. */
+  amount_confirmed: boolean;
   created_at: string;
 }
 
@@ -97,3 +99,35 @@ export interface Principal {
   via: 'session' | 'api_key' | 'oauth';
   canWrite: boolean;
 }
+
+/** The Google account whose task list mirrors the user's charges. */
+export interface GoogleConnection {
+  user_id: string;
+  account_id: string;
+  email: string;
+  /** Encrypted. */
+  refresh_token: string;
+  list_id: string | null;
+  /** lost: Google no longer accepts the saved access. */
+  status: 'connected' | 'lost';
+  last_synced_at: string | null;
+}
+
+/** The Google task of one charge, and what it was last told. */
+export interface ChargeTask {
+  id: string;
+  user_id: string;
+  payment_id: string;
+  /** On the payment's schedule: what identifies the charge. */
+  charge_date: string;
+  due_date: string;
+  task_id: string;
+  task_date: string;
+  title: string;
+  notes: string;
+  url: string | null;
+  /** dismissed: the user deleted the task, so it is not created again. */
+  state: 'open' | 'done' | 'dismissed';
+}
+
+export type ChargeTaskFields = Omit<ChargeTask, 'id' | 'user_id'>;

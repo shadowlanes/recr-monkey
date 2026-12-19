@@ -128,6 +128,7 @@ export class SubscriptionService {
   readonly #preferences: PreferencesRepository;
   readonly #rates: RatesService;
   readonly #bills: BillService;
+  readonly #onChange: (userId: string) => void;
 
   constructor(
     subscriptions: SubscriptionRepository,
@@ -135,12 +136,14 @@ export class SubscriptionService {
     preferences: PreferencesRepository,
     rates: RatesService,
     bills: BillService,
+    onChange: (userId: string) => void = () => {},
   ) {
     this.#subscriptions = subscriptions;
     this.#sources = sources;
     this.#preferences = preferences;
     this.#rates = rates;
     this.#bills = bills;
+    this.#onChange = onChange;
   }
 
   list(userId: string): Promise<Subscription[]> {
@@ -167,6 +170,7 @@ export class SubscriptionService {
     const created = await this.#subscriptions.create(userId, fields, via);
     await this.#bills.recordAmount(userId, created);
     await this.#bills.recordCharges(userId);
+    this.#onChange(userId);
     return created;
   }
 
@@ -219,6 +223,7 @@ export class SubscriptionService {
     if (!(await this.#subscriptions.delete(userId, id))) {
       throw new ServiceError(404, 'Subscription not found');
     }
+    this.#onChange(userId);
   }
 
   /**
@@ -393,6 +398,7 @@ export class SubscriptionService {
     const updated = await this.#subscriptions.update(userId, existing.id, fields);
     if (!updated) throw new ServiceError(404, 'Subscription not found');
     await this.#bills.applyEdit(userId, before, updated);
+    this.#onChange(userId);
     return updated;
   }
 

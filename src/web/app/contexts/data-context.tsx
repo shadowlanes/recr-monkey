@@ -24,7 +24,11 @@ interface DataContextType {
   // Marks a charge of a payment made by hand paid; resolves to it.
   markPaid: (bill: BillInput) => Promise<BillAmount>;
   undoPaid: (billId: string) => Promise<void>;
+  // Corrects or confirms a posted bill's amount.
+  setBillAmount: (billId: string, amount: number) => Promise<void>;
   deleteBill: (billId: string) => Promise<void>;
+  // Loads everything again without the loading screen, so open forms stay.
+  reloadData: () => Promise<void>;
   refreshData: () => Promise<void>;
 }
 
@@ -262,6 +266,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     replacePayment(subscription);
   };
 
+  const setBillAmount = async (billId: string, amount: number) => {
+    const { bill, subscription } = await api.setBillAmount(billId, amount);
+    replaceBill(billId, bill);
+    replacePayment(subscription);
+  };
+
   const deleteBill = async (billId: string) => {
     const { subscription } = await api.deleteBill(billId);
     replaceBill(billId, null);
@@ -291,7 +301,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         postBill,
         markPaid,
         undoPaid,
+        setBillAmount,
         deleteBill,
+        reloadData: loadAllData,
         refreshData
       }}
     >

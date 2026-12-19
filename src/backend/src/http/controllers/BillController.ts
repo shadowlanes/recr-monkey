@@ -43,6 +43,14 @@ export class BillController extends Controller {
       ),
     );
 
+    // { amount }: corrects or confirms a bill.
+    router.put(
+      '/:id/amount',
+      this.respond('Failed to update bill', (req) =>
+        this.#bills.setAmount(this.userId(req), this.param(req, 'id'), req.body),
+      ),
+    );
+
     router.delete(
       '/:id',
       this.respond('Failed to delete bill', async (req) => ({

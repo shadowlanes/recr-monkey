@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '../components/auth/auth-provider';
 import { DataProvider } from '../contexts/data-context';
+import { GoogleTasksProvider } from '../contexts/google-tasks-context';
 import { SettingsProvider, useSettings } from '../contexts/settings-context';
 import { DISPLAY_CURRENCIES } from '../lib/money';
 import { buttonClass } from '../components/ui/button';
@@ -154,9 +155,11 @@ export default function DashboardGate({ children }: { children: React.ReactNode 
   return (
     <DataProvider>
       <SettingsProvider>
-        <NoticeProvider>
-          <DashboardShell>{children}</DashboardShell>
-        </NoticeProvider>
+        <GoogleTasksProvider>
+          <NoticeProvider>
+            <DashboardShell>{children}</DashboardShell>
+          </NoticeProvider>
+        </GoogleTasksProvider>
       </SettingsProvider>
     </DataProvider>
   );
