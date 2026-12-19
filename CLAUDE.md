@@ -221,6 +221,9 @@ members; avoid free functions and static methods. The one exception is
   AuthProvider.
 - `page.tsx` — public landing + auth card; redirects signed-in users to
   /dashboard.
+- `privacy/`, `terms/` — public, static; Google's consent screen links to them.
+  The privacy policy describes what the app really stores and shares: update it
+  (and its date) whenever that changes.
 - Head/metadata: root `layout.tsx` sets the title template (`%s · recr`), OG
   tags and theme color; each route has a tiny server `layout.tsx` exporting
   its `metadata.title` (pages are client components).

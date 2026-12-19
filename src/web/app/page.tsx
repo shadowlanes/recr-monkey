@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from './components/auth/auth-provider';
 import AuthForm from './components/auth/auth-form';
+import { LegalFooter } from './components/ui/legal-page';
 import Logo from './components/ui/logo';
 import { categoryInk, categorySoft } from './lib/categories';
 import LoadingAnimation from './components/loading-animation';
@@ -79,9 +80,7 @@ export default function Home() {
         </section>
       </div>
 
-      <footer className="mt-16 pt-6 border-t border-line text-center text-xs text-muted">
-        © {new Date().getFullYear()} recr
-      </footer>
+      <LegalFooter />
     </div>
   );
 }
