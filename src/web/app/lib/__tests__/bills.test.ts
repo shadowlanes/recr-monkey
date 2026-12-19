@@ -1,4 +1,4 @@
-import { billOn, chargeDatesBetween, chargeDatesInYear, monthlyEquivalent, paymentYear, AmountType } from '../bills';
+import { chargeDatesBetween, chargeDatesInYear, dueCharges, monthlyEquivalent, nextDue, nextUnposted, paymentYear, settledCharge, AmountType } from '../bills';
 import { Frequency } from '../money';
 import { formatDateOnly } from '../upcoming';
 
@@ -156,13 +156,42 @@ describe('monthlyEquivalent', () => {
   });
 });
 
-describe('billOn', () => {
-  it('finds the bill posted for a charge date', () => {
-    const bills = [
-      { due_date: '2027-01-09', amount: 120 },
-      { due_date: '2027-02-09', amount: 100 },
-    ];
-    expect(billOn(bills, new Date(2027, 1, 9))?.amount).toBe(100);
-    expect(billOn(bills, new Date(2027, 2, 9))).toBe(undefined);
+describe('bills dated off the schedule', () => {
+  const ista = payment('2026-12-25', 'monthly', 361);
+  const bill = (due_date: string, amount = 361) => ({ due_date, amount });
+  const today = new Date(2026, 11, 19);
+  const settles = (due_date: string, on = ista) => formatDateOnly(settledCharge(on, bill(due_date)));
+  const due = (bills: { due_date: string; amount: number }[], days = 40) =>
+    dueCharges([ista], () => bills, days, today).map((c) => [formatDateOnly(c.date), c.amount, c.estimated]);
+
+  it('settles the charge it was early for, or up to a week late for', () => {
+    expect(settles('2026-12-10')).toEqual('2026-12-25');
+    expect(settles('2026-12-25')).toEqual('2026-12-25');
+    expect(settles('2027-01-01')).toEqual('2026-12-25');
+    expect(settles('2027-01-02')).toEqual('2027-01-25');
+    expect(settles('2026-12-29', payment('2026-01-01', 'monthly'))).toEqual('2027-01-01');
+  });
+
+  it('leaves the first charge open for bills of earlier months', () => {
+    expect(settles('2026-11-25')).toEqual('2026-11-25');
+    expect(due([bill('2026-11-25')], 10)).toEqual([['2026-12-25', 361, true]]);
+  });
+
+  it('drops a charge whose bill was posted early', () => {
+    expect(due([bill('2026-12-10')])).toEqual([['2027-01-25', 361, true]]);
+    expect(formatDateOnly(nextUnposted(ista, [bill('2026-12-10')], today)!)).toEqual('2027-01-25');
+    expect(formatDateOnly(nextDue(ista, [bill('2026-12-10')], today)!.date)).toEqual('2027-01-25');
+  });
+
+  it('shows a bill posted ahead on its own date, once', () => {
+    expect(due([bill('2026-12-22', 400)], 10)).toEqual([['2026-12-22', 400, false]]);
+    expect(nextDue(ista, [bill('2026-12-22', 400)], today)).toEqual({ date: new Date(2026, 11, 22), amount: 400, estimated: false });
+  });
+
+  it('does not estimate the year for a charge already settled', () => {
+    const year = paymentYear(ista, [bill('2026-12-10')], today);
+    expect([year.soFar, year.toCome, year.total]).toEqual([361, 0, 361]);
+    const january = paymentYear(payment('2026-01-01', 'monthly'), [bill('2026-12-29')], new Date(2027, 0, 5));
+    expect([january.charged, january.pending]).toEqual([0, 11]);
   });
 });

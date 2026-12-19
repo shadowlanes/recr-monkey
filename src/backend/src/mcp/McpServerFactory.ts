@@ -83,7 +83,7 @@ export class McpServerFactory {
       {
         title: 'Upcoming charges',
         description:
-          "List every charge due in the next N days (default 30), in date order, with the amount in its billing currency and converted to the user's display currency. Use this for 'what is due next' or 'what do I pay this week'. estimated: true marks a variable bill with no bill posted for that date yet; its amount is the last bill.",
+          "List every charge due in the next N days (default 30), in date order, with the amount in its billing currency and converted to the user's display currency. Use this for 'what is due next' or 'what do I pay this week'. estimated: true marks a variable bill with no bill posted for that charge yet; its amount is the last bill.",
         inputSchema: {
           days: z.number().int().min(1).max(365).optional().describe('Window in days, default 30'),
         },
@@ -195,11 +195,11 @@ export class McpServerFactory {
       {
         title: 'Post a bill',
         description:
-          "Record the amount of a new bill for a bill whose amount varies (kind bill, amount_type variable). amount is in the bill's billing currency. due_date (YYYY-MM-DD) is the charge the bill is for; it defaults to the next charge date. Posting again for the same due date replaces that bill. The bill's amount becomes the bill with the latest due date.",
+          "Record the amount of a new bill for a bill whose amount varies (kind bill, amount_type variable). amount is in the bill's billing currency. due_date (YYYY-MM-DD) is when the bill is due or was paid; a date before the scheduled charge settles that charge. It defaults to the next charge without a bill. Posting again for the same due date replaces that bill. The bill's amount becomes the bill with the latest due date.",
         inputSchema: {
           payment_id: fields.id,
           amount: z.number().positive().describe('Amount on the bill, in its billing currency'),
-          due_date: z.string().optional().describe('YYYY-MM-DD; defaults to the next charge date'),
+          due_date: z.string().optional().describe('YYYY-MM-DD; defaults to the next charge without a bill'),
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       },

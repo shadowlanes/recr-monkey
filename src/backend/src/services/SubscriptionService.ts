@@ -3,10 +3,10 @@ import type { PaymentSourceRepository } from '../db/PaymentSourceRepository.ts';
 import type { PreferencesRepository } from '../db/PreferencesRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
 import type { Charge, CreatedVia, Subscription, SubscriptionFields } from '../domain/types.ts';
-import { billOn, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills.ts';
+import { dueCharges, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills.ts';
 import type { AmountType, PaymentKind } from '../lib/bills.ts';
 import { convert } from '../lib/money.ts';
-import { formatDateOnly, hasEnded, startOfDay, upcomingCharges } from '../lib/upcoming.ts';
+import { formatDateOnly, hasEnded, startOfDay } from '../lib/upcoming.ts';
 import type { BillService } from './BillService.ts';
 import { dateOnly } from './dateOnly.ts';
 import { InputSchema } from './InputSchema.ts';
@@ -74,7 +74,7 @@ export interface UpcomingResult {
     category: string | null;
     kind: PaymentKind;
     amount_type: AmountType;
-    /** True for a variable bill with no bill posted for this date: amount is its last bill. */
+    /** True for a variable bill with no bill posted for this charge: amount is its last bill. */
     estimated: boolean;
   }>;
 }
@@ -209,13 +209,11 @@ export class SubscriptionService {
     const to = new Date(from);
     to.setDate(to.getDate() + window);
     const bills = this.#byPayment(
-      await this.#bills.between(userId, formatDateOnly(from), formatDateOnly(to)),
+      await this.#billsAround(userId, from.getFullYear(), to.getFullYear()),
     );
 
-    const charges = upcomingCharges(subscriptions, window, from).map(({ payment, date }) => {
-      // A variable bill uses the bill posted for this date, else its last bill.
-      const posted = isVariable(payment) ? billOn(bills.get(payment.id) ?? [], date) : undefined;
-      const amount = posted?.amount ?? payment.amount;
+    const due = dueCharges(subscriptions, (payment) => bills.get(payment.id) ?? [], window, from);
+    const charges = due.map(({ payment, date, amount, estimated }) => {
       return {
         date: formatDateOnly(date),
         subscription_id: payment.id,
@@ -226,7 +224,7 @@ export class SubscriptionService {
         category: payment.category,
         kind: payment.kind,
         amount_type: payment.amount_type,
-        estimated: isVariable(payment) && !posted,
+        estimated,
       };
     });
 
@@ -251,7 +249,7 @@ export class SubscriptionService {
     const today = new Date();
     const year = today.getFullYear();
     await this.#bills.recordCharges(userId);
-    const bills = this.#byPayment(await this.#bills.between(userId, `${year}-01-01`, `${year}-12-31`));
+    const bills = this.#byPayment(await this.#billsAround(userId, year, year));
 
     let monthly = 0;
     let charged = 0;
@@ -315,6 +313,11 @@ export class SubscriptionService {
       this.#rates.current(),
     ]);
     return { subscriptions, display: preferences.display_currency, rates };
+  }
+
+  /** Bills of these years and the ones either side: a bill can settle a charge across New Year. */
+  #billsAround(userId: string, first: number, last: number): Promise<Charge[]> {
+    return this.#bills.between(userId, `${first - 1}-01-01`, `${last + 1}-12-31`);
   }
 
   #byPayment(bills: Charge[]): Map<string, Charge[]> {

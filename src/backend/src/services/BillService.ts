@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { ChargeRepository } from '../db/ChargeRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
 import type { Charge, Subscription } from '../domain/types.ts';
-import { chargeDatesBetween, isVariable } from '../lib/bills.ts';
-import { formatDateOnly, nextCharge, parseDateOnly, startOfDay } from '../lib/upcoming.ts';
+import { chargeDatesBetween, isVariable, nextUnposted } from '../lib/bills.ts';
+import { formatDateOnly, parseDateOnly, startOfDay } from '../lib/upcoming.ts';
 import { dateOnly } from './dateOnly.ts';
 import { InputSchema } from './InputSchema.ts';
 import { ServiceError } from './ServiceError.ts';
@@ -13,7 +13,7 @@ export const billInput = new InputSchema(
   z.object({
     payment_id: z.string().trim().min(1, 'is required'),
     amount: z.coerce.number().positive('must be greater than 0'),
-    // Defaults to the bill's next charge date (today or later; today if it has ended).
+    // Defaults to the next charge without a bill (today or later; today if it has ended).
     due_date: dateOnly.optional(),
   }),
 );
@@ -78,7 +78,11 @@ export class BillService {
       throw new ServiceError(400, 'payment_id: only bills whose amount varies take posted bills');
     }
     const today = startOfDay(new Date());
-    const dueDate = fields.due_date ?? formatDateOnly(nextCharge(subscription, today) ?? today);
+    const dueDate =
+      fields.due_date ??
+      formatDateOnly(
+        nextUnposted(subscription, await this.#bills.list(userId, { paymentId: subscription.id }), today) ?? today,
+      );
     const bill = await this.#bills.upsert(userId, subscription.id, dueDate, fields.amount);
     return { bill, subscription: await this.#syncAmount(userId, subscription) };
   }

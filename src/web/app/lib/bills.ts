@@ -3,7 +3,16 @@
 // Bills: what a year of a payment adds up to when its amount varies.
 
 import { monthlyAmount } from './money.ts';
-import { chargesOn, formatDateOnly, nextChargeDate, parseDateOnly, startOfDay } from './upcoming.ts';
+import type { Frequency } from './money.ts';
+import {
+  chargesOn,
+  formatDateOnly,
+  nextCharge,
+  nextChargeDate,
+  parseDateOnly,
+  startOfDay,
+  upcomingCharges,
+} from './upcoming.ts';
 import type { RecurringLike } from './upcoming.ts';
 
 export type PaymentKind = 'subscription' | 'bill';
@@ -99,7 +108,8 @@ export interface PaymentYear {
 // - Variable: every date since its first charge without a bill is pending, at
 //   this year's average bill (the latest bill when none is posted this year).
 // Nothing is pending from the payment's end date on.
-// `charges` are this payment's charges; other years are ignored.
+// `charges` are this payment's charges. Other years add no money, but a bill
+// dated across New Year can settle a charge of this one.
 export function paymentYear(payment: PayableLike, charges: BillLike[], today: Date): PaymentYear {
   const year = today.getFullYear();
   const variable = isVariable(payment);
@@ -111,8 +121,11 @@ export function paymentYear(payment: PayableLike, charges: BillLike[], today: Da
   const earliest = variable ? new Date(year, 0, 1) : startOfDay(today);
   const from = start > earliest ? start : earliest;
   const scheduled = chargeDatesBetween(payment, from, new Date(year, 11, 31)).length;
-  // By count, not date: a bill's due date can be a few days off its schedule.
-  const covered = inYear.filter((charge) => parseDateOnly(charge.due_date) >= from).length;
+  // By count, not date, so extra or uneven bills don't leave gaps to estimate.
+  const covered = charges.filter((charge) => {
+    const date = variable ? settledCharge(payment, charge) : parseDateOnly(charge.due_date);
+    return date >= from && date.getFullYear() === year;
+  }).length;
   const pending = Math.max(0, scheduled - covered);
 
   const price = variable && inYear.length > 0 ? sum(inYear) / inYear.length : payment.amount;
@@ -142,8 +155,89 @@ export function monthlyEquivalent(payment: PayableLike, bills: BillLike[], year:
   return (actual + missing * average) / 12;
 }
 
-// The bill posted for the charge on `date`, if any.
-export function billOn<T extends BillLike>(bills: T[], date: Date): T | undefined {
-  const day = formatDateOnly(date);
-  return bills.find((bill) => bill.due_date.slice(0, 10) === day);
+// How many days past a charge date a bill still counts as that charge's.
+// Dated any later, it is the next charge's bill, posted early. Bills come out
+// ahead of their due date, so a monthly one leans towards the next charge.
+const LATE_DAYS: Record<Frequency, number> = {
+  weekly: 3,
+  '4weeks': 7,
+  monthly: 7,
+  quarterly: 30,
+  yearly: 180,
+};
+
+// The charge date a posted bill settles. Its own date can be off the schedule:
+// with charges on the 25th, a bill dated 10 Dec settles 25 Dec. Bills from
+// before the first charge settle the schedule projected back.
+export function settledCharge(payment: RecurringLike, bill: BillLike): Date {
+  const { start_date, frequency } = payment;
+  const due = parseDateOnly(bill.due_date);
+  const from = new Date(due.getFullYear(), due.getMonth(), due.getDate() - LATE_DAYS[frequency]);
+  return nextChargeDate({ start_date: anchorOnOrBefore({ start_date, frequency }, from), frequency }, from);
+}
+
+function settledDays(payment: RecurringLike, bills: BillLike[]): Set<string> {
+  return new Set(bills.map((bill) => formatDateOnly(settledCharge(payment, bill))));
+}
+
+// The first charge of a variable bill on or after `from` that no posted bill
+// settles, or null when the payment ends first.
+export function nextUnposted(payment: RecurringLike, bills: BillLike[], from: Date): Date | null {
+  const settled = settledDays(payment, bills);
+  let date = nextCharge(payment, from);
+  while (date && settled.has(formatDateOnly(date))) {
+    date = nextCharge(payment, new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1));
+  }
+  return date;
+}
+
+export interface DueCharge {
+  date: Date;
+  amount: number; // in the payment's billing currency
+  estimated: boolean; // a variable bill not posted yet: amount is its last bill
+}
+
+// The next charge on or after `from`: for a variable bill, a bill posted ahead
+// (on its own date) or the next charge without one, whichever is first.
+export function nextDue(payment: PayableLike, bills: BillLike[], from: Date): DueCharge | null {
+  if (!isVariable(payment)) {
+    const date = nextCharge(payment, from);
+    return date && { date, amount: payment.amount, estimated: false };
+  }
+  const open = nextUnposted(payment, bills, from);
+  const due: DueCharge[] = open ? [{ date: open, amount: payment.amount, estimated: true }] : [];
+  return [...due, ...postedAhead(payment, bills, from)].sort(byDate)[0] ?? null;
+}
+
+// Every charge in the window [from, from + days], sorted by date. A posted
+// bill takes the place of the charge it settles, on the bill's own date; once
+// that date has passed, nothing is due for it any more.
+export function dueCharges<T extends PayableLike>(
+  payments: T[],
+  billsOf: (payment: T) => BillLike[],
+  days: number,
+  from: Date,
+): (DueCharge & { payment: T })[] {
+  const fromDay = startOfDay(from);
+  const limit = new Date(fromDay.getFullYear(), fromDay.getMonth(), fromDay.getDate() + days);
+  return payments
+    .flatMap((payment) => {
+      const variable = isVariable(payment);
+      const bills = variable ? billsOf(payment) : [];
+      const settled = settledDays(payment, bills);
+      const scheduled = upcomingCharges([payment], days, fromDay)
+        .filter(({ date }) => !settled.has(formatDateOnly(date)))
+        .map(({ date }) => ({ date, amount: payment.amount, estimated: variable }));
+      const posted = postedAhead(payment, bills, fromDay).filter(({ date }) => date <= limit);
+      return [...scheduled, ...posted].map((charge) => ({ payment, ...charge }));
+    })
+    .sort(byDate);
+}
+
+const byDate = (a: DueCharge, b: DueCharge) => a.date.getTime() - b.date.getTime();
+
+function postedAhead(payment: RecurringLike, bills: BillLike[], from: Date): DueCharge[] {
+  return bills
+    .map((bill) => ({ date: parseDateOnly(bill.due_date), amount: bill.amount, estimated: false }))
+    .filter(({ date }) => date >= startOfDay(from) && chargesOn(payment, date));
 }

@@ -6,10 +6,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useData } from '../../contexts/data-context';
 import { RecurringPayment } from '../../types';
 import { formatMoney, FREQUENCY_LABEL } from '../../lib/money';
-import { billOn, isVariable } from '../../lib/bills';
+import { isVariable, nextDue } from '../../lib/bills';
 import BrandIcon from '../../components/ui/brand-icon';
 import { categoryInk, categoryLabel, categorySoft } from '../../lib/categories';
-import { formatDateOnly, hasEnded, nextCharge, parseDateOnly, startOfDay } from '../../lib/upcoming';
+import { formatDateOnly, hasEnded, parseDateOnly, startOfDay } from '../../lib/upcoming';
 import Button, { buttonClass } from '../../components/ui/button';
 import EmptyState from '../../components/ui/empty-state';
 import LoadingAnimation from '../../components/loading-animation';
@@ -64,12 +64,10 @@ function PaymentPage() {
   const variable = payment.kind === 'bill' && isVariable(payment);
   const source = paymentSources.find((row) => row.id === payment.payment_source_id);
   const today = startOfDay(new Date());
-  const next = nextCharge(payment, today);
+  const next = nextDue(payment, history, today);
   const ended = hasEnded(payment, today);
   // Newest first; one due today still counts as the next charge.
   const last = history.find((bill) => bill.due_date.slice(0, 10) < formatDateOnly(today));
-  const postedNext = variable && next ? billOn(history, next) : undefined;
-  const estimate = variable && !postedNext;
 
   const details = (
     <section aria-labelledby="details-heading" className="card px-6 py-5.5">
@@ -128,13 +126,13 @@ function PaymentPage() {
             {!last && <dd className="text-xs text-muted mt-0.5">none recorded</dd>}
           </div>
           <div>
-            <dt className={dateLabel}>Next charge{next ? ` · ${formatDay(next)}` : ''}</dt>
+            <dt className={dateLabel}>Next charge{next ? ` · ${formatDay(next.date)}` : ''}</dt>
             <dd className="font-mono tnum font-medium text-[32px] leading-tight mt-1">
-              {next ? `${estimate ? '~' : ''}${formatMoney(postedNext?.amount ?? payment.amount, payment.currency)}` : '—'}
+              {next ? `${next.estimated ? '~' : ''}${formatMoney(next.amount, payment.currency)}` : '—'}
             </dd>
             {!next && <dd className="text-xs text-muted mt-0.5">{ended ? 'it has ended' : 'it ends first'}</dd>}
             {variable && next && (
-              <dd className="text-xs text-muted mt-0.5">{estimate ? 'estimate from your last bill' : 'posted'}</dd>
+              <dd className="text-xs text-muted mt-0.5">{next.estimated ? 'estimate from your last bill' : 'posted'}</dd>
             )}
           </div>
         </dl>
@@ -148,7 +146,7 @@ function PaymentPage() {
                 Post a bill
               </h2>
               <p className="text-sm text-ink-soft mt-1 mb-4">
-                Got the bill? It replaces the estimate for that date.
+                Got the bill? It replaces the estimate, even when dated before the charge.
               </p>
               <PostBillForm key={history.length} payment={payment} idPrefix="post-bill" />
             </section>

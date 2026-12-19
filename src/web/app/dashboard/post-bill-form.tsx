@@ -3,14 +3,15 @@
 import React, { useState } from 'react';
 import { useData } from '../contexts/data-context';
 import { RecurringPayment } from '../types';
-import { formatDateOnly, nextCharge, parseDateOnly, startOfDay } from '../lib/upcoming';
+import { nextUnposted } from '../lib/bills';
+import { formatDateOnly, parseDateOnly, startOfDay } from '../lib/upcoming';
 import Button from '../components/ui/button';
 import { useNotice } from '../components/ui/notice';
 import { Field, Input } from '../components/ui/field';
 
 interface PostBillFormProps {
   payment: RecurringPayment;
-  /** The charge this bill is for; defaults to the payment's next charge. */
+  /** The charge this bill is for; defaults to the next one without a bill. */
   dueDate?: Date;
   /** Prefix for field ids, unique on the page. */
   idPrefix: string;
@@ -22,12 +23,20 @@ interface PostBillFormProps {
 
 /** Amount + due date for a variable bill. The agenda row and the bill's page both use it. */
 export default function PostBillForm({ payment, dueDate, idPrefix, onPosted, onCancel, autoFocus }: PostBillFormProps) {
-  const { postBill } = useData();
+  const { postBill, bills } = useData();
   const { notify } = useNotice();
   const [amount, setAmount] = useState('');
-  // A bill usually arrives before it is due: default to the next charge.
+  // A bill usually arrives before it is due: default to the next charge without one.
   const [due, setDue] = useState(() =>
-    formatDateOnly(dueDate ?? nextCharge(payment, startOfDay(new Date())) ?? new Date()),
+    formatDateOnly(
+      dueDate ??
+        nextUnposted(
+          payment,
+          bills.filter((bill) => bill.payment_id === payment.id),
+          startOfDay(new Date()),
+        ) ??
+        new Date(),
+    ),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

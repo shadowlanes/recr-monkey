@@ -8,9 +8,9 @@ import { RecurringPayment } from '../../types';
 import { useSettings } from '../../contexts/settings-context';
 import { newPaymentHref, paymentHref } from '../routes';
 import { convert, formatMoney, FREQUENCY_SHORT } from '../../lib/money';
-import { isVariable, monthlyEquivalent } from '../../lib/bills';
+import { isVariable, monthlyEquivalent, nextDue } from '../../lib/bills';
 import { groupBills } from '../../lib/bill-groups';
-import { hasEnded, nextCharge, parseDateOnly, startOfDay } from '../../lib/upcoming';
+import { hasEnded, parseDateOnly, startOfDay } from '../../lib/upcoming';
 import BrandIcon from '../../components/ui/brand-icon';
 import { categoryInk, categoryLabel, categorySoft } from '../../lib/categories';
 import EmptyState from '../../components/ui/empty-state';
@@ -44,12 +44,13 @@ export default function Subscriptions() {
     const billsByPayment = groupBills(bills);
     const withDerived = recurringPayments.filter((payment) => !hasEnded(payment, today)).map((payment) => {
       // A variable bill counts this year's bills / 12.
-      const native = monthlyEquivalent(payment, billsByPayment.get(payment.id) ?? [], today.getFullYear());
+      const own = billsByPayment.get(payment.id) ?? [];
+      const native = monthlyEquivalent(payment, own, today.getFullYear());
       return {
       payment,
       monthly: rates ? convert(native, payment.currency, displayCurrency, rates) : native,
       // null: it ends before its next charge.
-      next: nextCharge(payment, today),
+      next: nextDue(payment, own, today)?.date ?? null,
       };
     });
     withDerived.sort((a, b) => {
