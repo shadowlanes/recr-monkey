@@ -10,6 +10,7 @@ describe('brandLogo', () => {
     ['Claude Pro (Anthropic)', 'claude.svg'],
     ['zerodha amc', 'zerodha.svg'],
     ['Cricbuzz Plus (Apple)', 'cricbuzz.svg'],
+    ['ista (Vezul 1403)', 'ista.png'],
     ['LIC policy 1', 'lic.png'],
     ['Splitwise Pro', 'splitwise.svg'],
     ['DEWA', 'dewa.svg'],

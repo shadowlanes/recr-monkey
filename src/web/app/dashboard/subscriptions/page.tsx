@@ -33,8 +33,8 @@ export default function Subscriptions() {
   const router = useRouter();
   const { highlightedId } = useNotice();
 
-  const [sortKey, setSortKey] = useState<SortKey>('monthly');
-  const [sortDir, setSortDir] = useState<1 | -1>(-1);
+  const [sortKey, setSortKey] = useState<SortKey>('next');
+  const [sortDir, setSortDir] = useState<1 | -1>(1);
 
   const today = startOfDay(new Date());
   // Charges up to here are "coming soon" (the overview's 30-day window).
