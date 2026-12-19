@@ -335,7 +335,7 @@ npm run e2e:ui       # same, in Playwright's UI mode
 npm run dev          # loads .env, runs on :3001
 npm run typecheck    # TypeScript 7 tsc --noEmit (Node runs the .ts directly; no build)
 npm test             # node:test unit tests (lib, services, consent token)
-npm run e2e:cleanup  # delete leftover e2e-…@test.local users (the suite does this itself)
+npm run e2e:cleanup  # delete e2e-…@test.local users and rows whose user is gone (the suite does this itself)
 
 # Full stack
 cd src && docker compose up -d   # backend + web; uses the host Postgres (host.docker.internal:5432, db recr_monkey_db)
@@ -353,7 +353,7 @@ prefer it to browser-driving by hand for regression checks.
   signed in via dev-login, display currency INR, with API seeding helpers
   (`addPayment`, `addSource`, …) sharing the page's cookies. Tests are
   independent and run in parallel. Global teardown runs the backend's
-  `e2e:cleanup` script to delete those users (data cascades).
+  `e2e:cleanup` script to delete those users and any row whose user is gone.
 - Every page has `/api/rates` stubbed (1 USD = 80 INR = 4 AED) and the clock
   pinned to Wed 10 Feb 2027 IST, so money and agenda assertions are exact.
   `e2e/seed.ts` is the shared portfolio; its header works out every number.
