@@ -7,12 +7,23 @@ const MAX_DIGITS = 9;
  */
 export class AmountLine {
   write(currency: string, amount: number): string {
-    return `Amount (${currency}): ${amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+    return `Amount (${currency}): ${this.format(amount)}`;
   }
 
-  /** The line as it stands in the notes; null when it is gone. */
+  /** "412", "1,250.50" */
+  format(amount: number): string {
+    const digits = Number.isInteger(amount) ? 0 : 2;
+    return amount.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+
+  /**
+   * The line as it stands in the notes; null when it is gone. Google selects
+   * all of the notes on a click, so typing can leave just the amount: then that
+   * is the line.
+   */
   find(notes: string | undefined): string | null {
-    return notes?.match(/^[^\S\n]*amount\b.*$/im)?.[0].trim() ?? null;
+    const line = notes?.match(/^[^\S\n]*amount\b.*$/im)?.[0] ?? notes;
+    return line?.trim() || null;
   }
 
   /**
@@ -21,7 +32,7 @@ export class AmountLine {
    * currency is another amount.
    */
   read(line: string | null, currency: string): number | null {
-    const typed = line?.split(':').slice(1).join(':').trim();
+    const typed = line?.replace(/^amount\b[^:]*:/i, '').trim();
     if (!typed) return null;
     const symbol = new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
       .formatToParts(0)

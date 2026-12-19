@@ -273,7 +273,7 @@ export class TaskSync {
     const day = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
     const price = isVariable(payment)
       ? this.#amountLine.write(payment.currency, amount)
-      : `Amount: ${payment.currency} ${amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+      : `Amount: ${payment.currency} ${this.#amountLine.format(amount)}`;
     return {
       title: `Pay ${payment.name}, due ${day}`,
       notes: [

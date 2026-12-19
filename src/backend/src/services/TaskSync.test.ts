@@ -247,6 +247,13 @@ describe('TaskSync', () => {
       assert.deepEqual(last(), ['2027-02-17', 412, true, false]);
     });
 
+    it('typed over all of the notes: posted, and the rest comes back', async () => {
+      google.task('Pay DEWA').notes = '430';
+      await sync();
+      assert.deepEqual(last(), ['2027-02-17', 430, false, true]);
+      assert.match(google.task('Pay DEWA').notes!, /^Amount \(AED\): 430\n[^]*Open in recr/);
+    });
+
     it('a removed line is no amount', async () => {
       Object.assign(google.task('Pay DEWA'), { notes: undefined, status: 'completed' });
       await sync();
@@ -256,7 +263,7 @@ describe('TaskSync', () => {
     it('a posted bill written another way is left alone', async () => {
       await bills.post(USER, { payment_id: dewa.id, amount: 450.5, due_date: '2027-02-17', paid: false });
       await sync();
-      type('450.50');
+      type('AED 450.5');
       assert.equal(await sync(), false);
       assert.equal(await sync(), false);
     });
@@ -305,7 +312,7 @@ describe('TaskSync', () => {
       await bills.post(USER, { payment_id: dewa.id, amount: 450.5, due_date: '2027-02-14', paid: false });
       await sync();
       assert.deepEqual(google.shown, [['Pay DEWA, due 14 Feb', '2027-02-12', false]]);
-      assert.match(google.task('Pay DEWA').notes!, /^Amount \(AED\): 450.5\nTick this task/);
+      assert.match(google.task('Pay DEWA').notes!, /^Amount \(AED\): 450.50\nTick this task/);
       // Ticked now, the amount is known.
       google.task('Pay DEWA').status = 'completed';
       await sync();

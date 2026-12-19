@@ -152,7 +152,7 @@ test("a bill's amount can be typed in its task, before or with the tick", async 
   await gotoDashboard(page);
   await expect(comingUpRows(page, 'DEWA')).toContainText('AED 1,251');
   expect(await bill()).toMatchObject({ amount: 1250.5, paid: false, amount_confirmed: true });
-  expect(await notes()).toMatch(/^Amount \(AED\): 1,250.5\nTick this task/);
+  expect(await notes()).toMatch(/^Amount \(AED\): 1,250.50\nTick this task/);
 
   // Ticked with a correction: paid, and nothing to check.
   await type('1,260', { status: 'completed' });

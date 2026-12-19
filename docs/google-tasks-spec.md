@@ -49,7 +49,8 @@ other lists.
 | Delete the task | Nothing: the charge stays due, and the task is not recreated |
 | Change the title or date | Nothing: the due date in recr does not move |
 
-An amount can be written as `412`, `1,250.50` or `AED 412`. recr does not guess:
+An amount can be written as `412`, `1,250.50` or `AED 412`, on its line or
+instead of the whole description. recr does not guess:
 `430,50`, another currency or a sum like `400 + 30` count as unreadable.
 
 recr checks for changes every 6 hours, when you open the app, and when you

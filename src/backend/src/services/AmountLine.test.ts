@@ -34,11 +34,18 @@ describe('AmountLine', () => {
     assert.equal(line.read('Amount (INR): $1,180', 'INR'), null);
   });
 
+  it('takes notes that are nothing but an amount', () => {
+    for (const notes of ['430', ' AED 430.00\n']) assert.equal(line.read(line.find(notes), 'AED'), 430);
+    for (const notes of ['Paid the amount: 430', '430\nby card', 'Amount 430']) {
+      assert.equal(line.read(line.find(notes), 'AED'), null);
+    }
+  });
+
   it('finds its line among others, and reads back what it writes', () => {
     const written = line.write('AED', 1250.5);
-    assert.equal(written, 'Amount (AED): 1,250.5');
+    assert.equal(written, 'Amount (AED): 1,250.50');
     assert.equal(line.find(`Paid by card\n  ${written} \nTick this`), written);
     assert.equal(line.read(written, 'AED'), 1250.5);
-    for (const notes of [undefined, '', 'Paid the amount: 430']) assert.equal(line.find(notes), null);
+    for (const notes of [undefined, '', ' \n']) assert.equal(line.find(notes), null);
   });
 });
