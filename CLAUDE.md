@@ -183,7 +183,7 @@ members; avoid free functions and static methods. The one exception is
   billed amount as a tag when its currency differs; a category dot named on
   hover; frequency only when not monthly; rows link to the payment's page; an
   estimated amount is a dashed button that expands the row to post the bill), category bar, "Bills in {year}" card.
-- `dashboard/subscriptions/page.tsx` — sortable table; a row (its name is the
+- `dashboard/subscriptions/page.tsx` — sortable table (soonest charge first); a row (its name is the
   real link) opens the payment's page. Ended payments are listed below it.
 - `dashboard/payment/page.tsx` — a payment's page (`?id=…&from=…`): header
   with the last and next charge, Details (`payment-form.tsx`, saved through the

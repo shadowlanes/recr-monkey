@@ -5,7 +5,8 @@
 //   Icons (CC0), filled with each brand's color; Cricbuzz, DEWA, du,
 //   Emirates Post and Splitwise are made from the brands' own logos.
 // - PNG: fills the whole tile, so it needs its own background (128px is
-//   plenty). Only LIC, whose emblem (licindia.in) is too small to trace.
+//   plenty). LIC, whose emblem (licindia.in) is too small to trace, and ista,
+//   whose wordmark would be unreadable inside a margin.
 //
 // Matching rules:
 // - Keywords match as whole words ("du" is not in "Dubai Insurance").
@@ -43,6 +44,7 @@ export const BRAND_LOGOS: Record<string, string[]> = {
   'hbomax.svg': ['HBO Max', 'HBO'],
   'hetzner.svg': ['Hetzner'],
   'icloud.svg': ['iCloud', 'Apple iCloud'],
+  'ista.png': ['ista'],
   'jio.svg': ['Jio', 'JioFiber'],
   'lic.png': ['LIC', 'Life Insurance Corporation'],
   'netflix.svg': ['Netflix'],

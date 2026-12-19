@@ -11,10 +11,10 @@ async function open(page: Page, user: TestUser) {
 }
 
 test.describe('subscriptions table', () => {
-  test('sorts by monthly cost, largest first, by default', async ({ page, user }) => {
+  test('sorts by next charge, soonest first, by default', async ({ page, user }) => {
     await open(page, user);
-    await expect(names(page)).toHaveText(['Rent', 'Gym', 'Insurance', 'Domain', 'Spotify']);
-    await expect(page.getByRole('columnheader', { name: '/ month' })).toHaveAttribute('aria-sort', 'descending');
+    await expect(names(page)).toHaveText(['Gym', 'Spotify', 'Rent', 'Domain', 'Insurance']);
+    await expect(page.getByRole('columnheader', { name: 'Next charge' })).toHaveAttribute('aria-sort', 'ascending');
     await expect(page.locator('tfoot')).toContainText('₹31,093 /mo');
   });
 
@@ -23,6 +23,9 @@ test.describe('subscriptions table', () => {
     const header = (name: string) => page.getByRole('columnheader', { name });
     const sortBy = (name: string) => header(name).getByRole('button').click();
 
+    await sortBy('/ month');
+    await expect(names(page)).toHaveText(['Rent', 'Gym', 'Insurance', 'Domain', 'Spotify']);
+    await expect(header('/ month')).toHaveAttribute('aria-sort', 'descending');
     await sortBy('/ month');
     await expect(names(page)).toHaveText(['Spotify', 'Domain', 'Insurance', 'Gym', 'Rent']);
     await expect(header('/ month')).toHaveAttribute('aria-sort', 'ascending');
