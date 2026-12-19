@@ -138,6 +138,31 @@ test('a bill ticked before it came in asks for its amount', async ({ page, user 
   await expect(note).toHaveCount(0);
 });
 
+test("a bill's amount can be typed in its task, before or with the tick", async ({ page, user }) => {
+  const { dewa } = await seed(user);
+  const google = await connect(page);
+  const notes = async () => (await google.tasks()).find((task) => task.title.startsWith('Pay DEWA'))!.notes;
+  const type = async (amount: string, change: object = {}) =>
+    google.change('Pay DEWA', { notes: (await notes()).replace(/^Amount.*$/m, `Amount (AED): ${amount}`), ...change });
+  const bill = async () => (await user.bills()).find((b) => b.payment_id === dewa.id && b.due_date === inDays(5));
+  expect(await notes()).toMatch(/^Amount \(AED\): 400\nLast bill\./);
+
+  // Not ticked: the bill is in, and still to pay.
+  await type('1,250.50');
+  await gotoDashboard(page);
+  await expect(comingUpRows(page, 'DEWA')).toContainText('AED 1,251');
+  expect(await bill()).toMatchObject({ amount: 1250.5, paid: false, amount_confirmed: true });
+  expect(await notes()).toMatch(/^Amount \(AED\): 1,250.50\nTick this task/);
+
+  // Ticked with a correction: paid, and nothing to check.
+  await type('1,260', { status: 'completed' });
+  await gotoDashboard(page);
+  await expect(comingUpRows(page, 'Landlord')).toHaveCount(1);
+  await expect(comingUpRows(page, 'DEWA')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Google Tasks' })).toHaveCount(0);
+  expect(await bill()).toMatchObject({ amount: 1260, paid: true, amount_confirmed: true });
+});
+
 test('a deleted task stays deleted, and the charge stays due', async ({ page, user }) => {
   await seed(user);
   const google = await connect(page);

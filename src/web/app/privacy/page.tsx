@@ -47,8 +47,8 @@ export default function Privacy() {
         <p>
           <b>Google Tasks</b> is optional, and separate from signing in. If you connect it, Google lets recr see, create,
           edit and delete your tasks. recr uses this only to keep its own “recr” task list: it adds a task for each
-          payment you have to make, updates or removes it when the payment changes, and checks whether you ticked it. It
-          looks up the names of your lists to find its own, and does not read or change the tasks in any other.
+          payment you have to make, updates or removes it when the payment changes, and checks whether you ticked it or typed
+          an amount in it. It looks up the names of your lists to find its own, and does not read or change the tasks in any other.
         </p>
         <p>
           For this recr stores your Google account ID and email address, an encrypted access token, and the tasks it
