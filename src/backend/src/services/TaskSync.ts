@@ -5,6 +5,7 @@ import type { Charge, ChargeTask, GoogleConnection, Subscription } from '../doma
 import { GoogleApiError, type GoogleTask, type TaskFields, type TasksApi } from '../google/GoogleTasksClient.ts';
 import { type DueCharge, dueCharges, isPaidByHand, isVariable, settledCharge } from '../lib/bills.ts';
 import { formatDateOnly, parseDateOnly, startOfDay } from '../lib/upcoming.ts';
+import { AmountLine } from './AmountLine.ts';
 import type { BillService } from './BillService.ts';
 import { ServiceError } from './ServiceError.ts';
 
@@ -39,6 +40,7 @@ export class TaskSync {
   readonly #charges: ChargeRepository;
   readonly #bills: BillService;
   readonly #webUrl: string;
+  readonly #amountLine = new AmountLine();
 
   constructor(
     repository: GoogleTasksRepository,
@@ -84,7 +86,7 @@ export class TaskSync {
     return { listId, tasks: await google.listTasks(listId) };
   }
 
-  /** Google to recr: tasks ticked, unticked or deleted since the last sync. */
+  /** Google to recr: tasks ticked, unticked, deleted or given an amount since the last sync. */
   async #pull(userId: string, tasks: GoogleTask[]): Promise<boolean> {
     const byId = new Map(tasks.map((task) => [task.id, task]));
     const { payments, open, paid } = await this.#read(userId);
@@ -101,11 +103,13 @@ export class TaskSync {
           else await this.#repository.removeTask(userId, row.id);
         } else if (ticked && row.state === 'open') {
           const charge = open.get(key);
+          const typed = charge && this.#typed(row, task, charge);
           if (charge) {
-            await this.#pay(userId, charge);
+            await this.#pay(userId, charge, typed);
             changed = true;
           }
-          await this.#save(userId, { ...row, state: 'done' });
+          // What the user typed is dealt with: reopened, the task gets recr's amount.
+          await this.#save(userId, { ...row, state: 'done', notes: typed === undefined ? row.notes : (task.notes ?? '') });
         } else if (!ticked && row.state === 'done') {
           const charge = paid.get(key);
           const payment = payments.get(row.payment_id);
@@ -114,6 +118,18 @@ export class TaskSync {
             changed = true;
           }
           await this.#save(userId, { ...row, state: 'open' });
+        } else if (row.state === 'open') {
+          const charge = open.get(key);
+          const typed = charge && this.#typed(row, task, charge);
+          if (charge && typed) {
+            await this.#bills.post(userId, {
+              payment_id: row.payment_id,
+              due_date: formatDateOnly(charge.date),
+              amount: typed,
+              paid: false,
+            });
+            changed = true;
+          }
         }
       } catch (error) {
         // One charge recr refuses must not stop the rest.
@@ -196,11 +212,27 @@ export class TaskSync {
     await this.#save(userId, { ...row, title, notes, due_date, task_date: fields.date ?? row.task_date, state: 'open' });
   }
 
-  async #pay(userId: string, charge: Due): Promise<void> {
+  /**
+   * The amount the user typed in a bill's task: undefined when they left it
+   * alone, null when it can't be read.
+   */
+  #typed(row: ChargeTask, task: GoogleTask, charge: Due): number | null | undefined {
+    if (!isVariable(charge.payment)) return undefined;
+    const told = this.#amountLine.find(row.notes);
+    const line = this.#amountLine.find(task.notes);
+    if (line === told) return undefined;
+    // The bill came in on recr's side meanwhile, and recr wins.
+    if (!charge.estimated && this.#amountLine.find(this.#describe(charge, row.charge_date).notes) !== told) return undefined;
+    const amount = this.#amountLine.read(line, charge.payment.currency);
+    return !charge.estimated && amount === charge.amount ? undefined : amount;
+  }
+
+  /** At the typed amount; without one, at recr's, which is a guess for a bill that is not in. */
+  async #pay(userId: string, charge: Due, typed: number | null | undefined): Promise<void> {
     await this.#bills.pay(
       userId,
-      { payment_id: charge.payment.id, due_date: formatDateOnly(charge.date), amount: charge.amount },
-      { amountConfirmed: !charge.estimated },
+      { payment_id: charge.payment.id, due_date: formatDateOnly(charge.date), amount: typed ?? charge.amount },
+      { amountConfirmed: typed === undefined ? !charge.estimated : typed !== null },
     );
   }
 
@@ -239,12 +271,16 @@ export class TaskSync {
 
   #describe({ payment, date, amount, estimated }: Due, chargeDate: string): { title: string; notes: string } {
     const day = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-    const money = `${payment.currency} ${amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+    const price = isVariable(payment)
+      ? this.#amountLine.write(payment.currency, amount)
+      : `Amount: ${payment.currency} ${amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
     return {
       title: `Pay ${payment.name}, due ${day}`,
       notes: [
-        estimated ? `Amount: about ${money}, your last bill` : `Amount: ${money}`,
-        'Tick this task once it is paid.',
+        price,
+        estimated
+          ? 'Last bill. Change it if this one is different, then tick the task.'
+          : 'Tick this task once it is paid.',
         '',
         `Open in recr: ${this.#link(payment.id, chargeDate)}`,
       ].join('\n'),

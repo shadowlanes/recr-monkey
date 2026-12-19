@@ -1,6 +1,6 @@
 # Google Tasks reminders: product spec
 
-Status: approved. Step 1 of "Delivery" is built; typed amounts are not.
+Status: approved and built, both steps of "Delivery".
 
 ## Goal
 
@@ -44,9 +44,13 @@ other lists.
 | Change the amount, don't tick | Saves the amount; the charge stays due |
 | Tick without changing a last-bill amount | Marks it paid, labelled "amount not confirmed" |
 | Tick with an amount recr can't read | Same: last bill's amount, "amount not confirmed" |
+| Change the amount after recr has seen the tick | Nothing: correct it in recr |
 | Untick the task | Makes the charge due again |
 | Delete the task | Nothing: the charge stays due, and the task is not recreated |
 | Change the title or date | Nothing: the due date in recr does not move |
+
+An amount can be written as `412`, `1,250.50` or `AED 412`. recr does not guess:
+`430,50`, another currency or a sum like `400 + 30` count as unreadable.
 
 recr checks for changes every 6 hours, when you open the app, and when you
 press Sync now.

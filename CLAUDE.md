@@ -89,7 +89,7 @@ you add payments up.
 
 `docs/google-tasks-spec.md` is the product spec. Each charge the user pays by
 hand in the next 30 days (and any late one) is a task in a "recr" list of their
-Google account. Delivered so far: everything but typed amounts (spec, "Delivery").
+Google account.
 
 - `TaskSync` compares states, both ways: `charge_tasks` holds what each task
   was last told, so a difference in Google is the user's doing and goes to recr
@@ -104,6 +104,10 @@ Google account. Delivered so far: everything but typed amounts (spec, "Delivery"
   `TaskSync` has a `BillService` without it, or syncs would start each other.
 - Ticked before the bill came in, the charge takes the last bill's amount with
   `charges.amount_confirmed = false`, until the user confirms or corrects it.
+- A variable bill's task has an "Amount (AED): 412" line the user can change
+  (`AmountLine` writes and reads it): ticked, it is the bill; not ticked, the
+  bill is posted as still to pay. An amount it can't read for sure is never
+  guessed: ticked, it counts as not typed.
 - Connecting is its own OAuth flow, apart from Google sign-in, for a browser
   session only. The refresh token is sealed with a key from
   `BETTER_AUTH_SECRET` (changing that means reconnecting); `status = 'lost'`

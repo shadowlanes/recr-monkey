@@ -94,7 +94,9 @@ export default function DueSection({ payment, due }: { payment: RecurringPayment
           ) : (
             'Google Tasks'
           )}
-          : ticking it there marks it paid too.
+          {isVariable(payment)
+            ? ': change the amount there if it is different, and ticking it marks it paid too.'
+            : ': ticking it there marks it paid too.'}
         </p>
       )}
     </section>
