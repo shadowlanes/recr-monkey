@@ -534,4 +534,86 @@ describe('SubscriptionService', () => {
       });
     });
   });
+
+  describe('autopay and transfers', () => {
+    const card = { ...netflix, name: 'Visa card', amount: 3000, kind: 'transfer', amount_type: 'variable', start_date: '2027-01-20', category: 'Finance' };
+    const rent = { ...netflix, name: 'Rent', amount: 1000, kind: 'bill', start_date: '2027-01-05' };
+
+    beforeEach(() => {
+      mock.timers.enable({ apis: ['Date'], now: new Date(2027, 1, 10, 12) }); // 10 Feb 2027
+    });
+    afterEach(() => mock.timers.reset());
+
+    it('puts a subscription on autopay and leaves the rest to the user, unless told', async () => {
+      assert.equal((await service.create(USER, netflix, 'web')).autopay, true);
+      assert.equal((await service.create(USER, rent, 'web')).autopay, false);
+      assert.equal((await service.create(USER, card, 'web')).autopay, false);
+      assert.equal((await service.create(USER, { ...rent, autopay: true }, 'web')).autopay, true);
+      assert.equal((await service.create(USER, { ...netflix, autopay: false }, 'web')).pay_since, '2027-02-10');
+    });
+
+    it('a transfer varies like a bill and has no category', async () => {
+      const created = await service.create(USER, card, 'web');
+      assert.deepEqual([created.category, created.amount_type], [null, 'variable']);
+      assert.deepEqual(bills.history(created.id), [['2027-01-20', 3000]]);
+    });
+
+    it('leaves transfers out of every spend number, but not out of what is due', async () => {
+      await service.create(USER, netflix, 'web');
+      const before = await service.summary(USER);
+      await service.create(USER, card, 'web');
+      const after = await service.summary(USER);
+      assert.deepEqual(after, { ...before, transfers: { count: 1, monthly_total: 3000 } });
+
+      const due = await service.upcoming(USER, 30);
+      assert.deepEqual(due.charges.map((c) => [c.name, c.date, c.kind, c.autopay]), [
+        ['Netflix', '2027-02-15', 'subscription', true],
+        ['Visa card', '2027-02-20', 'transfer', false],
+      ]);
+      assert.deepEqual(
+        [due.to_pay_in_display_currency, due.autopay_in_display_currency, due.total_in_display_currency],
+        [3000, 649, 3649],
+      );
+    });
+
+    it('lists a charge the user has not paid first, as late, until it is paid', async () => {
+      const { id } = await service.create(USER, rent, 'web');
+      mock.timers.setTime(new Date(2027, 2, 8, 12).getTime()); // 8 March: the 5th passed
+      const late = async () => (await service.upcoming(USER, 10)).charges.map((c) => [c.date, c.late]);
+      assert.deepEqual(await late(), [['2027-03-05', true]]);
+      await billService.pay(USER, { payment_id: id });
+      assert.deepEqual(await late(), []);
+    });
+
+    it('asks only from the day a payment goes off autopay, and settles it when it goes back on', async () => {
+      const { id } = await service.create(USER, { ...rent, autopay: true }, 'web');
+      mock.timers.setTime(new Date(2027, 2, 8, 12).getTime());
+      const off = await service.update(USER, id, { autopay: false });
+      assert.equal(off.pay_since, '2027-03-08');
+      assert.deepEqual(await bills.unpaid(USER, id), []);
+
+      mock.timers.setTime(new Date(2027, 3, 8, 12).getTime());
+      await billService.recordCharges(USER);
+      assert.deepEqual(await bills.unpaid(USER, id), ['2027-04-05']);
+      // Any other edit leaves both alone.
+      assert.equal((await service.update(USER, id, { name: 'Flat' })).pay_since, '2027-03-08');
+      assert.deepEqual(await bills.unpaid(USER, id), ['2027-04-05']);
+
+      await service.update(USER, id, { autopay: true });
+      assert.deepEqual(await bills.unpaid(USER, id), []);
+    });
+
+    it('a PUT without autopay keeps it', async () => {
+      const { id } = await service.create(USER, { ...rent, autopay: true }, 'web');
+      assert.equal((await service.replace(USER, id, rent)).autopay, true);
+    });
+
+    it('correcting the first charge date keeps what was paid', async () => {
+      const { id } = await service.create(USER, rent, 'web');
+      mock.timers.setTime(new Date(2027, 3, 8, 12).getTime()); // 5 March and 5 April unpaid
+      await billService.pay(USER, { payment_id: id });
+      await service.update(USER, id, { start_date: '2027-01-06' });
+      assert.deepEqual(await bills.unpaid(USER, id), ['2027-04-06']);
+    });
+  });
 });

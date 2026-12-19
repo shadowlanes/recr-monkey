@@ -3,7 +3,7 @@ import type { PaymentSourceRepository } from '../db/PaymentSourceRepository.ts';
 import type { PreferencesRepository } from '../db/PreferencesRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
 import type { Charge, CreatedVia, Subscription, SubscriptionFields } from '../domain/types.ts';
-import { dueCharges, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills.ts';
+import { dueCharges, isPaidByHand, isSpending, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills.ts';
 import type { AmountType, PaymentKind } from '../lib/bills.ts';
 import { convert } from '../lib/money.ts';
 import { formatDateOnly, hasEnded, startOfDay } from '../lib/upcoming.ts';
@@ -35,14 +35,18 @@ const subscriptionFields = z.object({
     .max(60)
     .nullish()
     .transform((value) => value || null),
-  // A bill (utilities and the like) or a subscription (the default).
-  kind: z.enum(['subscription', 'bill']).default('subscription'),
-  // 'variable': a bill whose amount changes; amount is then its latest bill.
+  // A subscription (the default), a bill (utilities and the like), or a
+  // transfer (a card repayment, savings), which never counts as spending.
+  kind: z.enum(['subscription', 'bill', 'transfer']).default('subscription'),
+  // 'variable': the amount changes; it is then the latest bill.
   // A subscription is always 'fixed'.
   amount_type: z.enum(['fixed', 'variable']).default('fixed'),
+  // true: it charges itself. false: the user pays it and marks it paid.
+  // Left out when adding: true for a subscription, false for the rest.
+  autopay: z.boolean().optional(),
 });
 
-/** Every field, for a full replace (REST PUT). An absent end_date is kept, never cleared. */
+/** Every field, for a full replace (REST PUT). An absent end_date or autopay is kept. */
 export const subscriptionInput = new InputSchema(subscriptionFields);
 
 /** For create (REST POST, MCP): the first charge date can be left out, see `create`. */
@@ -63,7 +67,12 @@ export interface UpcomingResult {
   from: string;
   to: string;
   display_currency: string;
+  /** to_pay + autopay. Money leaving, so transfers are in it. */
   total_in_display_currency: number;
+  /** The part the user has to pay by hand, late charges included. */
+  to_pay_in_display_currency: number;
+  /** The part that charges itself. */
+  autopay_in_display_currency: number;
   charges: Array<{
     date: string;
     subscription_id: string;
@@ -74,14 +83,18 @@ export interface UpcomingResult {
     category: string | null;
     kind: PaymentKind;
     amount_type: AmountType;
-    /** True for a variable bill: amount is its last bill. Once a charge's bill is posted, it is no longer listed. */
+    /** It charges itself. Otherwise the user has to pay it, and it stays listed until marked paid. */
+    autopay: boolean;
+    /** True for a variable bill not posted yet: amount is its last bill. */
     estimated: boolean;
+    /** To pay by hand, and its date has passed. */
+    late: boolean;
   }>;
 }
 
 export interface SummaryResult {
   display_currency: string;
-  /** Every recurring payment still running, bills included. */
+  /** Every subscription and bill still running; transfers are not spending. */
   subscription_count: number;
   bill_count: number;
   /** Payments whose end date has come: only in the yearly numbers. */
@@ -98,6 +111,8 @@ export interface SummaryResult {
   year: number;
   /** yearly_total split: subscriptions, bills (fixed + posted), and the estimated rest of variable bills. */
   yearly_breakdown: { subscriptions: number; bills: number; bills_estimated: number };
+  /** Transfers still running, and what they move per month: in no other number here. */
+  transfers: { count: number; monthly_total: number };
   by_category: Array<{ category: string; monthly_total: number; count: number }>;
   rates_fetched_at: string;
 }
@@ -139,9 +154,15 @@ export class SubscriptionService {
   async create(userId: string, raw: unknown, via: CreatedVia): Promise<Subscription> {
     const input = subscriptionCreate.parse(raw);
     const now = new Date();
-    const varies = input.kind === 'bill' && isVariable(input);
+    const varies = input.kind !== 'subscription' && isVariable(input);
     const start_date = input.start_date ?? (varies ? formatDateOnly(now) : `${now.getFullYear()}-01-01`);
-    const fields = this.#normalize({ ...input, start_date, end_date: input.end_date ?? null });
+    const fields = this.#normalize({
+      ...input,
+      start_date,
+      end_date: input.end_date ?? null,
+      autopay: input.autopay ?? input.kind === 'subscription',
+      pay_since: formatDateOnly(now),
+    });
     await this.#assertOwnsSource(userId, fields.payment_source_id);
     const created = await this.#subscriptions.create(userId, fields, via);
     await this.#bills.recordAmount(userId, created);
@@ -153,8 +174,8 @@ export class SubscriptionService {
   async replace(userId: string, id: string, raw: unknown): Promise<Subscription> {
     const input = subscriptionInput.parse(raw);
     const existing = await this.#find(userId, id);
-    const { end_date = existing.end_date } = input;
-    const fields = this.#normalize({ ...input, end_date });
+    const { end_date = existing.end_date, autopay = existing.autopay } = input;
+    const fields = this.#normalize({ ...input, end_date, autopay, pay_since: existing.pay_since });
     await this.#assertOwnsSource(userId, fields.payment_source_id);
     return this.#save(userId, existing, fields);
   }
@@ -183,6 +204,8 @@ export class SubscriptionService {
       category: existing.category,
       kind: existing.kind,
       amount_type: existing.amount_type,
+      autopay: existing.autopay,
+      pay_since: existing.pay_since,
       ...changes,
     };
     this.#normalize(merged);
@@ -198,13 +221,17 @@ export class SubscriptionService {
     }
   }
 
-  /** Every charge due in the next `days` days, in date order, leaving out those whose bill is posted. */
+  /**
+   * Every charge due in the next `days` days, in date order, after the late
+   * ones still to pay by hand. Paid ones, and posted bills on autopay, are out.
+   */
   async upcoming(userId: string, days: number = DEFAULT_WINDOW_DAYS): Promise<UpcomingResult> {
     const window = Math.min(
       MAX_WINDOW_DAYS,
       Math.max(1, Math.floor(Number(days)) || DEFAULT_WINDOW_DAYS),
     );
     const { subscriptions, display, rates } = await this.#portfolio(userId);
+    await this.#bills.recordCharges(userId);
     const from = startOfDay(new Date());
     const to = new Date(from);
     to.setDate(to.getDate() + window);
@@ -213,7 +240,7 @@ export class SubscriptionService {
     );
 
     const due = dueCharges(subscriptions, (payment) => bills.get(payment.id) ?? [], window, from);
-    const charges = due.map(({ payment, date, amount, estimated }) => {
+    const charges = due.map(({ payment, date, amount, estimated, late }) => {
       return {
         date: formatDateOnly(date),
         subscription_id: payment.id,
@@ -224,17 +251,21 @@ export class SubscriptionService {
         category: payment.category,
         kind: payment.kind,
         amount_type: payment.amount_type,
+        autopay: payment.autopay,
         estimated,
+        late,
       };
     });
 
+    const sum = (rows: typeof charges) =>
+      this.#round(rows.reduce((total, charge) => total + charge.amount_in_display_currency, 0));
     return {
       from: formatDateOnly(from),
       to: formatDateOnly(to),
       display_currency: display,
-      total_in_display_currency: this.#round(
-        charges.reduce((sum, charge) => sum + charge.amount_in_display_currency, 0),
-      ),
+      total_in_display_currency: sum(charges),
+      to_pay_in_display_currency: sum(charges.filter(isPaidByHand)),
+      autopay_in_display_currency: sum(charges.filter((charge) => charge.autopay)),
       charges,
     };
   }
@@ -242,7 +273,7 @@ export class SubscriptionService {
   /**
    * Spend in the display currency: the current monthly rate, by category, and
    * this calendar year (charges so far plus the ones still due, see
-   * `paymentYear`).
+   * `paymentYear`). Transfers are kept apart.
    */
   async summary(userId: string): Promise<SummaryResult> {
     const { subscriptions, display, rates } = await this.#portfolio(userId);
@@ -254,12 +285,19 @@ export class SubscriptionService {
     let monthly = 0;
     let charged = 0;
     let toCome = 0;
+    const transfers = { count: 0, monthly_total: 0 };
     const breakdown = { subscriptions: 0, bills: 0, bills_estimated: 0 };
     const categories = new Map<string, { monthly_total: number; count: number }>();
     for (const subscription of subscriptions) {
       const own = bills.get(subscription.id) ?? [];
       const toDisplay = (amount: number) => convert(amount, subscription.currency, display, rates);
       const value = toDisplay(monthlyEquivalent(subscription, own, year));
+      if (!isSpending(subscription)) {
+        if (hasEnded(subscription, today)) continue;
+        transfers.count += 1;
+        transfers.monthly_total += value;
+        continue;
+      }
       const spend = paymentYear(subscription, own, today);
       charged += toDisplay(spend.soFar);
       toCome += toDisplay(spend.toCome);
@@ -279,11 +317,12 @@ export class SubscriptionService {
       categories.set(key, entry);
     }
 
-    const running = subscriptions.filter((subscription) => !hasEnded(subscription, today));
+    const spending = subscriptions.filter(isSpending);
+    const running = spending.filter((subscription) => !hasEnded(subscription, today));
     return {
       display_currency: display,
       subscription_count: running.length,
-      ended_count: subscriptions.length - running.length,
+      ended_count: spending.length - running.length,
       bill_count: running.filter((subscription) => subscription.kind === 'bill').length,
       monthly_total: this.#round(monthly),
       yearly_total: this.#round(charged + toCome),
@@ -295,6 +334,7 @@ export class SubscriptionService {
         bills: this.#round(breakdown.bills),
         bills_estimated: this.#round(breakdown.bills_estimated),
       },
+      transfers: { count: transfers.count, monthly_total: this.#round(transfers.monthly_total) },
       by_category: [...categories.entries()]
         .map(([category, entry]) => ({
           category,
@@ -328,9 +368,10 @@ export class SubscriptionService {
     return grouped;
   }
 
-  /** A subscription is always fixed: only bills vary. Nothing ends before it starts. */
+  /** A subscription is always fixed, a transfer has no category. Nothing ends before it starts. */
   #normalize(fields: SubscriptionFields): SubscriptionFields {
     if (fields.kind === 'subscription') fields.amount_type = 'fixed';
+    if (fields.kind === 'transfer') fields.category = null;
     if (fields.end_date && fields.end_date < fields.start_date) {
       throw new ServiceError(400, 'end_date: must not be before start_date');
     }
@@ -347,6 +388,8 @@ export class SubscriptionService {
     const before = { ...existing };
     // Charges already made keep the price and schedule they were made on.
     await this.#bills.recordCharges(userId);
+    // Off autopay: the user pays from today, nothing older is asked about.
+    if (existing.autopay && !fields.autopay) fields.pay_since = formatDateOnly(new Date());
     const updated = await this.#subscriptions.update(userId, existing.id, fields);
     if (!updated) throw new ServiceError(404, 'Subscription not found');
     await this.#bills.applyEdit(userId, before, updated);

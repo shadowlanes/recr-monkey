@@ -1,4 +1,4 @@
-import { describe, it, beforeEach, mock } from 'node:test';
+import { afterEach, describe, it, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChargeRepository } from '../db/ChargeRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
@@ -21,6 +21,8 @@ const gas: SubscriptionFields = {
   category: 'Utilities',
   kind: 'bill',
   amount_type: 'variable',
+  autopay: true,
+  pay_since: '2027-01-01',
 };
 
 describe('BillService', () => {
@@ -167,6 +169,99 @@ describe('BillService', () => {
 
     it('rejects a nonsense year', async () => {
       await assert.rejects(service.list(USER, { year: '27' }), expectServiceError(400, /^year:/));
+    });
+  });
+
+  describe('payments made by hand', () => {
+    const rent: SubscriptionFields = {
+      ...gas, name: 'Rent', amount: 5500, start_date: '2027-01-05', amount_type: 'fixed', autopay: false, pay_since: '2027-02-01',
+    };
+    const unpaid = (id: string) => bills.unpaid(USER, id);
+    let rentId: string;
+
+    beforeEach(async () => {
+      mock.timers.enable({ apis: ['Date'], now: new Date(2027, 1, 10, 12) }); // 10 Feb 2027
+      rentId = (await subscriptions.create(USER, rent, 'web')).id;
+    });
+    afterEach(() => mock.timers.reset());
+
+    it('records passed charges as unpaid from pay_since on, and as paid on autopay', async () => {
+      const auto = await subscriptions.create(USER, { ...rent, autopay: true }, 'web');
+      await service.recordCharges(USER);
+      assert.deepEqual(bills.history(rentId), [['2027-02-05', 5500], ['2027-01-05', 5500]]);
+      assert.deepEqual(await unpaid(rentId), ['2027-02-05']);
+      assert.deepEqual(await unpaid(auto.id), []);
+    });
+
+    it('marks the oldest unpaid charge paid, then the next one early, at its price', async () => {
+      const late = await service.pay(USER, { payment_id: rentId });
+      assert.deepEqual([late.bill.due_date, late.bill.paid], ['2027-02-05', true]);
+      const early = await service.pay(USER, { payment_id: rentId, amount: 5400 });
+      assert.deepEqual([early.bill.due_date, early.bill.amount], ['2027-03-05', 5400]);
+      // What was paid once does not change the price.
+      assert.equal(early.subscription.amount, 5500);
+      assert.deepEqual(await unpaid(rentId), []);
+    });
+
+    it('only takes a date the payment is charged on', async () => {
+      for (const due_date of ['2027-03-06', '2026-12-05']) {
+        await assert.rejects(
+          service.pay(USER, { payment_id: rentId, due_date }),
+          expectServiceError(400, /^due_date: is not a charge date/),
+        );
+      }
+      assert.equal((await service.pay(USER, { payment_id: rentId, due_date: '2027-04-05' })).bill.due_date, '2027-04-05');
+    });
+
+    it('refuses autopay, a payment with nothing left, and someone else', async () => {
+      await assert.rejects(service.pay(USER, { payment_id: gasId }), expectServiceError(400, /autopay/));
+      await assert.rejects(service.pay(OTHER_USER, { payment_id: rentId }), expectServiceError(404, /not found/));
+      const ended = await subscriptions.create(USER, { ...rent, start_date: '2027-01-20', end_date: '2027-02-01' }, 'web');
+      await assert.rejects(service.pay(USER, { payment_id: ended.id }), expectServiceError(400, /nothing is left/));
+    });
+
+    it('a variable bill needs an amount until it is posted, and can be posted unpaid', async () => {
+      const dewa = await subscriptions.create(USER, { ...gas, name: 'DEWA', autopay: false, pay_since: '2027-02-01' }, 'web');
+      await service.recordAmount(USER, dewa);
+      assert.deepEqual(await unpaid(dewa.id), []); // due 9 January: long paid
+      await assert.rejects(service.pay(USER, { payment_id: dewa.id }), expectServiceError(400, /^amount: is required/));
+
+      // The default is the bill that passed on 9 February, not the next one.
+      const posted = await service.post(USER, { payment_id: dewa.id, amount: 412, paid: false });
+      assert.deepEqual([posted.bill.due_date, posted.bill.paid, posted.subscription.amount], ['2027-02-09', false, 412]);
+      const paid = await service.pay(USER, { payment_id: dewa.id });
+      assert.deepEqual([paid.bill.due_date, paid.bill.amount, paid.bill.paid], ['2027-02-09', 412, true]);
+
+      // Paying one that was never posted posts it.
+      const next = await service.pay(USER, { payment_id: dewa.id, amount: 390 });
+      assert.deepEqual([next.bill.due_date, next.subscription.amount], ['2027-03-09', 390]);
+    });
+
+    it('correcting the latest amount keeps the bill unpaid', async () => {
+      const dewa = await subscriptions.create(USER, { ...gas, start_date: '2027-02-20', autopay: false, pay_since: '2027-02-10' }, 'web');
+      await service.recordAmount(USER, dewa);
+      assert.deepEqual(await unpaid(dewa.id), ['2027-02-20']);
+      await service.recordAmount(USER, { ...dewa, amount: 99 });
+      assert.deepEqual(await unpaid(dewa.id), ['2027-02-20']);
+    });
+
+    it('undoes a payment: a past charge is unpaid again, one to come follows the price again', async () => {
+      const late = await service.pay(USER, { payment_id: rentId });
+      const undone = await service.setPaid(USER, late.bill.id, { paid: false });
+      assert.equal(undone.bill?.paid, false);
+      assert.deepEqual(await unpaid(rentId), ['2027-02-05']);
+
+      const early = await service.pay(USER, { payment_id: rentId, due_date: '2027-03-05' });
+      assert.equal((await service.setPaid(USER, early.bill.id, { paid: false })).bill, null);
+      assert.equal(bills.history(rentId).length, 2);
+
+      await assert.rejects(service.setPaid(OTHER_USER, late.bill.id, { paid: true }), expectServiceError(404, /not found/));
+      await assert.rejects(service.setPaid(USER, late.bill.id, {}), expectServiceError(400, /^paid:/));
+    });
+
+    it('a bill posted on autopay is always paid', async () => {
+      const { bill } = await service.post(USER, { payment_id: gasId, amount: 90, paid: false });
+      assert.equal(bill.paid, true);
     });
   });
 });

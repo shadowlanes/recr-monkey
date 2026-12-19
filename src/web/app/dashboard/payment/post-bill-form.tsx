@@ -1,36 +1,27 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useData } from '../contexts/data-context';
-import { RecurringPayment } from '../types';
-import { nextUnposted } from '../lib/bills';
-import { formatDateOnly, parseDateOnly, startOfDay } from '../lib/upcoming';
-import Button from '../components/ui/button';
-import { useNotice } from '../components/ui/notice';
-import { Field, Input } from '../components/ui/field';
+import { useData } from '../../contexts/data-context';
+import { RecurringPayment } from '../../types';
+import { nextUnposted } from '../../lib/bills';
+import { formatDateOnly, parseDateOnly, startOfDay } from '../../lib/upcoming';
+import Button from '../../components/ui/button';
+import { useNotice } from '../../components/ui/notice';
+import { Field, Input } from '../../components/ui/field';
 
 interface PostBillFormProps {
   payment: RecurringPayment;
-  /** The charge this bill is for; defaults to the next one without a bill. */
-  dueDate?: Date;
-  /** Prefix for field ids, unique on the page. */
-  idPrefix: string;
-  onPosted?: () => void;
-  /** Shows a Cancel button. */
-  onCancel?: () => void;
-  autoFocus?: boolean;
 }
 
-/** Amount + due date for a variable bill. The agenda row and the bill's page both use it. */
-export default function PostBillForm({ payment, dueDate, idPrefix, onPosted, onCancel, autoFocus }: PostBillFormProps) {
+/** Amount + due date for a bill that varies, on its page. One paid by hand has DueSection instead. */
+export default function PostBillForm({ payment }: PostBillFormProps) {
   const { postBill, bills } = useData();
   const { notify } = useNotice();
   const [amount, setAmount] = useState('');
   // A bill usually arrives before it is due: default to the next charge without one.
   const [due, setDue] = useState(() =>
     formatDateOnly(
-      dueDate ??
-        nextUnposted(
+      nextUnposted(
           payment,
           bills.filter((bill) => bill.payment_id === payment.id),
           startOfDay(new Date()),
@@ -56,7 +47,6 @@ export default function PostBillForm({ payment, dueDate, idPrefix, onPosted, onC
         `Bill posted for ${parseDateOnly(due).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`,
       );
       setAmount('');
-      onPosted?.();
     } catch (err) {
       setError(`Posting failed: ${err instanceof Error ? err.message : 'unknown error'}`);
     } finally {
@@ -73,9 +63,9 @@ export default function PostBillForm({ payment, dueDate, idPrefix, onPosted, onC
       )}
       <div className="flex flex-wrap items-end gap-x-3">
         <div className="flex-[1_1_160px] min-w-0">
-          <Field label={`Amount on this bill (${payment.currency})`} htmlFor={`${idPrefix}-amount`}>
+          <Field label={`Amount on this bill (${payment.currency})`} htmlFor="post-bill-amount">
             <Input
-              id={`${idPrefix}-amount`}
+              id="post-bill-amount"
               type="number"
               min="0.01"
               step="0.01"
@@ -85,14 +75,13 @@ export default function PostBillForm({ payment, dueDate, idPrefix, onPosted, onC
               placeholder={String(payment.amount)}
               className="font-mono tnum bg-surface"
               required
-              autoFocus={autoFocus}
             />
           </Field>
         </div>
         <div className="flex-[0_1_170px] min-w-[150px]">
-          <Field label="Due on" htmlFor={`${idPrefix}-due`}>
+          <Field label="Due on" htmlFor="post-bill-due">
             <Input
-              id={`${idPrefix}-due`}
+              id="post-bill-due"
               type="date"
               value={due}
               onChange={(e) => setDue(e.target.value)}
@@ -102,11 +91,6 @@ export default function PostBillForm({ payment, dueDate, idPrefix, onPosted, onC
           </Field>
         </div>
         <div className="flex gap-2 mb-4">
-          {onCancel && (
-            <Button variant="ghost" onClick={onCancel} disabled={saving}>
-              Cancel
-            </Button>
-          )}
           <Button type="submit" disabled={saving}>
             Post bill
           </Button>

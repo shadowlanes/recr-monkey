@@ -8,7 +8,8 @@ using daily exchange rates.
 
 Every past charge is recorded, so the yearly total is what you were really
 charged so far plus what is still due by 31 December. Bills can be fixed or
-vary each time, and ending a cancelled subscription keeps its history.
+vary each time, transfers (a card repayment) are listed but never counted as
+spending, payments made by hand stay due until marked paid, and ending a cancelled subscription keeps its history.
 
 ## App Screens
 
@@ -123,6 +124,7 @@ Assistants discover these automatically: each tool describes itself, and the ser
 | `add_subscription` | Add a recurring payment | yes |
 | `update_subscription` | Change some fields, or end (`end_date`) and resume a subscription | yes |
 | `post_bill` | Record a new bill of a bill whose amount varies | yes |
+| `mark_paid` | Mark a charge of a payment made by hand as paid | yes |
 | `delete_subscription` | Delete one added by mistake, past charges included | yes |
 
 A read-only key does not see the write tools. Removing a single charge or bill,

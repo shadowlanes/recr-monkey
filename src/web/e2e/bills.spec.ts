@@ -6,6 +6,7 @@ import {
   headerAdd,
   newPaymentForm,
   saveDetails,
+  comingUpRows,
   type TestUser,
 } from './fixtures';
 
@@ -14,8 +15,8 @@ import {
 //  name   kind               billed                       per month (INR)
 //  Rent   subscription       ₹24,000 / month (31st)       24,000
 //  du     bill, fixed        AED 300 / month (3rd)        6,000
-//  Gas    bill, varies       bills AED 120 (9 Jan),       2,200
-//                            AED 100 (9 Feb)
+//  Gas    bill, varies,      bills AED 120 (9 Jan),       2,200
+//         on autopay         AED 100 (9 Feb)
 //
 //  Gas in 2027: AED 220 posted + 10 more charges at the AED 110 average
 //               = AED 1,320 (₹26,400), so AED 110 (₹2,200) a month.
@@ -23,7 +24,9 @@ import {
 //           + bills ₹76,400 (du ₹72,000 + Gas posted ₹4,400) + est. ₹22,000
 //           So far ₹40,400: Rent 31 Jan, du 3 Jan and 3 Feb, both Gas bills.
 //  Next 30 days  Rent 28 Feb ₹24,000 · du 3 Mar ₹6,000 · Gas 9 Mar AED 100
-//                (last bill, ₹2,000) = ≈ ₹32,000
+//                (last bill, ₹2,000). The user pays du, the rest is on autopay.
+//
+// Paying by hand has its own spec: paying.spec.ts.
 async function seedBills(user: TestUser) {
   await user.addPayment({
     name: 'Rent',
@@ -53,6 +56,7 @@ async function seedBills(user: TestUser) {
     category: 'Utilities',
     kind: 'bill',
     amount_type: 'variable',
+    autopay: true,
   });
   await user.postBill({ payment_id: gas.id, amount: 100, due_date: '2027-02-09' });
   return gas;
@@ -62,14 +66,6 @@ const PAST_CHARGES: Record<string, [string, number][]> = {
   Rent: [['2027-01-31', 24000]],
   du: [['2027-01-03', 300], ['2027-02-03', 300]],
 };
-
-/** An agenda row: its link, and the amount button when the bill is an estimate. */
-function comingUpRow(page: import('@playwright/test').Page, name: string) {
-  return page
-    .getByRole('region', { name: 'Coming up' })
-    .getByRole('listitem')
-    .filter({ has: page.getByText(name, { exact: true }) });
-}
 
 test.describe('bills', () => {
   test('the hero counts posted bills and estimates the rest of the year', async ({ page, user }) => {
@@ -86,24 +82,22 @@ test.describe('bills', () => {
     await expect(hero).toContainText('Bills ₹76,400');
     await expect(hero).toContainText('Bills still to come, est. ₹22,000');
     await expect(hero).toContainText('billed as₹24,000/moAED 410/mo');
-    await expect(hero).toContainText('Next 30 days · 3 charges≈ ₹32,000');
+    await expect(hero.getByLabel('Next 30 days')).toHaveText('You pay in 30 days₹6,000Autopay in 30 days≈ ₹26,000');
   });
 
   test('upcoming charges use the last bill for a bill that varies', async ({ page, user }) => {
     await seedBills(user);
     await gotoDashboard(page);
 
-    const gas = comingUpRow(page, 'Gas');
-    await expect(gas).toContainText('last bill AED 100');
-    await expect(gas.getByRole('button')).toHaveText('₹2,000');
+    const gas = comingUpRows(page, 'Gas');
+    await expect(gas).toHaveText(/last bill · AED\s100\s*₹2,000$/);
 
-    const du = comingUpRow(page, 'du');
-    await expect(du).toContainText('AED 300 ₹6,000');
+    const du = comingUpRows(page, 'du');
+    await expect(du).toHaveText(/AED\s300\s*₹6,000$/);
     await expect(du).not.toContainText('last bill');
 
-    // Only the estimate can be posted.
-    const comingUp = page.getByRole('region', { name: 'Coming up' });
-    await expect(comingUp.getByRole('button', { name: /^Post a bill for/ })).toHaveCount(1);
+    // The list only links: posting happens on the payment's page.
+    await expect(comingUpRows(page).getByRole('button')).toHaveCount(0);
   });
 
   test('breaks the year down per bill', async ({ page, user }) => {
@@ -125,37 +119,26 @@ test.describe('bills', () => {
     ]);
   });
 
-  test('posts a new bill in place, from the agenda row', async ({ page, user }) => {
+  test('a posted bill is off the list and in the year', async ({ page, user }) => {
     const gas = await seedBills(user);
     await gotoDashboard(page);
+    await comingUpRows(page, 'Gas').getByRole('link').click();
 
-    const toggle = page.getByRole('button', { name: 'Post a bill for Gas' });
-    await toggle.click();
-    await expect(page.getByRole('button', { name: 'Cancel posting a bill for Gas' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-    const panel = page.getByRole('region', { name: 'Post a bill: Gas' });
-    await expect(panel.getByLabel('Due on')).toHaveValue('2027-03-09');
-    await expect(panel.getByLabel('Amount on this bill (AED)')).toBeFocused();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-
-    // Esc closes it; opening again starts fresh.
-    await page.keyboard.press('Escape');
-    await expect(panel).toBeHidden();
-    await toggle.click();
-
-    await panel.getByLabel('Amount on this bill (AED)').fill('95');
-    await panel.getByRole('button', { name: 'Post bill' }).click();
-    await expect(panel).toBeHidden();
-    await expect(page.getByRole('status')).toContainText('Bill posted for 9 Mar');
+    const post = page.getByRole('region', { name: 'Post a bill' });
+    await expect(post.getByLabel('Due on')).toHaveValue('2027-03-09');
+    await post.getByLabel('Amount on this bill (AED)').fill('95');
+    await post.getByRole('button', { name: 'Post bill' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Bill posted for 9 Mar' })).toBeVisible();
+    await page.getByRole('link', { name: 'Overview' }).last().click();
 
     // Posted means dealt with: the charge leaves the list and its total...
-    await expect(comingUpRow(page, 'Gas')).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Monthly spend' })).toContainText('Next 30 days · 2 charges₹30,000');
+    await expect(comingUpRows(page)).toHaveCount(2);
+    await expect(comingUpRows(page, 'Gas')).toHaveCount(0);
+    const hero = page.getByRole('region', { name: 'Monthly spend' });
+    await expect(hero.getByLabel('Next 30 days')).toContainText('Autopay in 30 days₹24,000');
 
     // ...and the year: AED 315 posted + 9 × AED 105 = AED 1,260 → ₹2,100 a month.
-    await expect(page.getByRole('region', { name: 'Monthly spend' })).toContainText('₹32,100a month');
+    await expect(hero).toContainText('₹32,100a month');
 
     const bills = (await user.bills()).filter((bill) => bill.payment_id === gas.id);
     expect(bills.map((bill) => [bill.due_date, Number(bill.amount)])).toEqual([
@@ -178,9 +161,10 @@ test.describe('bills', () => {
       category: 'Utilities',
       kind: 'bill',
       amount_type: 'variable',
+      autopay: true,
     });
     await gotoDashboard(page);
-    await expect(comingUpRow(page, 'ista')).toContainText('last bill AED 300');
+    await expect(comingUpRows(page, 'ista')).toContainText('last bill · AED 300');
 
     await user.postBill({ payment_id: ista.id, amount: 361, due_date: '2027-02-09' });
     await page.reload();
@@ -201,6 +185,7 @@ test.describe('bills', () => {
       category: 'Tech',
       kind: 'bill',
       amount_type: 'variable',
+      autopay: true,
     });
     await user.postBill({ payment_id: vpn.id, amount: 70, due_date: '2028-02-20' });
     await gotoDashboard(page);
@@ -228,7 +213,7 @@ test.describe('bills', () => {
       await user.postBill({ payment_id: gas.id, amount, due_date });
     }
     await gotoDashboard(page);
-    await comingUpRow(page, 'Gas').getByRole('link').click();
+    await comingUpRows(page, 'Gas').getByRole('link').click();
 
     await expect(page.getByRole('heading', { name: 'Gas', level: 1 })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Overview' }).last()).toHaveAttribute('href', '/dashboard');
@@ -266,7 +251,7 @@ test.describe('bills', () => {
   test('removing a bill falls back to the one before', async ({ page, user }) => {
     await seedBills(user);
     await gotoDashboard(page);
-    await comingUpRow(page, 'Gas').getByRole('link').click();
+    await comingUpRows(page, 'Gas').getByRole('link').click();
 
     const all = page.getByRole('region', { name: 'All bills' });
     await all.getByRole('button', { name: 'Remove the 9 Feb 2027 bill' }).click();
@@ -275,7 +260,7 @@ test.describe('bills', () => {
     await expect(page.getByRole('region', { name: 'Last 12 months' })).toContainText('Last billAED 120');
 
     await page.getByRole('link', { name: 'Overview' }).last().click();
-    await expect(comingUpRow(page, 'Gas')).toContainText('last bill AED 120');
+    await expect(comingUpRows(page, 'Gas')).toContainText('last bill · AED 120');
   });
 
   test('adds a bill that varies, then opens its page', async ({ page, user }) => {
@@ -292,6 +277,7 @@ test.describe('bills', () => {
     await form.getByLabel('Name').fill('Brothers Gas');
     await form.getByLabel('Latest bill amount').fill('116.14');
     await form.getByLabel('Currency').selectOption('AED');
+    await form.getByRole('radio', { name: /^Autopay/ }).check();
     await expect(form).toContainText('Upcoming charges use it until you post the next one.');
     // Bills default to Utilities.
     await expect(form.getByLabel('Category')).toHaveValue('Utilities');
@@ -307,7 +293,7 @@ test.describe('bills', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Added Brothers Gas' })).toBeVisible();
 
     await page.getByRole('link', { name: 'Overview' }).last().click();
-    await expect(comingUpRow(page, 'Brothers Gas')).toContainText('last bill AED 116');
+    await expect(comingUpRows(page, 'Brothers Gas')).toContainText('last bill · AED 116');
 
     const [saved] = await user.payments();
     expect(saved).toMatchObject({
@@ -357,7 +343,7 @@ test.describe('bills', () => {
     const gas = await seedBills(user);
     await gotoDashboard(page);
 
-    await comingUpRow(page, 'Gas').getByRole('link').click();
+    await comingUpRows(page, 'Gas').getByRole('link').click();
     const form = detailsForm(page);
     await expect(form.getByRole('radio', { name: /^Varies/ })).toBeChecked();
     await expect(form.getByLabel('Latest bill amount')).toHaveValue('100');
@@ -386,7 +372,7 @@ test.describe('bills', () => {
   test('posting a bill keeps unsaved edits and follows the new amount', async ({ page, user }) => {
     await seedBills(user);
     await gotoDashboard(page);
-    await comingUpRow(page, 'Gas').getByRole('link').click();
+    await comingUpRows(page, 'Gas').getByRole('link').click();
 
     const form = detailsForm(page);
     await form.getByLabel('Name').fill('Gas (DEWA)');

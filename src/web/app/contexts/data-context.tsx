@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../components/auth/auth-provider';
-import { api } from '../lib/api-client';
+import { api, type BillInput } from '../lib/api-client';
 import { RecurringPayment, PaymentSource, BillAmount } from '../types';
 
 interface DataContextType {
@@ -19,7 +19,11 @@ interface DataContextType {
   updateRecurringPayment: (paymentId: string, updatedPayment: Omit<RecurringPayment, 'id' | 'user_id' | 'created_at'>) => Promise<RecurringPayment | null>;
   addRecurringPayment: (newPayment: Omit<RecurringPayment, 'id' | 'user_id' | 'created_at'>) => Promise<RecurringPayment | null>;
   deleteRecurringPayment: (paymentId: string) => Promise<boolean>;
-  postBill: (bill: { payment_id: string; amount: number; due_date: string }) => Promise<void>;
+  // paid: false keeps the bill due, for a payment made by hand.
+  postBill: (bill: BillInput & { paid?: boolean }) => Promise<void>;
+  // Marks a charge of a payment made by hand paid; resolves to it.
+  markPaid: (bill: BillInput) => Promise<BillAmount>;
+  undoPaid: (billId: string) => Promise<void>;
   deleteBill: (billId: string) => Promise<void>;
   refreshData: () => Promise<void>;
 }
@@ -145,7 +149,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         end_date: updatedPayment.end_date,
         category: updatedPayment.category,
         kind: updatedPayment.kind,
-        amount_type: updatedPayment.amount_type
+        amount_type: updatedPayment.amount_type,
+        autopay: updatedPayment.autopay
       });
       
       if (data) {
@@ -179,7 +184,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         start_date: newPayment.start_date,
         category: newPayment.category,
         kind: newPayment.kind,
-        amount_type: newPayment.amount_type
+        amount_type: newPayment.amount_type,
+        autopay: newPayment.autopay
       });
       
       if (data) {
@@ -228,20 +234,37 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     setRecurringPayments((current) => current.map((row) => (row.id === payment.id ? payment : row)));
   };
 
-  // Post a variable bill's amount; the payment's amount follows the latest bill.
-  const postBill = async (input: { payment_id: string; amount: number; due_date: string }) => {
-    const { bill, subscription } = await api.postBill(input);
+  // Null: the charge is gone.
+  const replaceBill = (billId: string, bill: BillAmount | null) =>
     setBills((current) =>
-      [...current.filter((row) => row.id !== bill.id), bill].sort((a, b) =>
+      [...current.filter((row) => row.id !== billId), ...(bill ? [bill] : [])].sort((a, b) =>
         b.due_date.localeCompare(a.due_date),
       ),
     );
+
+  // Post a variable bill's amount; the payment's amount follows the latest bill.
+  const postBill = async (input: BillInput & { paid?: boolean }) => {
+    const { bill, subscription } = await api.postBill(input);
+    replaceBill(bill.id, bill);
+    replacePayment(subscription);
+  };
+
+  const markPaid = async (input: BillInput) => {
+    const { bill, subscription } = await api.payBill(input);
+    replaceBill(bill.id, bill);
+    replacePayment(subscription);
+    return bill;
+  };
+
+  const undoPaid = async (billId: string) => {
+    const { bill, subscription } = await api.undoPaid(billId);
+    replaceBill(billId, bill);
     replacePayment(subscription);
   };
 
   const deleteBill = async (billId: string) => {
     const { subscription } = await api.deleteBill(billId);
-    setBills((current) => current.filter((bill) => bill.id !== billId));
+    replaceBill(billId, null);
     replacePayment(subscription);
   };
 
@@ -266,6 +289,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         addRecurringPayment,
         deleteRecurringPayment,
         postBill,
+        markPaid,
+        undoPaid,
         deleteBill,
         refreshData
       }}

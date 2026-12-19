@@ -4,9 +4,9 @@ import { useState } from 'react';
 import { useData } from '../../contexts/data-context';
 import { BillAmount, RecurringPayment } from '../../types';
 import { billPeriods } from '../../lib/bill-periods';
-import { isVariable, paymentYear } from '../../lib/bills';
+import { isPaidByHand, isVariable, paymentYear } from '../../lib/bills';
 import { formatMoney } from '../../lib/money';
-import { categoryColor } from '../../lib/categories';
+import { categoryColor, categoryOf } from '../../lib/categories';
 import { parseDateOnly, startOfDay } from '../../lib/upcoming';
 import Button from '../../components/ui/button';
 
@@ -64,7 +64,7 @@ export function BillStats({ payment, history }: { payment: RecurringPayment; his
                 className={`block rounded-t-lg rounded-b-sm ${total > 0 ? '' : 'bg-line'}`}
                 style={{
                   height: total > 0 ? `${(total / max) * 100}%` : '4px',
-                  background: total > 0 ? categoryColor(payment.category) : undefined,
+                  background: total > 0 ? categoryColor(categoryOf(payment)) : undefined,
                 }}
               />
             ))}
@@ -160,7 +160,14 @@ export function BillHistory({ payment, history }: { payment: RecurringPayment; h
               const armed = confirming === bill.id;
               return (
                 <li key={bill.id} className="flex items-center gap-3 py-1.5 border-b border-line text-sm">
-                  <span className="flex-1 font-mono tnum">{day}</span>
+                  <span className="flex-1 font-mono tnum">
+                    {day}
+                    {isPaidByHand(payment) && bill.paid === false && (
+                      <span className="ml-2 rounded-full bg-note px-2 py-0.5 font-sans text-[11px] font-semibold text-note-ink">
+                        not paid
+                      </span>
+                    )}
+                  </span>
                   <span className="font-mono tnum font-medium">{formatMoney(bill.amount, payment.currency)}</span>
                   <Button
                     variant={armed ? 'danger' : 'ghost'}

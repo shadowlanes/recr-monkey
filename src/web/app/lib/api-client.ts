@@ -155,9 +155,10 @@ type PaymentInput = {
   category: string | null;
   kind: RecurringPayment['kind'];
   amount_type: RecurringPayment['amount_type'];
+  autopay: boolean;
 };
 
-type BillInput = { payment_id: string; amount: number; due_date: string };
+export type BillInput = { payment_id: string; amount: number; due_date: string };
 
 export const api = {
   // Auth (better-auth)
@@ -257,11 +258,27 @@ export const api = {
   // deleting one also returns the payment, its amount synced to the latest bill.
   getBills: () => list<BillAmount>('/api/bills', 'Failed to load bills'),
 
-  postBill: (bill: BillInput) =>
+  // paid: false keeps it due (only for a payment made by hand).
+  postBill: (bill: BillInput & { paid?: boolean }) =>
     requireData<{ bill: BillAmount; subscription: RecurringPayment }>('/api/bills', 'Failed to post bill', {
       method: 'POST',
       body: bill,
     }),
+
+  // Marks a charge paid, recording it first if needed.
+  payBill: (bill: BillInput) =>
+    requireData<{ bill: BillAmount; subscription: RecurringPayment }>('/api/bills/pay', 'Failed to mark paid', {
+      method: 'POST',
+      body: bill,
+    }),
+
+  // Takes "paid" back; bill is null when that charge is unrecorded again.
+  undoPaid: (id: string) =>
+    requireData<{ bill: BillAmount | null; subscription: RecurringPayment | null }>(
+      `/api/bills/${id}`,
+      'Failed to undo',
+      { method: 'PUT', body: { paid: false } },
+    ),
 
   deleteBill: (id: string) =>
     requireData<{ subscription: RecurringPayment | null }>(`/api/bills/${id}`, 'Failed to delete bill', {
