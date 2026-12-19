@@ -5,8 +5,9 @@
 //   Icons (CC0), filled with each brand's color; Cricbuzz, DEWA, du,
 //   Emirates Post and Splitwise are made from the brands' own logos.
 // - PNG: fills the whole tile, so it needs its own background (128px is
-//   plenty). LIC, whose emblem (licindia.in) is too small to trace, and ista,
-//   whose wordmark would be unreadable inside a margin.
+//   plenty). LIC, whose emblem (licindia.in) is too small to trace, ista,
+//   whose wordmark would be unreadable inside a margin, Brothers Gas,
+//   whose emblem is photographic, and Safe Storage, from its site's icon.
 //
 // Matching rules:
 // - Keywords match as whole words ("du" is not in "Dubai Insurance").
@@ -25,6 +26,7 @@ export const BRAND_LOGOS: Record<string, string[]> = {
   'applemusic.svg': ['Apple Music'],
   'appletv.svg': ['Apple TV'],
   'audible.svg': ['Audible'],
+  'brothersgas.png': ['Brothers Gas', 'Brother Gas'],
   'claude.svg': ['Claude', 'Anthropic'],
   'cloudflare.svg': ['Cloudflare'],
   'cricbuzz.svg': ['Cricbuzz'],
@@ -53,6 +55,7 @@ export const BRAND_LOGOS: Record<string, string[]> = {
   'patreon.svg': ['Patreon'],
   'perplexity.svg': ['Perplexity'],
   'playstation.svg': ['PlayStation', 'PS Plus'],
+  'safestorage.png': ['Safe Storage', 'SafeStorage'],
   'splitwise.svg': ['Splitwise'],
   'spotify.svg': ['Spotify'],
   'strava.svg': ['Strava'],
