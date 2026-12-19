@@ -243,7 +243,7 @@ members; avoid free functions and static methods. The one exception is
   once there are bills), 30-day
   agenda (one card per month; every amount in the display currency, with the
   billed amount noted when its currency differs; a category dot named on
-  hover; frequency only when not monthly; a hand or loop icon (`PayIcon`) says
+  hover; frequency only when not monthly; a bell or bolt icon (`PayIcon`) says
   who pays; late ones first, in red; filter by who pays; rows only link to the
   payment's page, where bills are posted and charges marked paid), category bar, "Bills in {year}" card.
 - `dashboard/subscriptions/page.tsx` — sortable table (soonest charge first); a row (its name is the
