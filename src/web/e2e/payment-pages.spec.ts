@@ -40,7 +40,7 @@ test.describe('add and edit pages', () => {
     // Shows on the overview (native currency, starts today) ...
     const comingUp = page.getByRole('region', { name: 'Coming up' });
     await expect(comingUp.getByRole('link', { name: /Claude Pro/ })).toContainText('$20');
-    await expect(comingUp).toContainText('today');
+    await expect(comingUp).toContainText('Today');
 
     // ... and in the table, and was really saved.
     await page.getByRole('link', { name: 'Subscriptions' }).click();

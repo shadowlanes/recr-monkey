@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useData } from '../contexts/data-context';
+import { RecurringPayment } from '../types';
 import { useSettings } from '../contexts/settings-context';
 import { newPaymentHref, paymentHref } from './routes';
 import PostBillForm from './post-bill-form';
@@ -10,22 +11,32 @@ import { convert, formatMoney, FREQUENCY_LABEL } from '../lib/money';
 import { billOn, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills';
 import { groupBills } from '../lib/bill-groups';
 import { hasEnded, upcomingCharges, startOfDay } from '../lib/upcoming';
-import { categoryColor, categoryInk, categoryLabel, categorySoft } from '../lib/categories';
+import { categoryColor, categoryLabel, categorySoft } from '../lib/categories';
 import BrandIcon from '../components/ui/brand-icon';
 import DateTile from '../components/ui/date-tile';
 import EmptyState from '../components/ui/empty-state';
-import Button, { buttonClass } from '../components/ui/button';
+import { buttonClass } from '../components/ui/button';
 import InlinePanel from '../components/ui/inline-panel';
 import { FLASH_CLASS, useNotice } from '../components/ui/notice';
 import LoadingAnimation from '../components/loading-animation';
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
+interface Charge {
+  payment: RecurringPayment;
+  date: Date;
+  /** In the payment's own currency */
+  amount: number;
+  variable: boolean;
+  /** A bill that varies and isn't posted yet: the amount is its last bill's. */
+  estimated: boolean;
+}
+
 export default function Overview() {
   const { recurringPayments, bills, isLoading, error } = useData();
   const { rates, displayCurrency } = useSettings();
   const { highlightedId } = useNotice();
-  // The agenda row whose "Post bill" form is open (payment id + date)
+  // The agenda row whose bill form is open (payment id + date)
   const [posting, setPosting] = useState<string | null>(null);
 
   const today = startOfDay(new Date());
@@ -79,7 +90,7 @@ export default function Overview() {
 
   // Each charge in the next 30 days. A variable bill uses the bill posted for
   // that date, else its last bill (an estimate).
-  const charges = useMemo(
+  const charges = useMemo<Charge[]>(
     () =>
       upcomingCharges(recurringPayments, 30, today).map(({ payment, date }) => {
         const variable = payment.kind === 'bill' && isVariable(payment);
@@ -89,6 +100,16 @@ export default function Overview() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [recurringPayments, billsByPayment],
   );
+
+  // The agenda, one card per calendar month
+  const months = useMemo(() => {
+    const groups = new Map<string, Charge[]>();
+    for (const charge of charges) {
+      const month = charge.date.toLocaleDateString('en-IN', { month: 'long' });
+      groups.set(month, [...(groups.get(month) ?? []), charge]);
+    }
+    return [...groups.entries()];
+  }, [charges]);
 
   const chargesTotal = useMemo(() => {
     if (!rates) return null;
@@ -177,8 +198,16 @@ export default function Overview() {
   }
 
   const money = (amount: number | null) => (amount === null ? '…' : formatMoney(amount, displayCurrency));
-  const nativeAmount = (charge: (typeof charges)[number]) =>
-    `${charge.estimated ? '~' : ''}${formatMoney(charge.amount, charge.payment.currency)}`;
+  const inDisplay = (charge: Charge) =>
+    rates ? convert(charge.amount, charge.payment.currency, displayCurrency, rates) : null;
+  // One currency for every charge; the billed amount only until rates load.
+  const chargeAmount = (charge: Charge) => {
+    const converted = inDisplay(charge);
+    return converted === null ? formatMoney(charge.amount, charge.payment.currency) : money(converted);
+  };
+
+  // Outside the agenda, nothing else marks an estimate.
+  const roughAmount = (charge: Charge) => `${charge.estimated ? '≈ ' : ''}${chargeAmount(charge)}`;
 
   return (
     <div>
@@ -266,7 +295,7 @@ export default function Overview() {
                 <span className="block text-[12.5px] text-muted font-medium">Next up</span>
                 <span className="block font-bold truncate">{charges[0].payment.name}</span>
               </span>
-              <span className="font-mono tnum font-medium">{nativeAmount(charges[0])}</span>
+              <span className="font-mono tnum font-medium">{roughAmount(charges[0])}</span>
             </Link>
             <div className="bg-hero-chip rounded-[22px] px-4.5 py-3.5 flex justify-between gap-3 text-[13.5px] text-ink-soft whitespace-nowrap">
               <span>
@@ -290,117 +319,69 @@ export default function Overview() {
           {charges.length === 0 ? (
             <p className="card text-muted text-sm px-6 py-6">No charges in the next 30 days.</p>
           ) : (
-            <div className="card p-2">
-              {charges.map((charge) => {
-                const isToday = charge.date.getTime() === today.getTime();
-                const converted =
-                  rates && charge.payment.currency !== displayCurrency
-                    ? convert(charge.amount, charge.payment.currency, displayCurrency, rates)
-                    : null;
-                const note = [
-                  charge.estimated ? 'last bill' : charge.variable ? 'posted' : null,
-                  converted !== null ? `≈ ${formatMoney(converted, displayCurrency)}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ');
-                const rowKey = `${charge.payment.id}-${charge.date.toISOString()}`;
-                const open = posting === rowKey;
-                return (
-                  <div
-                    key={rowKey}
-                    className={`rounded-[22px] ${open ? 'bg-hover' : ''} ${
-                      highlightedId === charge.payment.id ? FLASH_CLASS : ''
-                    }`}
-                  >
-                    <div className="flex items-center rounded-[20px] hover:bg-hover transition-colors">
-                      <Link
-                        href={paymentHref(charge.payment.id, '/dashboard')}
-                        className="flex-1 min-w-0 grid grid-cols-[auto_1fr_auto] items-center gap-4 px-3.5 py-2.5 rounded-[20px] text-left max-sm:gap-3"
-                      >
-                        {/* On phones the logo is a badge on the date, leaving the width to the name. */}
-                        <span className="relative flex items-center gap-4">
-                          <DateTile date={charge.date} highlight={isToday} category={charge.payment.category} />
-                          <BrandIcon
-                            name={charge.payment.name}
-                            category={charge.payment.category}
-                            className="max-sm:absolute max-sm:-top-2 max-sm:-right-2.5 max-sm:w-6 max-sm:h-6 max-sm:rounded-[8px] max-sm:text-xs max-sm:ring-2 max-sm:ring-surface"
-                          />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block font-bold text-[15.5px] truncate">{charge.payment.name}</span>
-                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[12.5px] text-muted">
-                            <span>
-                              {isToday
-                                ? 'today'
-                                : charge.date.toLocaleDateString('en-IN', { weekday: 'short' }).toLowerCase()}
-                            </span>
-                            <span
-                              className="rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold"
-                              style={{
-                                background: categorySoft(charge.payment.category),
-                                color: categoryInk(charge.payment.category),
-                              }}
-                            >
-                              {categoryLabel(charge.payment.category)}
-                            </span>
-                            {charge.payment.kind === 'bill' && (
-                              <span className="rounded-full border-[1.5px] border-line px-2 py-px text-[11.5px] font-semibold text-ink-soft">
-                                bill · {charge.variable ? 'varies' : 'fixed'}
-                              </span>
-                            )}
-                            <span>{FREQUENCY_LABEL[charge.payment.frequency].toLowerCase()}</span>
-                          </span>
-                        </span>
-                        <span className="text-right font-mono tnum">
-                          <span className="block font-medium text-[15.5px]">{nativeAmount(charge)}</span>
-                          {note && <span className="block text-xs text-muted mt-0.5">{note}</span>}
-                        </span>
-                      </Link>
-                      {charge.estimated && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="mr-3 shrink-0"
-                          onClick={() => setPosting(open ? null : rowKey)}
-                          aria-expanded={open}
-                          aria-label={
-                            open ? `Cancel posting a bill for ${charge.payment.name}` : `Post a bill for ${charge.payment.name}`
-                          }
-                        >
-                          {open ? 'Cancel' : 'Post bill'}
-                        </Button>
-                      )}
-                    </div>
-                    {open && (
-                      <InlinePanel
-                        label={`Post a bill: ${charge.payment.name}`}
-                        onClose={() => setPosting(null)}
-                        onTint
-                        className="mx-3.5 mb-3 mt-1 sm:ml-[86px]"
-                      >
-                        <PostBillForm
-                          payment={charge.payment}
-                          dueDate={charge.date}
-                          idPrefix={`post-${rowKey}`}
-                          onPosted={() => setPosting(null)}
-                        />
-                        <Link
-                          href={paymentHref(charge.payment.id, '/dashboard')}
-                          className="inline-block -mt-1 text-[13px] font-semibold text-accent hover:text-accent-deep"
-                        >
-                          All bills and history →
-                        </Link>
-                      </InlinePanel>
+            <div className="flex flex-col gap-3.5">
+              {months.map(([month, monthCharges]) => (
+                <div key={month} className="card p-2">
+                  <div className="flex items-baseline justify-between gap-3 px-3.5 pt-2.5 pb-1.5 text-sm text-muted max-sm:px-2.5">
+                    <h3 className="font-bold">{month}</h3>
+                    {rates && (
+                      <span className="font-mono tnum">
+                        {money(monthCharges.reduce((sum, charge) => sum + (inDisplay(charge) ?? 0), 0))}
+                      </span>
                     )}
                   </div>
-                );
-              })}
+                  <ul>
+                    {monthCharges.map((charge) => {
+                      const rowKey = `${charge.payment.id}-${charge.date.toISOString()}`;
+                      const open = posting === rowKey;
+                      return (
+                        <li
+                          key={rowKey}
+                          className={`rounded-[20px] ${open ? 'bg-hover' : ''} ${
+                            highlightedId === charge.payment.id ? FLASH_CLASS : ''
+                          }`}
+                        >
+                          <AgendaRow
+                            charge={charge}
+                            amount={chargeAmount(charge)}
+                            billed={
+                              rates && charge.payment.currency !== displayCurrency
+                                ? formatMoney(charge.amount, charge.payment.currency)
+                                : null
+                            }
+                            isToday={charge.date.getTime() === today.getTime()}
+                            open={open}
+                            onToggle={() => setPosting(open ? null : rowKey)}
+                          />
+                          {open && (
+                            <InlinePanel
+                              label={`Post a bill: ${charge.payment.name}`}
+                              onClose={() => setPosting(null)}
+                              onTint
+                              className="mx-3.5 mb-3 mt-1 max-sm:mx-2"
+                            >
+                              <PostBillForm
+                                payment={charge.payment}
+                                dueDate={charge.date}
+                                idPrefix={`post-${rowKey}`}
+                                onPosted={() => setPosting(null)}
+                                onCancel={() => setPosting(null)}
+                              />
+                              <Link
+                                href={paymentHref(charge.payment.id, '/dashboard')}
+                                className="inline-block -mt-1 text-[13px] font-semibold text-accent hover:text-accent-deep"
+                              >
+                                All bills and history →
+                              </Link>
+                            </InlinePanel>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
             </div>
-          )}
-          {charges.some((charge) => charge.estimated) && (
-            <p className="text-xs text-muted mt-2.5 mx-1.5">
-              Bills that vary show <b className="text-ink">~</b> and use your last bill until the new one is posted.
-            </p>
           )}
         </section>
 
@@ -514,7 +495,7 @@ export default function Overview() {
                     {bigRenewal.charge.date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                   </b>{' '}
                   —{' '}
-                  <b className="font-mono font-medium tnum">{nativeAmount(bigRenewal.charge)}</b>
+                  <b className="font-mono font-medium tnum">{roughAmount(bigRenewal.charge)}</b>
                   . That&apos;s {bigRenewal.share}% of the next 30 days.
                 </p>
               </div>
@@ -523,5 +504,106 @@ export default function Overview() {
         </aside>
       </div>
     </div>
+  );
+}
+
+interface AgendaRowProps {
+  charge: Charge;
+  /** In the display currency */
+  amount: string;
+  /** What is really billed, when that is another currency */
+  billed: string | null;
+  isToday: boolean;
+  /** The row's bill form is open */
+  open: boolean;
+  onToggle: () => void;
+}
+
+/** One upcoming charge. An estimated amount is a button that opens the bill form. */
+function AgendaRow({ charge, amount, billed, isToday, open, onToggle }: AgendaRowProps) {
+  const { payment, date, estimated, variable } = charge;
+  const details = [
+    payment.frequency === 'monthly' ? null : FREQUENCY_LABEL[payment.frequency].toLowerCase(),
+    estimated ? 'last bill' : variable ? 'posted' : null,
+  ].filter(Boolean);
+  const amountClass = 'shrink-0 font-mono tnum font-medium text-[15.5px] text-right sm:min-w-[104px]';
+
+  return (
+    <div className="flex items-center rounded-[20px] hover:bg-hover transition-colors">
+      <Link
+        href={paymentHref(payment.id, '/dashboard')}
+        className={`flex-1 min-w-0 flex items-center gap-3.5 min-h-13 py-2 pl-3.5 rounded-[20px] max-sm:gap-2.5 max-sm:pl-2.5 ${
+          estimated ? '' : 'pr-3.5 max-sm:pr-2.5'
+        }`}
+      >
+        <span
+          className={`shrink-0 w-[74px] flex items-baseline gap-2 max-sm:w-9 max-sm:flex-col max-sm:gap-0 ${
+            isToday ? 'text-accent' : ''
+          }`}
+        >
+          <span className="font-mono tnum font-medium sm:w-5 sm:text-right">{date.getDate()}</span>{' '}
+          <span className={`text-[13px] max-sm:text-xs ${isToday ? 'font-semibold' : 'text-muted'}`}>
+            {isToday ? 'Today' : date.toLocaleDateString('en-IN', { weekday: 'short' })}
+          </span>
+        </span>
+        <BrandIcon name={payment.name} category={payment.category} />
+        <span className="flex-1 min-w-0 flex items-center gap-3.5 max-sm:flex-col max-sm:items-start max-sm:gap-1">
+          {/* On phones a long name wraps, and the dot (no width of its own) stays by its last word. */}
+          <span className="sm:flex-1 min-w-0 max-w-full sm:flex sm:items-center sm:gap-0.5 max-sm:pr-3.5 max-sm:leading-tight">
+            <span className="font-semibold text-[15.5px] leading-tight sm:truncate">{payment.name}</span>
+            <CategoryDot category={payment.category} />
+          </span>
+          {(details.length > 0 || billed) && (
+            <span className="shrink-0 flex items-center gap-1.5 text-[13px] text-muted whitespace-nowrap">
+              {details.length > 0 && <span>{details.join(' · ')}</span>}{' '}
+              {billed && (
+                <span className="rounded-[7px] bg-bg text-ink-soft px-1.5 py-0.5 font-mono tnum text-[12.5px]">{billed}</span>
+              )}
+            </span>
+          )}
+        </span>{' '}
+        {!estimated && <span className={amountClass}>{amount}</span>}
+      </Link>
+      {estimated && (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-label={
+            open ? `Cancel posting a bill for ${payment.name}` : `Post a bill for ${payment.name}, estimated at ${amount}`
+          }
+          title="Enter this bill"
+          className="group/amount shrink-0 min-h-11 pl-3.5 pr-3.5 rounded-[20px] cursor-pointer max-sm:pl-2.5 max-sm:pr-2.5"
+        >
+          <span className={`${amountClass} flex items-center justify-end gap-1.5 text-muted group-hover/amount:text-accent-deep`}>
+            <svg
+              aria-hidden
+              viewBox="0 0 24 24"
+              className="w-3.5 h-3.5 text-accent"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z" />
+            </svg>
+            <span className="border-b-[1.5px] border-dashed border-accent">{amount}</span>
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The category as a dot; hovering names it. Screen readers always get the name. */
+function CategoryDot({ category }: { category: string | null }) {
+  return (
+    <span className="group/dot relative shrink-0 w-6 h-6 max-sm:w-4 max-sm:h-4 max-sm:-mr-4 inline-flex align-middle items-center justify-center">
+      <span aria-hidden className="w-2 h-2 rounded-full" style={{ background: categoryColor(category) }} />
+      <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 z-10 rounded-lg bg-ink text-surface px-2 py-1 text-xs font-semibold whitespace-nowrap opacity-0 group-hover/dot:opacity-100 transition-opacity">
+        {categoryLabel(category)}
+      </span>
+    </span>
   );
 }

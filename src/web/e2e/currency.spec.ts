@@ -2,7 +2,7 @@ import { test, expect, gotoDashboard, headerCurrency } from './fixtures';
 import { seedPortfolio } from './seed';
 
 // Key invariant: totals convert to the display currency; every subscription
-// keeps showing its own billing currency.
+// keeps showing its own billing currency (in the agenda, as a tag).
 test.describe('display currency', () => {
   test('switching converts totals but never the billed amounts', async ({ page, user }) => {
     await seedPortfolio(user);
@@ -12,16 +12,16 @@ test.describe('display currency', () => {
 
     await expect(hero).toContainText('₹31,093a month');
     await expect(rent).toContainText('₹24,000');
-    await expect(rent).not.toContainText('≈');
+    await expect(rent).toHaveText(/Housing\s*₹24,000$/);
 
     await headerCurrency(page).getByRole('radio', { name: 'USD' }).click();
     await expect(headerCurrency(page).getByRole('radio', { name: 'USD' })).toHaveAttribute('aria-checked', 'true');
     await expect(hero).toContainText('$389a month');
-    await expect(rent).toContainText('₹24,000≈ $300');
+    await expect(rent).toContainText('₹24,000 $300');
 
     await headerCurrency(page).getByRole('radio', { name: 'AED' }).click();
     await expect(hero).toContainText('AED 1,555a month');
-    await expect(rent).toContainText('₹24,000≈ AED 1,200');
+    await expect(rent).toContainText('₹24,000 AED 1,200');
 
     // Table: "Billed" stays native, "/ month" converts.
     await page.getByRole('link', { name: 'Subscriptions' }).click();

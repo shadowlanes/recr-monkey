@@ -98,7 +98,8 @@ bill was posted for that exact date.
 
 ### Multi-currency model (the key invariant)
 
-Subscriptions always store and display their **native billing currency**.
+Subscriptions always store their **native billing currency** and always show it
+(in the agenda as a tag beside the converted amount).
 Totals/normalized values convert at render time to the user's display currency
 via USD-based rates from `GET /api/rates` (backend fetches open.er-api.com,
 24h in-memory cache, stale-cache fallback). Never store converted amounts.
@@ -178,8 +179,10 @@ members; avoid free functions and static methods. The one exception is
 - `dashboard/page.tsx` — Overview: spend hero (monthly
   rate; this year so far + to come; the subscriptions / bills / estimated split
   once there are bills), 30-day
-  agenda (rows link to the payment's page; `~` estimates get a Post bill
-  button that expands the row in place), category bar, "Bills in {year}" card.
+  agenda (one card per month; every amount in the display currency, with the
+  billed amount as a tag when its currency differs; a category dot named on
+  hover; frequency only when not monthly; rows link to the payment's page; an
+  estimated amount is a dashed button that expands the row to post the bill), category bar, "Bills in {year}" card.
 - `dashboard/subscriptions/page.tsx` — sortable table; a row (its name is the
   real link) opens the payment's page. Ended payments are listed below it.
 - `dashboard/payment/page.tsx` — a payment's page (`?id=…&from=…`): header

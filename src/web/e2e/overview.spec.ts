@@ -17,7 +17,7 @@ test.describe('overview', () => {
 
     // Next charge and the 30-day sum
     await expect(hero.getByRole('link', { name: /Next up/ })).toContainText('Gym');
-    await expect(hero.getByRole('link', { name: /Next up/ })).toContainText('AED 50');
+    await expect(hero.getByRole('link', { name: /Next up/ })).toContainText('₹1,000');
     await expect(hero).toContainText('Next 30 days · 8 charges₹41,320');
 
     await hero.getByRole('link', { name: /Next up/ }).click();
@@ -29,23 +29,41 @@ test.describe('overview', () => {
     await gotoDashboard(page);
 
     const rows = page.getByRole('region', { name: 'Coming up' }).getByRole('link');
-    // Day + month tile, then the name. Weekly Gym repeats; Rent's 31st clamps
-    // to 28 Feb; Insurance (June) is outside the window.
+    // Day, weekday, name, category. Weekly Gym repeats; Rent's 31st clamps to
+    // 28 Feb; Insurance (June) is outside the window.
     await expect(rows).toHaveText([
-      /^11Feb\s*Gym\s*thu/,
-      /^15Feb\s*Spotify/,
-      /^18Feb\s*Gym/,
-      /^25Feb\s*Gym/,
-      /^28Feb\s*Rent/,
-      /^01Mar\s*Domain/,
-      /^04Mar\s*Gym/,
-      /^11Mar\s*Gym/,
+      /^11 Thu\s*Gym\s*Health/,
+      /^15 Mon\s*Spotify\s*Entertainment/,
+      /^18 Thu\s*Gym/,
+      /^25 Thu\s*Gym/,
+      /^28 Sun\s*Rent/,
+      /^1 Mon\s*Domain/,
+      /^4 Thu\s*Gym/,
+      /^11 Thu\s*Gym/,
     ]);
 
-    // Native amount first, converted estimate only when the currency differs.
-    await expect(rows.nth(1)).toContainText('$10≈ ₹800');
-    await expect(rows.nth(4)).toContainText('₹24,000');
-    await expect(rows.nth(4)).not.toContainText('≈');
+    // Everything in the display currency; the billed amount is a tag, only
+    // when the currency differs. "Monthly" goes without saying.
+    await expect(rows.nth(1)).toContainText('$10 ₹800');
+    await expect(rows.nth(1)).not.toContainText('monthly');
+    await expect(rows.nth(0)).toContainText('weekly AED 50 ₹1,000');
+    await expect(rows.nth(4)).toHaveText(/Housing\s*₹24,000$/);
+
+    // One card per month: Feb 3 × ₹1,000 + ₹800 + ₹24,000; Mar ₹11,520 + 2 × ₹1,000.
+    const comingUp = page.getByRole('region', { name: 'Coming up' });
+    await expect(comingUp).toContainText('February₹27,800');
+    await expect(comingUp).toContainText('March₹13,520');
+  });
+
+  test('hovering the category dot names the category', async ({ page, user }) => {
+    await seedPortfolio(user);
+    await gotoDashboard(page);
+
+    const rent = page.getByRole('region', { name: 'Coming up' }).getByRole('listitem').filter({ hasText: 'Rent' });
+    const label = rent.getByText('Housing', { exact: true });
+    await expect(label).toHaveCSS('opacity', '0');
+    await label.locator('..').hover();
+    await expect(label).toHaveCSS('opacity', '1');
   });
 
   test('a charge due today is labelled today', async ({ page, user }) => {
@@ -59,7 +77,7 @@ test.describe('overview', () => {
     await gotoDashboard(page);
     // Today's charge, then the next one a month later, still inside the window.
     const rows = page.getByRole('region', { name: 'Coming up' }).getByRole('link');
-    await expect(rows).toHaveText([/^10today\s*Newspaper\s*today/, /^10Mar\s*Newspaper\s*wed/]);
+    await expect(rows).toHaveText([/^10 Today\s*Newspaper/, /^10 Wed\s*Newspaper/]);
   });
 
   test('says so when nothing is due in the next 30 days', async ({ page, user }) => {
@@ -99,7 +117,7 @@ test.describe('overview', () => {
     await gotoDashboard(page);
 
     await expect(page.getByRole('region', { name: 'Big one ahead' })).toContainText(
-      "Domain renews on 1 Mar — $144. That's 28% of the next 30 days.",
+      "Domain renews on 1 Mar — ₹11,520. That's 28% of the next 30 days.",
     );
   });
 
