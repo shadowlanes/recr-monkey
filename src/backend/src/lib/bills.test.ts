@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { billOn, chargeDatesBetween, chargeDatesInYear, monthlyEquivalent, paymentYear } from './bills.ts';
+import { chargeDatesBetween, chargeDatesInYear, dueCharges, monthlyEquivalent, nextDue, nextUnposted, paymentYear, settledCharge } from './bills.ts';
 import type { AmountType } from './bills.ts';
 import type { Frequency } from './money.ts';
 import { formatDateOnly } from './upcoming.ts';
@@ -159,13 +159,42 @@ describe('monthlyEquivalent', () => {
   });
 });
 
-describe('billOn', () => {
-  it('finds the bill posted for a charge date', () => {
-    const bills = [
-      { due_date: '2027-01-09', amount: 120 },
-      { due_date: '2027-02-09', amount: 100 },
-    ];
-    assert.equal(billOn(bills, new Date(2027, 1, 9))?.amount, 100);
-    assert.equal(billOn(bills, new Date(2027, 2, 9)), undefined);
+describe('bills dated off the schedule', () => {
+  const ista = payment('2026-12-25', 'monthly', 361);
+  const bill = (due_date: string, amount = 361) => ({ due_date, amount });
+  const today = new Date(2026, 11, 19);
+  const settles = (due_date: string, on = ista) => formatDateOnly(settledCharge(on, bill(due_date)));
+  const due = (bills: { due_date: string; amount: number }[], days = 40) =>
+    dueCharges([ista], () => bills, days, today).map((c) => [formatDateOnly(c.date), c.amount, c.estimated]);
+
+  it('settles the charge it was early for, or up to a week late for', () => {
+    assert.deepEqual(settles('2026-12-10'), '2026-12-25');
+    assert.deepEqual(settles('2026-12-25'), '2026-12-25');
+    assert.deepEqual(settles('2027-01-01'), '2026-12-25');
+    assert.deepEqual(settles('2027-01-02'), '2027-01-25');
+    assert.deepEqual(settles('2026-12-29', payment('2026-01-01', 'monthly')), '2027-01-01');
+  });
+
+  it('leaves the first charge open for bills of earlier months', () => {
+    assert.deepEqual(settles('2026-11-25'), '2026-11-25');
+    assert.deepEqual(due([bill('2026-11-25')], 10), [['2026-12-25', 361, true]]);
+  });
+
+  it('drops a charge whose bill was posted early', () => {
+    assert.deepEqual(due([bill('2026-12-10')]), [['2027-01-25', 361, true]]);
+    assert.deepEqual(formatDateOnly(nextUnposted(ista, [bill('2026-12-10')], today)!), '2027-01-25');
+    assert.deepEqual(formatDateOnly(nextDue(ista, [bill('2026-12-10')], today)!.date), '2027-01-25');
+  });
+
+  it('shows a bill posted ahead on its own date, once', () => {
+    assert.deepEqual(due([bill('2026-12-22', 400)], 10), [['2026-12-22', 400, false]]);
+    assert.deepEqual(nextDue(ista, [bill('2026-12-22', 400)], today), { date: new Date(2026, 11, 22), amount: 400, estimated: false });
+  });
+
+  it('does not estimate the year for a charge already settled', () => {
+    const year = paymentYear(ista, [bill('2026-12-10')], today);
+    assert.deepEqual([year.soFar, year.toCome, year.total], [361, 0, 361]);
+    const january = paymentYear(payment('2026-01-01', 'monthly'), [bill('2026-12-29')], new Date(2027, 0, 5));
+    assert.deepEqual([january.charged, january.pending], [0, 11]);
   });
 });

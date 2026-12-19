@@ -168,6 +168,30 @@ test.describe('bills', () => {
     expect(Number(saved?.amount)).toBe(95);
   });
 
+  test('a bill posted before its charge date settles that charge', async ({ page, user }) => {
+    // Charged on the 25th; February's bill came, and was posted, on the 9th.
+    const ista = await user.addPayment({
+      name: 'ista',
+      amount: 300,
+      currency: 'AED',
+      frequency: 'monthly',
+      start_date: '2027-01-25',
+      category: 'Utilities',
+      kind: 'bill',
+      amount_type: 'variable',
+    });
+    await gotoDashboard(page);
+    await expect(comingUpRow(page, 'ista')).toContainText('last bill AED 300');
+
+    await user.postBill({ payment_id: ista.id, amount: 361, due_date: '2027-02-09' });
+    await page.reload();
+    await expect(page.getByText('No charges in the next 30 days.')).toBeVisible();
+
+    await gotoDashboard(page, `/dashboard/payment?id=${ista.id}`);
+    await expect(page.locator('dl > div').filter({ hasText: /^Next charge/ })).toContainText('25 Mar');
+    await expect(page.getByRole('region', { name: 'Post a bill' }).getByLabel('Due on')).toHaveValue('2027-03-25');
+  });
+
   test("a bill's page shows its numbers and every bill, and posts too", async ({ page, user }) => {
     const gas = await seedBills(user);
     for (const [due_date, amount] of [

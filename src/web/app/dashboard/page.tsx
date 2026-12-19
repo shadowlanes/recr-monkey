@@ -8,9 +8,9 @@ import { useSettings } from '../contexts/settings-context';
 import { newPaymentHref, paymentHref } from './routes';
 import PostBillForm from './post-bill-form';
 import { convert, formatMoney, FREQUENCY_LABEL } from '../lib/money';
-import { billOn, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills';
+import { dueCharges, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills';
 import { groupBills } from '../lib/bill-groups';
-import { hasEnded, upcomingCharges, startOfDay } from '../lib/upcoming';
+import { hasEnded, startOfDay } from '../lib/upcoming';
 import { categoryColor, categoryLabel, categorySoft } from '../lib/categories';
 import BrandIcon from '../components/ui/brand-icon';
 import DateTile from '../components/ui/date-tile';
@@ -88,15 +88,14 @@ export default function Overview() {
     return entries;
   }, [running, monthlyNative, rates]);
 
-  // Each charge in the next 30 days. A variable bill uses the bill posted for
-  // that date, else its last bill (an estimate).
+  // Each charge in the next 30 days. A variable bill uses its posted
+  // bill, else its last bill (an estimate).
   const charges = useMemo<Charge[]>(
     () =>
-      upcomingCharges(recurringPayments, 30, today).map(({ payment, date }) => {
-        const variable = payment.kind === 'bill' && isVariable(payment);
-        const posted = variable ? billOn(billsByPayment.get(payment.id) ?? [], date) : undefined;
-        return { payment, date, amount: posted?.amount ?? payment.amount, variable, estimated: variable && !posted };
-      }),
+      dueCharges(recurringPayments, (payment) => billsByPayment.get(payment.id) ?? [], 30, today).map((charge) => ({
+        ...charge,
+        variable: isVariable(charge.payment),
+      })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [recurringPayments, billsByPayment],
   );

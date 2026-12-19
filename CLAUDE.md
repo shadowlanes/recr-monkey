@@ -82,7 +82,13 @@ A variable bill's `recurring_payments.amount` is always its bill with the
 latest due date (`BillService` keeps it in sync on post/delete; creating one
 records its first bill on `start_date`; editing its amount corrects the latest
 bill). So upcoming charges use the last bill, marked as an estimate unless a
-bill was posted for that exact date.
+bill was posted for that charge.
+
+A bill's date can be off the schedule. `settledCharge` (`lib/bills.ts`) decides
+which charge it settles: one at most `LATE_DAYS` before it (a week for a
+monthly bill), else the next one, posted early. A settled charge is no longer
+due; the bill counts on its own date. Everything that shows what is due goes through
+`dueCharges`, `nextDue` or `nextUnposted`, never an exact date match.
 
 ### Totals (`lib/bills.ts`)
 
