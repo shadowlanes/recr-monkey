@@ -36,6 +36,16 @@ export interface OAuthConnection {
   connected_at: string;
 }
 
+// The Google account whose tasks mirror the charges the user pays.
+export interface GoogleTasksStatus {
+  // false: this server has no Google credentials.
+  available: boolean;
+  // lost: Google no longer lets recr in.
+  connection: { email: string; status: 'connected' | 'lost'; last_synced_at: string | null } | null;
+  // Charges with an open task.
+  tasks: { payment_id: string; due_date: string; url: string | null }[];
+}
+
 // User type matching better-auth backend
 export interface User {
   id: string;
@@ -280,6 +290,14 @@ export const api = {
       { method: 'PUT', body: { paid: false } },
     ),
 
+  // Corrects or confirms a posted bill.
+  setBillAmount: (id: string, amount: number) =>
+    requireData<{ bill: BillAmount; subscription: RecurringPayment }>(
+      `/api/bills/${id}/amount`,
+      'Failed to update bill',
+      { method: 'PUT', body: { amount } },
+    ),
+
   deleteBill: (id: string) =>
     requireData<{ subscription: RecurringPayment | null }>(`/api/bills/${id}`, 'Failed to delete bill', {
       method: 'DELETE',
@@ -328,6 +346,27 @@ export const api = {
     });
     if (!url) throw new Error('Failed to record consent');
     return url;
+  },
+
+  // Google Tasks (session-only on the backend)
+  getGoogleTasks: () => requireData<GoogleTasksStatus>('/api/google-tasks', 'Failed to load Google Tasks'),
+
+  // Returns Google's consent page; it comes back to Settings.
+  connectGoogleTasks: async () =>
+    (
+      await requireData<{ url: string }>('/api/google-tasks/connect', 'Failed to connect Google Tasks', {
+        method: 'POST',
+      })
+    ).url,
+
+  // changed: a task changed something in recr, so reload it.
+  syncGoogleTasks: () =>
+    requireData<{ changed: boolean; status: GoogleTasksStatus }>('/api/google-tasks/sync', 'Failed to sync Google Tasks', {
+      method: 'POST',
+    }),
+
+  async disconnectGoogleTasks(): Promise<void> {
+    await request('/api/google-tasks', 'Failed to disconnect Google Tasks', { method: 'DELETE' });
   },
 
   // Connected assistants (session-only on the backend)

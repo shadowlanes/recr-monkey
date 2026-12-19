@@ -17,7 +17,7 @@ spending, payments made by hand stay due until marked paid, and ending a cancell
 - **Subscriptions** (`/dashboard/subscriptions`) — sortable table with normalized monthly cost, and the ones that have ended
 - **A payment's page** (`/dashboard/payment?id=…`) — last and next charge, details, past charges or posted bills, end or delete it
 - **Add** (`/dashboard/payment/new`) — only a name and an amount are required; without a first charge date, it is 1 January this year
-- **Settings** (`/dashboard/settings`) — payment sources (optional metadata) and display currency
+- **Settings** (`/dashboard/settings`) — payment sources (optional metadata), display currency, and Google Tasks: what you pay yourself becomes a task, and ticking it marks it paid
 
 ## Project Structure
 
@@ -185,6 +185,8 @@ DATABASE_URL=postgresql://user:password@localhost:5432/recr_monkey_db
 # Google OAuth (optional)
 GOOGLE_CLIENT_ID=your-google-client-id
 GOOGLE_CLIENT_SECRET=your-google-client-secret
+# For Google Tasks: enable the Tasks API, add the auth/tasks scope, and the
+# redirect URI <BETTER_AUTH_URL>/api/google-tasks/callback
 
 # Better Auth
 BETTER_AUTH_SECRET=your-random-secret-key

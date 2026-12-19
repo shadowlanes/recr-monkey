@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useData } from '../../contexts/data-context';
+import { useGoogleTasks } from '../../contexts/google-tasks-context';
 import { BillAmount, RecurringPayment } from '../../types';
 import { DueCharge, isVariable } from '../../lib/bills';
 import { formatMoney } from '../../lib/money';
@@ -24,6 +25,7 @@ const formatDay = (date: Date) =>
  */
 export default function DueSection({ payment, due }: { payment: RecurringPayment; due: DueCharge | null }) {
   const { undoPaid } = useData();
+  const { status } = useGoogleTasks();
   const [paid, setPaid] = useState<BillAmount | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +47,8 @@ export default function DueSection({ payment, due }: { payment: RecurringPayment
   };
 
   const late = !paid && due?.late;
+  const task =
+    !paid && due && status?.tasks.find((t) => t.payment_id === payment.id && t.due_date === formatDateOnly(due.date));
   return (
     <section aria-labelledby="due-heading" className="bg-hero rounded-[28px] px-6 py-5.5">
       <h2 id="due-heading" className="font-display font-extrabold text-xl tracking-tight">
@@ -79,6 +83,19 @@ export default function DueSection({ payment, due }: { payment: RecurringPayment
           due={due!}
           onPaid={setPaid}
         />
+      )}
+      {task && (
+        <p className="text-[13px] text-ink-soft mt-3.5">
+          In your{' '}
+          {task.url ? (
+            <a href={task.url} target="_blank" rel="noreferrer" className="font-semibold underline hover:text-accent">
+              Google Tasks
+            </a>
+          ) : (
+            'Google Tasks'
+          )}
+          : ticking it there marks it paid too.
+        </p>
       )}
     </section>
   );

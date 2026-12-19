@@ -75,7 +75,7 @@ export class TestUser {
     return (await this.call<{ bill: { id: string } }>('POST', '/api/bills', input)).bill;
   }
 
-  async bills(): Promise<{ id: string; payment_id: string; due_date: string; amount: number; paid: boolean }[]> {
+  async bills(): Promise<{ id: string; payment_id: string; due_date: string; amount: number; paid: boolean; amount_confirmed: boolean }[]> {
     return this.call('GET', '/api/bills');
   }
 

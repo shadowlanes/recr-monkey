@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useData } from '../../contexts/data-context';
+import { useGoogleTasks } from '../../contexts/google-tasks-context';
 import { RecurringPayment } from '../../types';
 import { Frequency, SUPPORTED_CURRENCIES, FREQUENCY_LABEL } from '../../lib/money';
 import { AmountType, PaymentKind, isPaidByHand } from '../../lib/bills';
@@ -159,6 +160,7 @@ interface PaymentFormProps {
 /** Every field of a subscription, bill or transfer, all on the page: the add page and a payment's page share it. */
 export default function PaymentForm({ payment, formId, label, cancelHref, onKindChange, onSaved }: PaymentFormProps) {
   const { paymentSources, addRecurringPayment, updateRecurringPayment } = useData();
+  const inGoogleTasks = useGoogleTasks().status?.connection?.status === 'connected';
   const editing = Boolean(payment);
 
   const [baseline, setBaseline] = useState<FormState>(() => (payment ? toForm(payment) : emptyForm()));
@@ -403,7 +405,11 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       <RadioCards
         legend="Who makes the payment?"
         name={`${formId}-payer`}
-        options={PAYERS}
+        options={PAYERS.map((payer) =>
+          payer.value === 'me' && inGoogleTasks
+            ? { ...payer, description: 'It stays on your list, and in your Google Tasks, until you mark it paid.' }
+            : payer,
+        )}
         value={form.autopay ? 'auto' : 'me'}
         onChange={(payer) => {
           setPayerTouched(true);

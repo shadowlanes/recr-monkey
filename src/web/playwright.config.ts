@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { API_URL, CALLBACK_ORIGIN, WEB_URL } from './e2e/env';
+import { API_URL, CALLBACK_ORIGIN, GOOGLE_URL, WEB_URL } from './e2e/env';
 
 // End-to-end suite: drives the real web app against the real backend and the
 // local Postgres. Each test signs in as its own throwaway user via dev-login,
@@ -32,7 +32,9 @@ export default defineConfig({
       command: 'npm run dev',
       cwd: '../backend',
       url: `${API_URL}/`,
-      env: { DEV_AUTH_BYPASS: 'true' },
+      // Google Tasks tests need a backend that talks to the fake Google below:
+      // stop your own on :3001 first.
+      env: { DEV_AUTH_BYPASS: 'true', FAKE_GOOGLE_URL: GOOGLE_URL },
       reuseExistingServer: true,
       timeout: 60_000,
     },
@@ -42,6 +44,11 @@ export default defineConfig({
       env: { NEXT_PUBLIC_DEV_AUTH: 'true', NEXT_PUBLIC_API_URL: API_URL },
       reuseExistingServer: true,
       timeout: 120_000,
+    },
+    {
+      command: 'node e2e/google-server.mjs',
+      url: GOOGLE_URL,
+      reuseExistingServer: true,
     },
     {
       // The fake AI assistant's OAuth redirect URI.

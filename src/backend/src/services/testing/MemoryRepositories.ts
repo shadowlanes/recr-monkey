@@ -1,6 +1,14 @@
 // In-memory stand-ins for the repositories, for service unit tests.
 import type { ChargeFilter, NewCharge } from '../../db/ChargeRepository.ts';
-import type { Charge, CreatedVia, Subscription, SubscriptionFields } from '../../domain/types.ts';
+import type {
+  Charge,
+  ChargeTask,
+  ChargeTaskFields,
+  CreatedVia,
+  GoogleConnection,
+  Subscription,
+  SubscriptionFields,
+} from '../../domain/types.ts';
 
 /** recurring_payments */
 export class MemorySubscriptions {
@@ -79,11 +87,12 @@ export class MemoryCharges {
       .sort((a, b) => b.due_date.localeCompare(a.due_date));
   }
 
-  async upsert(userId: string, paymentId: string, dueDate: string, amount: number, paid: boolean | null = null) {
+  async upsert(userId: string, paymentId: string, dueDate: string, amount: number, paid: boolean | null = null, amountConfirmed = true) {
     const existing = this.rows.find((row) => row.payment_id === paymentId && row.due_date === dueDate);
     if (existing) {
       existing.amount = amount;
       existing.paid = paid ?? existing.paid;
+      existing.amount_confirmed = amountConfirmed;
       return existing;
     }
     const row: Charge = {
@@ -93,6 +102,7 @@ export class MemoryCharges {
       due_date: dueDate,
       amount,
       paid: paid ?? true,
+      amount_confirmed: amountConfirmed,
       created_at: '2027-02-10T00:00:00Z',
     };
     this.rows.push(row);
@@ -111,6 +121,10 @@ export class MemoryCharges {
     if (!row) return null;
     row.paid = paid;
     return row;
+  }
+
+  async find(userId: string, id: string) {
+    return this.rows.find((row) => row.user_id === userId && row.id === id) ?? null;
   }
 
   async setAllPaid(userId: string, paymentId: string) {
@@ -146,5 +160,80 @@ export class MemoryCharges {
       .filter((row) => row.payment_id === paymentId)
       .sort((a, b) => b.due_date.localeCompare(a.due_date))
       .map((row) => [row.due_date, row.amount]);
+  }
+}
+
+/** google_connections and charge_tasks, for one user. */
+export class MemoryGoogleTasks {
+  connection: GoogleConnection | null = null;
+  rows: ChargeTask[] = [];
+  locked = false;
+  #nextId = 1;
+
+  async find(userId: string) {
+    return this.connection?.user_id === userId ? { ...this.connection } : null;
+  }
+
+  async connect(userId: string, accountId: string, email: string, refreshToken: string) {
+    const same = this.connection?.account_id === accountId;
+    if (!same) this.rows = [];
+    this.connection = {
+      user_id: userId,
+      account_id: accountId,
+      email,
+      refresh_token: refreshToken,
+      list_id: same ? (this.connection?.list_id ?? null) : null,
+      status: 'connected',
+      last_synced_at: null,
+    };
+  }
+
+  async disconnect() {
+    this.connection = null;
+    this.rows = [];
+  }
+
+  async setStatus(_userId: string, status: GoogleConnection['status']) {
+    if (this.connection) this.connection.status = status;
+  }
+
+  async setList(_userId: string, listId: string) {
+    if (this.connection) this.connection.list_id = listId;
+  }
+
+  async lock(userId: string) {
+    const connection = await this.find(userId);
+    if (connection?.status !== 'connected' || this.locked) return null;
+    this.locked = true;
+    return connection;
+  }
+
+  async unlock(_userId: string, synced: boolean) {
+    this.locked = false;
+    if (synced && this.connection) this.connection.last_synced_at = new Date().toISOString();
+  }
+
+  async due() {
+    return this.connection ? [this.connection.user_id] : [];
+  }
+
+  async tasks() {
+    return this.rows.map((row) => ({ ...row }));
+  }
+
+  async addTask(userId: string, task: ChargeTaskFields) {
+    this.rows.push({ ...task, id: `row-${this.#nextId++}`, user_id: userId });
+  }
+
+  async saveTask(_userId: string, task: ChargeTask) {
+    this.rows = this.rows.map((row) => (row.id === task.id ? { ...task } : row));
+  }
+
+  async removeTask(_userId: string, id: string) {
+    this.rows = this.rows.filter((row) => row.id !== id);
+  }
+
+  async clearTasks() {
+    this.rows = [];
   }
 }

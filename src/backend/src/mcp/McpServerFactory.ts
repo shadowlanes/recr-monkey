@@ -126,7 +126,7 @@ export class McpServerFactory {
       {
         title: 'List bills and past charges',
         description:
-          'List charges, newest first, in their billing currency: the posted bills of variable bills, and the past charges of every fixed subscription or bill, recorded automatically once their date passes (earliest: January 2026). paid: false is one the user still has to pay. Optionally for one subscription id and/or one calendar year.',
+          'List charges, newest first, in their billing currency: the posted bills of variable bills, and the past charges of every fixed subscription or bill, recorded automatically once their date passes (earliest: January 2026). paid: false is one the user still has to pay. amount_confirmed: false was ticked in Google Tasks at the amount of the last bill: ask the user for the real one and record it with post_bill for the same due date. Optionally for one subscription id and/or one calendar year.',
         inputSchema: {
           payment_id: fields.id.optional(),
           year: z.number().int().min(2000).max(2100).optional().describe('Calendar year, e.g. 2027'),

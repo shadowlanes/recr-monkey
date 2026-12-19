@@ -34,6 +34,11 @@ export const payInput = new InputSchema(
 /** REST PUT /api/bills/:id */
 export const paidInput = new InputSchema(z.object({ paid: z.boolean() }));
 
+/** REST PUT /api/bills/:id/amount */
+export const amountInput = new InputSchema(
+  z.object({ amount: z.coerce.number().positive('must be greater than 0') }),
+);
+
 /** Which bills to list (REST query, MCP list_bills). */
 export const billQuery = new InputSchema(
   z.object({
@@ -68,9 +73,17 @@ export class BillService {
   readonly #bills: ChargeRepository;
   readonly #subscriptions: SubscriptionRepository;
 
-  constructor(bills: ChargeRepository, subscriptions: SubscriptionRepository) {
+  readonly #onChange: (userId: string) => void;
+
+  /** `onChange` hears about every change a user or assistant makes to a charge. */
+  constructor(
+    bills: ChargeRepository,
+    subscriptions: SubscriptionRepository,
+    onChange: (userId: string) => void = () => {},
+  ) {
     this.#bills = bills;
     this.#subscriptions = subscriptions;
+    this.#onChange = onChange;
   }
 
   /** Bills and recorded charges, newest first, optionally for one payment and/or year. */
@@ -109,15 +122,17 @@ export class BillService {
     // Autopay sees to its own bills.
     const paid = fields.paid || subscription.autopay;
     const bill = await this.#bills.upsert(userId, subscription.id, dueDate, fields.amount, paid);
-    return { bill, subscription: await this.#syncAmount(userId, subscription) };
+    const synced = await this.#syncAmount(userId, subscription);
+    this.#onChange(userId);
+    return { bill, subscription: synced };
   }
 
   /**
    * Marks a charge of a payment made by hand paid, by its due date; without
    * one, the oldest still to pay. A charge not on record yet is recorded, so
-   * one can be paid early.
+   * one can be paid early. `amountConfirmed: false` says the amount is a guess.
    */
-  async pay(userId: string, raw: unknown): Promise<PostedBill> {
+  async pay(userId: string, raw: unknown, { amountConfirmed = true } = {}): Promise<PostedBill> {
     const fields = payInput.parse(raw);
     const subscription = await this.#subscriptions.find(userId, fields.payment_id);
     if (!subscription) throw new ServiceError(404, 'Subscription not found');
@@ -137,13 +152,16 @@ export class BillService {
     }
     const amount = fields.amount ?? recorded?.amount ?? (variable ? null : subscription.amount);
     if (amount === null) throw new ServiceError(400, 'amount: is required, this bill has not been posted yet');
-    const bill = await this.#bills.upsert(userId, subscription.id, dueDate, amount, true);
-    return { bill, subscription: variable ? await this.#syncAmount(userId, subscription) : subscription };
+    const bill = await this.#bills.upsert(userId, subscription.id, dueDate, amount, true, amountConfirmed);
+    const synced = await this.#syncAmount(userId, subscription);
+    this.#onChange(userId);
+    return { bill, subscription: synced };
   }
 
   /**
-   * Marks one recorded charge paid or not. A fixed payment's charge still to
-   * come goes back to being unrecorded (null), so it follows the price.
+   * Marks one recorded charge paid or not. Taken back, two kinds go back to
+   * being unrecorded (null): a fixed payment's charge still to come, so it
+   * follows the price, and one whose amount was only a guess.
    */
   async setPaid(
     userId: string,
@@ -155,11 +173,27 @@ export class BillService {
     if (!bill) throw new ServiceError(404, 'Bill not found');
     const subscription = await this.#subscriptions.find(userId, bill.payment_id);
     const toCome = bill.due_date >= formatDateOnly(new Date());
-    if (!paid && toCome && subscription && !isVariable(subscription)) {
+    if (!paid && subscription && (isVariable(subscription) ? !bill.amount_confirmed : toCome)) {
       await this.#bills.delete(userId, id);
-      return { bill: null, subscription };
+      const synced = await this.#syncAmount(userId, subscription);
+      this.#onChange(userId);
+      return { bill: null, subscription: synced };
     }
+    this.#onChange(userId);
     return { bill, subscription };
+  }
+
+  /** Corrects or confirms what a posted bill came to. */
+  async setAmount(userId: string, id: string, raw: unknown): Promise<PostedBill> {
+    const { amount } = amountInput.parse(raw);
+    const existing = await this.#bills.find(userId, id);
+    const subscription = existing && (await this.#subscriptions.find(userId, existing.payment_id));
+    if (!existing || !subscription) throw new ServiceError(404, 'Bill not found');
+    if (!isVariable(subscription)) throw new ServiceError(400, 'id: only a posted bill can be corrected');
+    const bill = await this.#bills.upsert(userId, subscription.id, existing.due_date, amount);
+    const synced = await this.#syncAmount(userId, subscription);
+    this.#onChange(userId);
+    return { bill, subscription: synced };
   }
 
   /**
@@ -170,7 +204,9 @@ export class BillService {
     const bill = await this.#bills.delete(userId, id);
     if (!bill) throw new ServiceError(404, 'Bill not found');
     const subscription = await this.#subscriptions.find(userId, bill.payment_id);
-    return subscription && isVariable(subscription) ? this.#syncAmount(userId, subscription) : subscription;
+    const synced = subscription && (await this.#syncAmount(userId, subscription));
+    this.#onChange(userId);
+    return synced;
   }
 
   /**
@@ -292,6 +328,7 @@ export class BillService {
   }
 
   async #syncAmount(userId: string, subscription: Subscription): Promise<Subscription> {
+    if (!isVariable(subscription)) return subscription;
     const latest = await this.#bills.latest(userId, subscription.id);
     if (!latest || latest.amount === subscription.amount) return subscription;
     return (await this.#subscriptions.setAmount(userId, subscription.id, latest.amount)) ?? subscription;

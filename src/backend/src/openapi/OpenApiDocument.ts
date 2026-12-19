@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { billInput, paidInput, payInput } from '../services/BillService.ts';
+import { amountInput, billInput, paidInput, payInput } from '../services/BillService.ts';
 import { paymentSourceInput } from '../services/PaymentSourceService.ts';
 import { subscriptionCreate, subscriptionInput } from '../services/SubscriptionService.ts';
 
@@ -70,6 +70,7 @@ export class OpenApiDocument {
           BillInput: this.#schema(billInput.zod),
           PayInput: this.#schema(payInput.zod),
           PaidInput: this.#schema(paidInput.zod),
+          AmountInput: this.#schema(amountInput.zod),
           Bill: {
             type: 'object',
             properties: {
@@ -78,6 +79,10 @@ export class OpenApiDocument {
               due_date: { type: 'string', example: '2027-01-09' },
               amount: { type: 'number', description: 'Billing currency of the payment' },
               paid: { type: 'boolean', description: 'false: the user still has to pay it' },
+              amount_confirmed: {
+                type: 'boolean',
+                description: "false: ticked in Google Tasks before its bill came in, so amount is the last bill's",
+              },
             },
           },
           PaymentSourceInput: this.#schema(paymentSourceInput.zod),
@@ -247,6 +252,14 @@ export class OpenApiDocument {
               }),
               ...ERRORS,
             },
+          },
+        },
+        '/api/bills/{id}/amount': {
+          put: {
+            summary: 'Correct or confirm the amount of a posted bill',
+            parameters: [ID_PARAM],
+            requestBody: this.#jsonBody({ $ref: '#/components/schemas/AmountInput' }),
+            responses: { '200': this.#ok('The bill and its payment', this.#billAndPayment()), ...ERRORS },
           },
         },
         '/api/payment-sources': {
