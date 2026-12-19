@@ -27,8 +27,7 @@ interface Charge {
   date: Date;
   /** In the payment's own currency */
   amount: number;
-  variable: boolean;
-  /** A bill that varies and isn't posted yet: the amount is its last bill's. */
+  /** A bill that varies: the amount is its last bill's. */
   estimated: boolean;
 }
 
@@ -88,14 +87,11 @@ export default function Overview() {
     return entries;
   }, [running, monthlyNative, rates]);
 
-  // Each charge in the next 30 days. A variable bill uses its posted
-  // bill, else its last bill (an estimate).
+  // Each charge in the next 30 days. A variable bill shows its last bill (an
+  // estimate) until the charge's own bill is posted, which takes it off the list.
   const charges = useMemo<Charge[]>(
     () =>
-      dueCharges(recurringPayments, (payment) => billsByPayment.get(payment.id) ?? [], 30, today).map((charge) => ({
-        ...charge,
-        variable: isVariable(charge.payment),
-      })),
+      dueCharges(recurringPayments, (payment) => billsByPayment.get(payment.id) ?? [], 30, today),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [recurringPayments, billsByPayment],
   );
@@ -520,10 +516,10 @@ interface AgendaRowProps {
 
 /** One upcoming charge. An estimated amount is a button that opens the bill form. */
 function AgendaRow({ charge, amount, billed, isToday, open, onToggle }: AgendaRowProps) {
-  const { payment, date, estimated, variable } = charge;
+  const { payment, date, estimated } = charge;
   const details = [
     payment.frequency === 'monthly' ? null : FREQUENCY_LABEL[payment.frequency].toLowerCase(),
-    estimated ? 'last bill' : variable ? 'posted' : null,
+    estimated ? 'last bill' : null,
   ].filter(Boolean);
   const amountClass = 'shrink-0 font-mono tnum font-medium text-[15.5px] text-right sm:min-w-[104px]';
 

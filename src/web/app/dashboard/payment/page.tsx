@@ -25,7 +25,13 @@ const cardHeading = 'font-display font-extrabold text-xl tracking-tight';
 const dateLabel = 'text-[13px] font-semibold text-muted';
 
 const formatDay = (date: Date) =>
-  date.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  date.toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    // A yearly bill paid ahead can be years away.
+    year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+  });
 
 function PaymentPage() {
   const params = useSearchParams();
@@ -131,9 +137,7 @@ function PaymentPage() {
               {next ? `${next.estimated ? '~' : ''}${formatMoney(next.amount, payment.currency)}` : '—'}
             </dd>
             {!next && <dd className="text-xs text-muted mt-0.5">{ended ? 'it has ended' : 'it ends first'}</dd>}
-            {variable && next && (
-              <dd className="text-xs text-muted mt-0.5">{next.estimated ? 'estimate from your last bill' : 'posted'}</dd>
-            )}
+            {next?.estimated && <dd className="text-xs text-muted mt-0.5">estimate from your last bill</dd>}
           </div>
         </dl>
       </header>
@@ -146,7 +150,7 @@ function PaymentPage() {
                 Post a bill
               </h2>
               <p className="text-sm text-ink-soft mt-1 mb-4">
-                Got the bill? It replaces the estimate, even when dated before the charge.
+                Got the bill? Once posted, that charge is off your upcoming list.
               </p>
               <PostBillForm key={history.length} payment={payment} idPrefix="post-bill" />
             </section>

@@ -108,7 +108,7 @@ export class OpenApiDocument {
                     amount_type: { type: 'string', enum: ['fixed', 'variable'] },
                     estimated: {
                       type: 'boolean',
-                      description: 'A variable bill with no bill posted for this charge: amount is its last bill',
+                      description: 'A variable bill: amount is its last bill. A charge whose bill is posted is not listed',
                     },
                   },
                 },

@@ -83,7 +83,7 @@ export class McpServerFactory {
       {
         title: 'Upcoming charges',
         description:
-          "List every charge due in the next N days (default 30), in date order, with the amount in its billing currency and converted to the user's display currency. Use this for 'what is due next' or 'what do I pay this week'. estimated: true marks a variable bill with no bill posted for that charge yet; its amount is the last bill.",
+          "List every charge due in the next N days (default 30), in date order, with the amount in its billing currency and converted to the user's display currency. Use this for 'what is due next' or 'what do I pay this week'. estimated: true marks a variable bill; its amount is the last bill. A charge whose bill is already posted is dealt with and not listed; see list_bills for those.",
         inputSchema: {
           days: z.number().int().min(1).max(365).optional().describe('Window in days, default 30'),
         },

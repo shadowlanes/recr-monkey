@@ -74,7 +74,7 @@ export interface UpcomingResult {
     category: string | null;
     kind: PaymentKind;
     amount_type: AmountType;
-    /** True for a variable bill with no bill posted for this charge: amount is its last bill. */
+    /** True for a variable bill: amount is its last bill. Once a charge's bill is posted, it is no longer listed. */
     estimated: boolean;
   }>;
 }
@@ -198,7 +198,7 @@ export class SubscriptionService {
     }
   }
 
-  /** Every charge due in the next `days` days, in date order. */
+  /** Every charge due in the next `days` days, in date order, leaving out those whose bill is posted. */
   async upcoming(userId: string, days: number = DEFAULT_WINDOW_DAYS): Promise<UpcomingResult> {
     const window = Math.min(
       MAX_WINDOW_DAYS,

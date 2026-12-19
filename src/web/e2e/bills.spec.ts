@@ -150,10 +150,9 @@ test.describe('bills', () => {
     await expect(panel).toBeHidden();
     await expect(page.getByRole('status')).toContainText('Bill posted for 9 Mar');
 
-    // The posted amount replaces the estimate...
-    const row = comingUpRow(page, 'Gas');
-    await expect(row).toContainText('posted AED 95 ₹1,900');
-    await expect(page.getByRole('button', { name: 'Post a bill for Gas' })).toHaveCount(0);
+    // Posted means dealt with: the charge leaves the list and its total...
+    await expect(comingUpRow(page, 'Gas')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Monthly spend' })).toContainText('Next 30 days · 2 charges₹30,000');
 
     // ...and the year: AED 315 posted + 9 × AED 105 = AED 1,260 → ₹2,100 a month.
     await expect(page.getByRole('region', { name: 'Monthly spend' })).toContainText('₹32,100a month');
@@ -190,6 +189,33 @@ test.describe('bills', () => {
     await gotoDashboard(page, `/dashboard/payment?id=${ista.id}`);
     await expect(page.locator('dl > div').filter({ hasText: /^Next charge/ })).toContainText('25 Mar');
     await expect(page.getByRole('region', { name: 'Post a bill' }).getByLabel('Due on')).toHaveValue('2027-03-25');
+  });
+
+  test('a yearly bill paid years ahead is not pending, and charts by year', async ({ page, user }) => {
+    const vpn = await user.addPayment({
+      name: 'VPN',
+      amount: 60,
+      currency: 'USD',
+      frequency: 'yearly',
+      start_date: '2027-02-20',
+      category: 'Tech',
+      kind: 'bill',
+      amount_type: 'variable',
+    });
+    await user.postBill({ payment_id: vpn.id, amount: 70, due_date: '2028-02-20' });
+    await gotoDashboard(page);
+    await expect(page.getByText('No charges in the next 30 days.')).toBeVisible();
+
+    await gotoDashboard(page, '/dashboard/subscriptions');
+    await expect(page.getByRole('row').filter({ hasText: 'VPN' })).toContainText('20 Feb 2029');
+
+    await page.getByRole('link', { name: 'VPN' }).click();
+    await expect(page.locator('dl > div').filter({ hasText: /^Next charge/ })).toContainText('20 Feb, 2029');
+    const stats = page.getByRole('region', { name: '2024 to 2028' });
+    await expect(stats.getByRole('img')).toHaveAccessibleName('2 years with bills, from $60 to $70');
+    await expect(stats).toContainText('Average a year$65');
+    await expect(stats).toContainText('5-year total$130');
+    await expect(page.getByRole('region', { name: 'Post a bill' }).getByLabel('Due on')).toHaveValue('2029-02-20');
   });
 
   test("a bill's page shows its numbers and every bill, and posts too", async ({ page, user }) => {
@@ -277,7 +303,8 @@ test.describe('bills', () => {
     await expect(page).toHaveURL(/\/dashboard\/payment\?id=/);
     await expect(page.getByRole('heading', { name: 'Brothers Gas', level: 1 })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Post a bill' })).toBeVisible();
-    await expect(page.getByRole('status')).toContainText('Added Brothers Gas');
+    // By its text: Next's dev "Rendering…" badge is a status too.
+    await expect(page.getByRole('status').filter({ hasText: 'Added Brothers Gas' })).toBeVisible();
 
     await page.getByRole('link', { name: 'Overview' }).last().click();
     await expect(comingUpRow(page, 'Brothers Gas')).toContainText('last bill AED 116');
