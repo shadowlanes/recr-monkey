@@ -39,4 +39,20 @@ test.describe('smoke', () => {
     await expect(page).toHaveTitle('Payment · recr');
     expect(consoleErrors).toEqual([]);
   });
+
+  for (const [link, path, title] of [
+    ['Privacy', '/privacy', 'Privacy policy'],
+    ['Terms', '/terms', 'Terms of service'],
+  ] as const) {
+    test(`${path} is linked from the landing page and needs no sign-in`, async ({ page, request, consoleErrors }) => {
+      await page.goto('/');
+      await page.getByRole('link', { name: link }).click();
+      await expect(page).toHaveURL(path);
+      await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+      await expect(page).toHaveTitle(`${title} · recr`);
+      expect(consoleErrors).toEqual([]);
+      // Google reads it without running scripts.
+      expect(await (await request.get(path)).text()).toContain('Last updated');
+    });
+  }
 });
