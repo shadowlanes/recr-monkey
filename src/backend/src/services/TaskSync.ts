@@ -146,10 +146,17 @@ export class TaskSync {
       }
     }
 
-    const known = new Set(rows.map((row) => this.#key(row.payment_id, row.charge_date)));
+    const known = new Map(rows.map((row) => [this.#key(row.payment_id, row.charge_date), row]));
+    const inList = new Set(tasks.filter((task) => !task.deleted).map((task) => task.id));
     const taken = new Set(rows.map((row) => row.task_id));
+    // Soonest first, so a new task goes right after the one due before it.
+    let previous: string | undefined;
     for (const [key, charge] of open) {
-      if (known.has(key)) continue;
+      const row = known.get(key);
+      if (row) {
+        if (row.state !== 'dismissed' && inList.has(row.task_id)) previous = row.task_id;
+        continue;
+      }
       const chargeDate = key.slice(-10);
       const due_date = formatDateOnly(charge.date);
       const told = { ...this.#describe(charge, chargeDate), date: this.#taskDate(charge.date) };
@@ -159,7 +166,8 @@ export class TaskSync {
         (task) => !task.deleted && task.status !== 'completed' && !taken.has(task.id) && task.notes?.includes(link),
       );
       if (left) await google.updateTask(listId, left.id, told);
-      const task = left ?? (await google.createTask(listId, told));
+      const task = left ?? (await google.createTask(listId, told, previous));
+      previous = task.id;
       await this.#repository.addTask(userId, {
         payment_id: charge.payment.id,
         charge_date: chargeDate,

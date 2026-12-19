@@ -52,7 +52,8 @@ export interface TasksApi {
   findOrCreateList(title: string): Promise<string>;
   /** Every task, ticked and deleted ones too. */
   listTasks(listId: string): Promise<GoogleTask[]>;
-  createTask(listId: string, fields: TaskFields): Promise<GoogleTask>;
+  /** Google puts it on top of the list, or right after the task `after`. */
+  createTask(listId: string, fields: TaskFields, after?: string): Promise<GoogleTask>;
   updateTask(listId: string, taskId: string, fields: TaskFields): Promise<void>;
   deleteTask(listId: string, taskId: string): Promise<void>;
 }
@@ -135,7 +136,8 @@ export class GoogleTasksClient {
           showHidden: 'true',
           showDeleted: 'true',
         }),
-      createTask: (listId, fields) => call('POST', tasksPath(listId), this.#body(fields)),
+      createTask: (listId, fields, after) =>
+        call('POST', `${tasksPath(listId)}${after ? `?${new URLSearchParams({ previous: after })}` : ''}`, this.#body(fields)),
       updateTask: (listId, taskId, fields) => call('PATCH', tasksPath(listId, taskId), this.#body(fields)),
       deleteTask: (listId, taskId) => call('DELETE', tasksPath(listId, taskId)),
     };

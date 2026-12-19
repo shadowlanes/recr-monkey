@@ -18,11 +18,12 @@ export class FakeTasks implements TasksApi {
     return this.#list(listId).tasks.map((task) => ({ ...task }));
   }
 
-  async createTask(listId: string, fields: TaskFields) {
+  async createTask(listId: string, fields: TaskFields, after?: string) {
     this.writes.push('create');
     const id = `task-${this.#nextId++}`;
     const task = { id, status: 'needsAction' as const, webViewLink: `https://tasks.test/${id}`, ...fields };
-    this.#list(listId).tasks.push(task);
+    const tasks = this.#list(listId).tasks;
+    tasks.splice(tasks.findIndex((other) => other.id === after) + 1, 0, task);
     return task;
   }
 

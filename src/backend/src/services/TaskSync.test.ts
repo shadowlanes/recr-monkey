@@ -59,6 +59,24 @@ describe('TaskSync', () => {
   afterEach(() => mock.timers.reset());
 
   describe('what becomes a task', () => {
+    it('lists them soonest first, later additions too', async () => {
+      const titles = () => google.shown.map(([title]) => title);
+      await addRent();
+      await addDewa();
+      await sync();
+      assert.deepEqual(titles(), ['Pay DEWA, due 17 Feb', 'Pay Rent, due 20 Feb']);
+
+      await add({ name: 'Gym', amount: 90, frequency: 'yearly', start_date: '2027-02-18' });
+      await add({ name: 'Visa', amount: 3000, frequency: 'yearly', start_date: '2027-02-11' });
+      await sync();
+      assert.deepEqual(titles(), [
+        'Pay Visa, due 11 Feb',
+        'Pay DEWA, due 17 Feb',
+        'Pay Gym, due 18 Feb',
+        'Pay Rent, due 20 Feb',
+      ]);
+    });
+
     it('only what the user pays, due in 30 days, dated two days ahead', async () => {
       const rent = await addRent();
       await addDewa();

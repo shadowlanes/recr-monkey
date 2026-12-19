@@ -109,7 +109,7 @@ export default function GoogleTasks() {
       <p className="text-xs text-muted mt-2.5">
         {connection
           ? 'Changes you make here reach Google right away. Ticked tasks are picked up when you open recr, and every 6 hours. Disconnecting removes the open recr tasks from Google.'
-          : 'Google asks for access to all your tasks, as it has no smaller permission. recr only uses its own list, “recr”.'}
+          : 'If Google shows a box for your tasks, tick it. It covers all of them, as there is no smaller permission, but recr only uses its own list, “recr”.'}
       </p>
     </section>
   );
