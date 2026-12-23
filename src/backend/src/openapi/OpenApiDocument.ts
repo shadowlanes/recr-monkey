@@ -177,7 +177,7 @@ export class OpenApiDocument {
             responses: { '200': this.#ok('Subscriptions', this.#arrayOf('Subscription')), '401': ERRORS['401'] },
           },
           post: {
-            summary: 'Add a subscription (start_date defaults to 1 January this year; today for a variable bill)',
+            summary: 'Add a subscription (start_date defaults to 1 January this year, today for a variable bill; autopay to false)',
             requestBody: this.#jsonBody({ $ref: '#/components/schemas/SubscriptionCreate' }),
             responses: { '200': this.#ok('Created, as a one-item array', this.#arrayOf('Subscription')), ...ERRORS },
           },

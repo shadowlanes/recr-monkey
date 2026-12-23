@@ -23,7 +23,8 @@ export interface PaymentInput {
   end_date?: string | null;
   kind?: 'subscription' | 'bill' | 'transfer';
   amount_type?: 'fixed' | 'variable';
-  // Left out: a subscription is on autopay, the rest is paid by hand.
+  // Left out: here a subscription is on autopay, the rest is paid by hand (the
+  // app itself defaults to by hand for all).
   autopay?: boolean;
 }
 
@@ -65,6 +66,7 @@ export class TestUser {
     const [row] = await this.call<{ id: string }[]>('POST', '/api/recurring-payments', {
       category: null,
       payment_source_id: null,
+      autopay: (input.kind ?? 'subscription') === 'subscription',
       ...input,
     });
     return row;

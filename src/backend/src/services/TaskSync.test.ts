@@ -80,7 +80,7 @@ describe('TaskSync', () => {
     it('only what the user pays, due in 30 days, dated two days ahead', async () => {
       const rent = await addRent();
       await addDewa();
-      await add({ name: 'Spotify', amount: 10, kind: 'subscription', start_date: '2027-02-15' });
+      await add({ name: 'Spotify', amount: 10, kind: 'subscription', autopay: true, start_date: '2027-02-15' });
       await add({ name: 'Tax', amount: 900, frequency: 'yearly', start_date: '2027-03-13' });
       await add({ name: 'Visa', amount: 3000, kind: 'transfer', start_date: '2027-02-11' });
       assert.equal(await sync(), false);

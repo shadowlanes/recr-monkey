@@ -163,7 +163,7 @@ export class SubscriptionService {
       ...input,
       start_date,
       end_date: input.end_date ?? null,
-      autopay: input.autopay ?? input.kind === 'subscription',
+      autopay: input.autopay ?? false,
       pay_since: formatDateOnly(now),
     });
     await this.#assertOwnsSource(userId, fields.payment_source_id);

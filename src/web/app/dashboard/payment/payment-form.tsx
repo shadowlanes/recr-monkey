@@ -70,7 +70,7 @@ function emptyForm(): FormState {
     startDate: '',
     kind: 'subscription',
     amountType: 'fixed',
-    autopay: true,
+    autopay: false,
   };
 }
 
@@ -168,8 +168,6 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
   // True once the category was chosen by hand (or already set on an edited
   // payment); until then, typing a name auto-fills it.
   const [categoryTouched, setCategoryTouched] = useState(Boolean(payment?.category));
-  // Until it is answered, who pays follows the kind.
-  const [payerTouched, setPayerTouched] = useState(editing);
   const [addingSource, setAddingSource] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -200,7 +198,6 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
     set({
       kind,
       ...(kind === 'bill' && !categoryTouched && form.category === DEFAULT_CATEGORY ? { category: 'Utilities' } : {}),
-      ...(payerTouched ? {} : { autopay: kind === 'subscription' }),
     });
     onKindChange?.(kind);
   };
@@ -411,10 +408,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
             : payer,
         )}
         value={form.autopay ? 'auto' : 'me'}
-        onChange={(payer) => {
-          setPayerTouched(true);
-          set({ autopay: payer === 'auto' });
-        }}
+        onChange={(payer) => set({ autopay: payer === 'auto' })}
       />
 
       {!isTransfer && (

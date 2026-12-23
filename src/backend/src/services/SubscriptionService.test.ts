@@ -544,12 +544,12 @@ describe('SubscriptionService', () => {
     });
     afterEach(() => mock.timers.reset());
 
-    it('puts a subscription on autopay and leaves the rest to the user, unless told', async () => {
-      assert.equal((await service.create(USER, netflix, 'web')).autopay, true);
+    it('leaves every kind for the user to pay, unless told', async () => {
+      assert.equal((await service.create(USER, netflix, 'web')).autopay, false);
       assert.equal((await service.create(USER, rent, 'web')).autopay, false);
       assert.equal((await service.create(USER, card, 'web')).autopay, false);
       assert.equal((await service.create(USER, { ...rent, autopay: true }, 'web')).autopay, true);
-      assert.equal((await service.create(USER, { ...netflix, autopay: false }, 'web')).pay_since, '2027-02-10');
+      assert.equal((await service.create(USER, netflix, 'web')).pay_since, '2027-02-10');
     });
 
     it('a transfer varies like a bill and has no category', async () => {
@@ -559,7 +559,7 @@ describe('SubscriptionService', () => {
     });
 
     it('leaves transfers out of every spend number, but not out of what is due', async () => {
-      await service.create(USER, netflix, 'web');
+      await service.create(USER, { ...netflix, autopay: true }, 'web');
       const before = await service.summary(USER);
       await service.create(USER, card, 'web');
       const after = await service.summary(USER);

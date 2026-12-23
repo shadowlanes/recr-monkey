@@ -68,8 +68,8 @@ bill: today, as its amount is its latest bill).
 
 ### Who pays, and transfers
 
-`autopay` says who makes a payment: the provider charges it (default for
-subscriptions) or the user pays it by hand (default for bills and transfers).
+`autopay` says who makes a payment: the provider charges it, or the
+user pays it by hand (the default for every kind).
 A charge made by hand stays due, then **late**, until it is marked paid
 (`BillService.pay`; `setPaid` undoes it). Autopay is never late: its charges
 are always `paid`, and switching to it settles what was open. `pay_since` (the
