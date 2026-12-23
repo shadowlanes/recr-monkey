@@ -3,7 +3,7 @@
 // To add a logo: drop a square file in `public/logos/` and add a line here.
 // - SVG (preferred): shown with a margin on a white tile. Most are from Simple
 //   Icons (CC0), filled with each brand's color; Cricbuzz, DEWA, du,
-//   Emirates Post and Splitwise are made from the brands' own logos.
+//   Emirates Post, Splitwise and TorBox are made from the brands' own logos.
 // - PNG: fills the whole tile, so it needs its own background (128px is
 //   plenty). LIC, whose emblem (licindia.in) is too small to trace, ista,
 //   whose wordmark would be unreadable inside a margin, Brothers Gas,
@@ -59,6 +59,7 @@ export const BRAND_LOGOS: Record<string, string[]> = {
   'splitwise.svg': ['Splitwise'],
   'spotify.svg': ['Spotify'],
   'strava.svg': ['Strava'],
+  'torbox.svg': ['TorBox'],
   'uber.svg': ['Uber'],
   'vodafone.svg': ['Vodafone'],
   'youtube.svg': ['YouTube'],
@@ -82,7 +83,7 @@ export function brandLogo(name: string): string | null {
   return best && `/logos/${best.file}`;
 }
 
-/** The letter shown in place of a logo. */
+/** The letter shown when a name has neither a logo nor a drawn icon (`glyphs.ts`). */
 export function brandInitial(name: string): string {
   return (name.match(/[\p{L}\p{N}]/u)?.[0] ?? '?').toUpperCase();
 }
