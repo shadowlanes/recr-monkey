@@ -271,11 +271,11 @@ test.describe('adding', () => {
     });
   });
 
-  test('who pays follows the kind until it is picked', async ({ page, user }) => {
+  test('the user pays unless autopay is picked, whatever the kind', async ({ page, user }) => {
     await gotoDashboard(page);
     await headerAdd(page).click();
     const subscription = newPaymentForm(page);
-    await expect(subscription.getByRole('radio', { name: /^Autopay/ })).toBeChecked();
+    await expect(subscription.getByRole('radio', { name: /^I pay it/ })).toBeChecked();
     await subscription.getByRole('radio', { name: 'Bill' }).click();
     const bill = newPaymentForm(page, 'bill');
     await expect(bill.getByRole('radio', { name: /^I pay it/ })).toBeChecked();
@@ -331,7 +331,7 @@ test.describe('over MCP', () => {
     await call('add_subscription', {
       name: 'Visa card', amount: 3000, currency: 'INR', frequency: 'monthly', start_date: due, kind: 'transfer',
     });
-    await call('add_subscription', { name: 'Netflix', amount: 649, currency: 'INR', frequency: 'monthly', start_date: due });
+    await call('add_subscription', { name: 'Netflix', amount: 649, currency: 'INR', frequency: 'monthly', start_date: due, autopay: true });
     const rows = await user.payments();
     const visa = rows.find((row) => row.name === 'Visa card')!;
     const netflix = rows.find((row) => row.name === 'Netflix')!;
