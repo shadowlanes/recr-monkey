@@ -15,6 +15,7 @@ describe('brandLogo', () => {
     ['Splitwise Pro', 'splitwise.svg'],
     ['DEWA', 'dewa.svg'],
     ['du', 'du.svg'],
+    ['Torbox', 'torbox.svg'],
     ['Emirates Post PO Box', 'emiratespost.svg'],
   ])('finds the brand in %s', (name, file) => {
     expect(brandLogo(name)).toBe(`/logos/${file}`);
