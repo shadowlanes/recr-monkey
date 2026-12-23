@@ -30,6 +30,9 @@
   --blob-2: #fddcc7;
   --blob-3: #fcebb0;
 
+  /* Landing: the days still to come on the month loop */
+  --loop-track: #c9bdfb;
+
   /* Heads-up note card */
   --note: #fcebb0;
   --note-ink: #4d3a00;

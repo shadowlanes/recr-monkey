@@ -32,11 +32,13 @@ function GoogleIcon() {
 interface AuthFormProps {
   /** Stay on the current page after signing in instead of opening the dashboard */
   stayOnPage?: boolean;
+  /** Open on creating an account instead of signing in */
+  startWithSignUp?: boolean;
 }
 
-export default function AuthForm({ stayOnPage = false }: AuthFormProps) {
+export default function AuthForm({ stayOnPage = false, startWithSignUp = false }: AuthFormProps) {
   const [isLoading, setIsLoading] = useState(false);
-  const [isSignUp, setIsSignUp] = useState(false);
+  const [isSignUp, setIsSignUp] = useState(startWithSignUp);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
