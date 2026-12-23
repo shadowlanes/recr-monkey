@@ -4,8 +4,15 @@ import { seedPortfolio } from './seed';
 test.describe('smoke', () => {
   test('landing page has its title and no console errors', async ({ page, consoleErrors }) => {
     await page.goto('/');
-    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
     await expect(page).toHaveTitle(/recr/);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('/sign-in has its title and no console errors', async ({ page, consoleErrors }) => {
+    await page.goto('/sign-in');
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await expect(page).toHaveTitle('Sign in · recr');
     expect(consoleErrors).toEqual([]);
   });
 

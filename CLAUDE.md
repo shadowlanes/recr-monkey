@@ -223,8 +223,14 @@ members; avoid free functions and static methods. The one exception is
 - `layout.tsx` — root: fonts (Bricolage Grotesque = display, DM Sans = body,
   DM Mono = money/dates; DM Mono has no bold, so money uses `font-medium`) +
   AuthProvider.
-- `page.tsx` — public landing + auth card; redirects signed-in users to
-  /dashboard.
+- `page.tsx` — public landing page; redirects signed-in users to /dashboard. Its
+  parts are in `landing/`: `month-loop.tsx` (the logo's loop as a month),
+  `charge-story.tsx` (nine sample charges rearranged as you scroll; positions
+  in `story-layout.ts`), `tools-demo.tsx`, the sample data in `sample.ts`
+  (fixed rates, never live) and the motion CSS in `landing.module.css`. All
+  motion is off under `prefers-reduced-motion`.
+- `sign-in/page.tsx` — the auth card; `/sign-in?new` opens on creating an
+  account.
 - `privacy/`, `terms/` — public, static; Google's consent screen links to them.
   The privacy policy describes what the app really stores and shares: update it
   (and its date) whenever that changes.
