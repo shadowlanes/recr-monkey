@@ -9,6 +9,10 @@ import type {
   Subscription,
   SubscriptionFields,
 } from '../../domain/types.ts';
+import { ServiceError } from '../ServiceError.ts';
+
+export const expectServiceError = (status: number, pattern: RegExp) => (error: unknown) =>
+  error instanceof ServiceError && error.status === status && pattern.test(error.message);
 
 /** recurring_payments */
 export class MemorySubscriptions {
@@ -38,10 +42,10 @@ export class MemorySubscriptions {
   }
 
   async update(userId: string, id: string, fields: SubscriptionFields) {
-    const row = await this.find(userId, id);
-    if (!row) return null;
-    Object.assign(row, fields);
-    return row;
+    const index = this.rows.findIndex((row) => row.user_id === userId && row.id === id);
+    if (index < 0) return null;
+    this.rows[index] = { ...this.rows[index], ...fields };
+    return this.rows[index];
   }
 
   async setAmount(userId: string, id: string, amount: number) {
@@ -72,7 +76,9 @@ export class MemorySubscriptions {
 
 /** charges */
 export class MemoryCharges {
-  readonly rows: Charge[] = [];
+  rows: Charge[] = [];
+  /** Past their payment's end date. */
+  hidden: Charge[] = [];
   #nextId = 1;
 
   async list(userId: string, filter: ChargeFilter = {}) {
@@ -131,7 +137,18 @@ export class MemoryCharges {
     for (const row of await this.list(userId, { paymentId })) row.paid = true;
   }
 
+  async setEnd(_userId: string, paymentId: string, endDate: string) {
+    const all = [...this.rows, ...this.hidden];
+    const ended = (row: Charge) => (row.payment_id === paymentId ? row.due_date >= endDate : this.hidden.includes(row));
+    [this.rows, this.hidden] = [all.filter((row) => !ended(row)), all.filter(ended)];
+  }
+
+  async dropEnded(_userId: string, paymentId: string) {
+    this.hidden = this.hidden.filter((row) => row.payment_id !== paymentId);
+  }
+
   async clear(userId: string, paymentId: string, before: string, from: string) {
+    await this.dropEnded(userId, paymentId);
     const cleared = (await this.list(userId, { paymentId })).filter(
       (row) => row.due_date < before || row.due_date >= from,
     );
@@ -205,10 +222,10 @@ export class MemoryGoogleTasks {
     const connection = await this.find(userId);
     if (connection?.status !== 'connected' || this.locked) return null;
     this.locked = true;
-    return connection;
+    return { ...connection, lock: 'now' };
   }
 
-  async unlock(_userId: string, synced: boolean) {
+  async unlock(_userId: string, _lock: string, synced: boolean) {
     this.locked = false;
     if (synced && this.connection) this.connection.last_synced_at = new Date().toISOString();
   }

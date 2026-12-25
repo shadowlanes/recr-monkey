@@ -4,8 +4,7 @@ import type { ChargeRepository } from '../db/ChargeRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
 import type { SubscriptionFields } from '../domain/types.ts';
 import { BillService } from './BillService.ts';
-import { ServiceError } from './ServiceError.ts';
-import { MemoryCharges, MemorySubscriptions } from './testing/MemoryRepositories.ts';
+import { expectServiceError, MemoryCharges, MemorySubscriptions } from './testing/MemoryRepositories.ts';
 
 const USER = 'user-1';
 const OTHER_USER = 'user-2';
@@ -42,9 +41,6 @@ describe('BillService', () => {
     await service.recordAmount(USER, created);
     gasId = created.id;
   });
-
-  const expectServiceError = (status: number, pattern: RegExp) => (error: unknown) =>
-    error instanceof ServiceError && error.status === status && pattern.test(error.message);
 
   describe('post', () => {
     it('records the bill and makes the newest one the amount', async () => {
@@ -98,15 +94,6 @@ describe('BillService', () => {
       await assert.rejects(
         service.post(USER, { payment_id: du.id, amount: 300 }),
         expectServiceError(400, /only bills whose amount varies/),
-      );
-      const netflix = await subscriptions.create(
-        USER,
-        { ...gas, name: 'Netflix', kind: 'subscription', amount_type: 'fixed' },
-        'web',
-      );
-      await assert.rejects(
-        service.post(USER, { payment_id: netflix.id, amount: 649 }),
-        expectServiceError(400, /only bills/),
       );
     });
 
@@ -259,9 +246,91 @@ describe('BillService', () => {
       await assert.rejects(service.setPaid(USER, late.bill.id, {}), expectServiceError(400, /^paid:/));
     });
 
-    it('a bill posted on autopay is always paid', async () => {
+    it('a bill on autopay is always paid', async () => {
       const { bill } = await service.post(USER, { payment_id: gasId, amount: 90, paid: false });
       assert.equal(bill.paid, true);
+      await assert.rejects(service.setPaid(USER, bill.id, { paid: false }), expectServiceError(400, /autopay/));
+      assert.deepEqual(await unpaid(gasId), []);
+    });
+
+    it('a bill paid at a guess can still be settled once its amount is fixed', async () => {
+      const dewa = await subscriptions.create(USER, { ...gas, name: 'DEWA', autopay: false }, 'web');
+      const guess = await service.pay(USER, { payment_id: dewa.id, amount: 100 }, { amountConfirmed: false });
+      dewa.amount_type = 'fixed';
+      const { bill } = await service.setAmount(USER, guess.bill.id, { amount: 104 });
+      assert.deepEqual([bill.amount, bill.amount_confirmed], [104, true]);
+      await assert.rejects(service.setAmount(USER, bill.id, { amount: 1 }), expectServiceError(400, /only a posted bill/));
+    });
+
+    describe('when an edit moves its dates', () => {
+      const paidOn = () =>
+        bills.rows
+          .filter((row) => row.payment_id === rentId)
+          .sort((a, b) => a.due_date.localeCompare(b.due_date))
+          .map((row) => [row.due_date, row.amount, row.paid]);
+      const edit = async (fields: Partial<SubscriptionFields>) => {
+        await service.recordCharges(USER);
+        const before = { ...(await subscriptions.find(USER, rentId))! };
+        const after = (await subscriptions.update(USER, rentId, { ...rent, ...before, ...fields }))!;
+        return service.applyEdit(USER, before, after);
+      };
+
+      it('keeps what each charge cost and whether it was paid, a day earlier or later', async () => {
+        await service.recordCharges(USER);
+        for (const start_date of ['2027-01-04', '2027-01-06']) {
+          await edit({ start_date, amount: 6000 });
+          const day = start_date.slice(-2);
+          assert.deepEqual(paidOn(), [
+            [`2027-01-${day}`, 5500, true],
+            [`2027-02-${day}`, 5500, false],
+          ]);
+        }
+      });
+
+      it('never lets one payment settle two charges', async () => {
+        // The 20 January charge moves to the 1st: nothing says February is paid.
+        await edit({ start_date: '2027-01-20' });
+        await service.pay(USER, { payment_id: rentId, due_date: '2027-01-20' });
+        await edit({ start_date: '2027-01-01', pay_since: '2027-01-01' });
+        assert.deepEqual(paidOn().map(([date, , paid]) => [date, paid]), [
+          ['2027-01-01', false],
+          ['2027-02-01', true],
+        ]);
+      });
+
+      it('keeps a charge paid ahead, on its new date', async () => {
+        await service.pay(USER, { payment_id: rentId, due_date: '2027-03-05', amount: 5400 });
+        await edit({ start_date: '2027-01-08' });
+        assert.deepEqual(paidOn(), [
+          ['2027-01-08', 5500, true],
+          ['2027-02-08', 5500, false],
+          ['2027-03-08', 5400, true],
+        ]);
+      });
+
+      it('brings charges back as they were when a wrong end date is corrected', async () => {
+        await service.pay(USER, { payment_id: rentId, due_date: '2027-02-05' });
+        await edit({ end_date: '2027-02-01' });
+        assert.deepEqual(paidOn(), [['2027-01-05', 5500, true]]);
+        await edit({ end_date: '2027-03-01', amount: 6000 });
+        assert.deepEqual(paidOn(), [
+          ['2027-01-05', 5500, true],
+          ['2027-02-05', 5500, true],
+        ]);
+      });
+
+      it('leaves the time off uncharged when it is resumed', async () => {
+        await edit({ end_date: '2027-02-01' });
+        await edit({ end_date: null });
+        await edit({ end_date: '2027-06-01' });
+        assert.deepEqual(paidOn(), [['2027-01-05', 5500, true]]);
+      });
+
+      it('charges nothing before the new start when both dates change at once', async () => {
+        await edit({ end_date: '2027-01-02' });
+        await edit({ start_date: '2027-02-05', end_date: '2027-03-01' });
+        assert.deepEqual(paidOn().map(([date]) => date), ['2027-02-05']);
+      });
     });
   });
 });

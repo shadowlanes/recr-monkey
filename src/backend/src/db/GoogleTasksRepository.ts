@@ -2,7 +2,10 @@ import type pg from 'pg';
 import type { ChargeTask, ChargeTaskFields, GoogleConnection } from '../domain/types.ts';
 
 const CONNECTION = 'user_id, account_id, email, refresh_token, list_id, status, last_synced_at';
-const TASK = 'id, user_id, payment_id, charge_date, due_date, task_id, task_date, title, notes, url, state';
+const TASK = 'id, user_id, payment_id, charge_date, due_date, task_id, title, notes, url, state';
+
+/** `lock` names whose lock it is. */
+type LockedConnection = GoogleConnection & { lock: string };
 
 /** google_connections and charge_tasks rows. Every query but `due` is scoped to one user. */
 export class GoogleTasksRepository {
@@ -49,23 +52,25 @@ export class GoogleTasksRepository {
   }
 
   /** Takes the user's sync lock; null when not connected, or another process holds it. */
-  async lock(userId: string): Promise<GoogleConnection | null> {
-    const { rows } = await this.#pool.query<GoogleConnection>(
+  async lock(userId: string): Promise<LockedConnection | null> {
+    const { rows } = await this.#pool.query<LockedConnection>(
       `UPDATE google_connections
        SET locked_until = NOW() + INTERVAL '5 minutes', last_attempt_at = NOW()
        WHERE user_id = $1 AND status = 'connected' AND (locked_until IS NULL OR locked_until < NOW())
-       RETURNING ${CONNECTION}`,
+       RETURNING ${CONNECTION}, locked_until::text AS lock`,
       [userId],
     );
     return rows[0] ?? null;
   }
 
-  async unlock(userId: string, synced: boolean): Promise<void> {
+  /** Frees the lock, unless it ran out and another process has it now. */
+  async unlock(userId: string, lock: string, synced: boolean): Promise<void> {
     await this.#pool.query(
       `UPDATE google_connections
-       SET locked_until = NULL, last_synced_at = CASE WHEN $2 THEN NOW() ELSE last_synced_at END
+       SET locked_until = CASE WHEN locked_until = $3::timestamptz THEN NULL ELSE locked_until END,
+           last_synced_at = CASE WHEN $2 THEN NOW() ELSE last_synced_at END
        WHERE user_id = $1`,
-      [userId, synced],
+      [userId, synced, lock],
     );
   }
 
@@ -93,15 +98,14 @@ export class GoogleTasksRepository {
   async addTask(userId: string, task: ChargeTaskFields): Promise<void> {
     await this.#pool.query(
       `INSERT INTO charge_tasks
-         (user_id, payment_id, charge_date, due_date, task_id, task_date, title, notes, url, state)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+         (user_id, payment_id, charge_date, due_date, task_id, title, notes, url, state)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         userId,
         task.payment_id,
         task.charge_date,
         task.due_date,
         task.task_id,
-        task.task_date,
         task.title,
         task.notes,
         task.url,
@@ -113,9 +117,9 @@ export class GoogleTasksRepository {
   /** Saves what a task was last told. */
   async saveTask(userId: string, task: ChargeTask): Promise<void> {
     await this.#pool.query(
-      `UPDATE charge_tasks SET due_date = $3, task_date = $4, title = $5, notes = $6, state = $7
+      `UPDATE charge_tasks SET due_date = $3, title = $4, notes = $5, state = $6
        WHERE id = $1 AND user_id = $2`,
-      [task.id, userId, task.due_date, task.task_date, task.title, task.notes, task.state],
+      [task.id, userId, task.due_date, task.title, task.notes, task.state],
     );
   }
 

@@ -140,7 +140,7 @@ test.describe('overview', () => {
       start_date: '2027-02-20',
     });
     await gotoDashboard(page);
-    await expect(page.getByRole('region', { name: 'Coming up' })).toContainText('Rent');
+    await expect(page.getByRole('region', { name: 'Coming up' })).toContainText('autopay ₹24,000');
     await expect(page.getByRole('region', { name: 'Big one ahead' })).toHaveCount(0);
   });
 });

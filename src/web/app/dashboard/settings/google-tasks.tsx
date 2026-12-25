@@ -6,6 +6,7 @@ import { useGoogleTasks } from '../../contexts/google-tasks-context';
 import { api } from '../../lib/api-client';
 import Button from '../../components/ui/button';
 import { useNotice } from '../../components/ui/notice';
+import ErrorBanner from '../../components/ui/error-banner';
 
 // How the trip to Google's consent page ended (?google-tasks=).
 const NOT_CONNECTED: Record<string, string> = {
@@ -18,15 +19,16 @@ const formatTime = (value: string) =>
   new Date(value).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 export default function GoogleTasks() {
-  const { status, sync, disconnect } = useGoogleTasks();
+  const { status, problem, sync, disconnect } = useGoogleTasks();
   const { notify } = useNotice();
   const outcome = useSearchParams().get('google-tasks');
   const [error, setError] = useState<string | null>(outcome ? (NOT_CONNECTED[outcome] ?? null) : null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
-  if (!status?.available) return null;
-  const { connection } = status;
+  // Without a status, only a failure is worth a section.
+  if (status ? !status.available : !problem && !error) return null;
+  const connection = status?.connection;
   const lost = connection?.status === 'lost';
 
   const run = async (action: () => Promise<void>) => {
@@ -56,11 +58,7 @@ export default function GoogleTasks() {
         ticking it marks the charge paid here.
       </p>
 
-      {error && (
-        <p role="alert" className="mb-3.5 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-          {error}
-        </p>
-      )}
+      <ErrorBanner message={error ?? problem} className="mb-3.5" />
 
       {connection ? (
         <div className="card flex flex-wrap items-center gap-3.5 px-4.5 py-3.5">
@@ -102,9 +100,11 @@ export default function GoogleTasks() {
           </span>
         </div>
       ) : (
-        <Button onClick={connect} disabled={busy}>
-          Connect Google Tasks
-        </Button>
+        status && (
+          <Button onClick={connect} disabled={busy}>
+            Connect Google Tasks
+          </Button>
+        )
       )}
       <p className="text-xs text-muted mt-2.5">
         {connection

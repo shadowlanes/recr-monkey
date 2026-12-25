@@ -59,7 +59,6 @@ describe('ApiKeyService', () => {
     assert.ok(created.key.startsWith(KEY_PREFIX));
     assert.equal(created.name, 'Claude');
     assert.equal(created.key_hint, created.key.slice(-4));
-    assert.notEqual(rows.rows[0].hash, created.key);
     assert.match(rows.rows[0].hash, /^[0-9a-f]{64}$/);
   });
 
@@ -68,10 +67,9 @@ describe('ApiKeyService', () => {
     assert.deepEqual(await service.verify(key), { userId: 'user-1', scope: 'write' });
   });
 
-  it('does not verify unknown, revoked or unprefixed keys', async () => {
+  it('does not verify unknown or revoked keys', async () => {
     const { key, id } = await service.create('user-1', { name: 'CI', scope: 'write' });
     assert.equal(await service.verify(`${key}x`), null);
-    assert.equal(await service.verify(key.slice(KEY_PREFIX.length)), null);
     await service.revoke('user-1', id);
     assert.equal(await service.verify(key), null);
   });

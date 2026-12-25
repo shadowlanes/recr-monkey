@@ -9,7 +9,10 @@
 //   inside run-together names ("JioHotstar", "netflixpremium").
 // - Merchants beat generic keywords; within a tier the longest match wins, so
 //   "Tata AIG" -> Insurance while "Tata Play" -> Entertainment and
-//   "Tata Power" -> Utilities.
+//   "Tata Power" -> Utilities. Everyday words ("Rent", "Gym") are therefore
+//   keywords: "Gym insurance" is insurance.
+// - Text in brackets says who bills it, so it only counts when the rest says
+//   nothing: "Electricity (Apple Card)" -> Utilities.
 
 import type { Category } from './categories';
 
@@ -81,13 +84,11 @@ const MERCHANTS: Record<Exclude<Category, 'Other'>, string[]> = {
     'Apple', 'Google Play', 'App Store',
   ],
   Housing: [
-    'Rent', 'House rent', 'Flat rent', 'Room rent', 'Mortgage', 'Home loan',
-    'Housing loan', 'HOA', 'Society maintenance', 'Maintenance charges',
-    'Apartment maintenance', 'Property tax', 'Service charge', 'Ejari',
+    'Home loan', 'Housing loan', 'Property tax', 'Service charge', 'Ejari',
     'Emaar', 'Nakheel', 'Dubai Properties', 'Aldar', 'Damac', 'Sobha',
-    'NoBroker', 'NestAway', 'Stanza Living', 'Zolo', 'PG', 'Hostel',
+    'NoBroker', 'NestAway', 'Stanza Living', 'Zolo',
     'HDFC Home Loan', 'SBI Home Loan', 'LIC Housing', 'Dubai Municipality',
-    'Housing fee', 'Landlord', 'Lease',
+    'Housing fee',
   ],
   Utilities: [
     // Global telecom
@@ -116,19 +117,18 @@ const MERCHANTS: Record<Exclude<Category, 'Other'>, string[]> = {
   ],
   Health: [
     // Fitness
-    'Gym', 'Cult', 'Cult.fit', 'Cultfit', "Gold's Gym", 'Anytime Fitness',
+    'Cult', 'Cult.fit', 'Cultfit', "Gold's Gym", 'Anytime Fitness',
     'Snap Fitness', 'Fitness First', 'GymNation', 'Gymnation', "Barry's",
     'Crunch', 'Planet Fitness', 'Equinox', 'Peloton', 'Strava', 'Fitbit',
     'Whoop', 'Oura', 'MyFitnessPal', 'HealthifyMe', 'Fittr', 'Nike Training',
-    'ClassPass', 'F45', 'Orangetheory', 'Yoga',
+    'ClassPass', 'F45', 'Orangetheory',
     // Mental health
     'Headspace', 'Calm', 'BetterHelp', 'Talkspace', 'Wysa', 'Amaha',
     'Mindhouse',
     // Pharmacy / care
     'Practo', 'Tata 1mg', '1mg', 'PharmEasy', 'Netmeds', 'Apollo 24/7',
     'Apollo', 'MediBuddy', 'Truemeds', 'Medplus', 'Aster', 'Okadoc',
-    'Life Pharmacy', 'Boots', 'Medicine', 'Pharmacy', 'Therapy', 'Dental',
-    'Physio', 'Physiotherapy',
+    'Life Pharmacy', 'Boots',
   ],
   Insurance: [
     // India
@@ -179,6 +179,13 @@ const MERCHANTS: Record<Exclude<Category, 'Other'>, string[]> = {
 };
 
 const KEYWORDS: Record<Exclude<Category, 'Other'>, string[]> = {
+  // First, so it wins a tie: "Apartment insurance".
+  Insurance: [
+    'insurance', 'assurance', 'policy', 'premium payment', 'life cover',
+    'term insurance', 'health insurance', 'medical insurance', 'car insurance',
+    'motor insurance', 'bike insurance', 'home insurance', 'travel insurance',
+    'renters insurance', 'takaful',
+  ],
   Entertainment: [
     'streaming', 'ott', 'movies', 'movie', 'music', 'cinema', 'gaming', 'game',
     'tv', 'cable', 'dth', 'podcast', 'audiobook', 'comics',
@@ -195,7 +202,7 @@ const KEYWORDS: Record<Exclude<Category, 'Other'>, string[]> = {
   Housing: [
     'rent', 'mortgage', 'home loan', 'housing', 'maintenance', 'society', 'hoa',
     'apartment', 'flat', 'condo', 'villa', 'property', 'landlord', 'lease',
-    'paying guest', 'maid', 'cook', 'househelp', 'house help', 'laundry',
+    'paying guest', 'pg', 'hostel', 'maid', 'cook', 'househelp', 'house help', 'laundry',
   ],
   Utilities: [
     'electricity', 'electric', 'power', 'water', 'gas', 'lpg', 'cylinder',
@@ -205,16 +212,11 @@ const KEYWORDS: Record<Exclude<Category, 'Other'>, string[]> = {
     'housekeeping',
   ],
   Health: [
-    'health', 'fitness', 'workout', 'pilates', 'crossfit', 'swimming', 'doctor',
+    'health', 'fitness', 'gym', 'gym membership', 'yoga', 'yoga membership', 'medicine', 'pharmacy',
+    'therapy', 'dental', 'physio', 'physiotherapy', 'workout', 'pilates', 'crossfit', 'swimming', 'doctor',
     'clinic', 'hospital', 'medical', 'meds', 'vitamins', 'supplements', 'dentist',
     'meditation', 'wellness', 'spa', 'salon', 'sports club', 'badminton',
     'tennis', 'football',
-  ],
-  Insurance: [
-    'insurance', 'assurance', 'policy', 'premium payment', 'life cover',
-    'term insurance', 'health insurance', 'medical insurance', 'car insurance',
-    'motor insurance', 'bike insurance', 'home insurance', 'travel insurance',
-    'renters insurance', 'takaful',
   ],
   Finance: [
     'finance', 'loan', 'personal loan', 'education loan', 'student loan', 'emi',
@@ -279,6 +281,10 @@ function firstMatch(rules: Rule[], padded: string, compact: string): Category | 
 
 /** Best-guess category for a subscription name, or null when nothing matches. */
 export function suggestCategory(name: string): Category | null {
+  return match(name.replace(/\([^)]*\)/g, ' ')) ?? match(name);
+}
+
+function match(name: string): Category | null {
   const normalized = normalize(name);
   if (!normalized) return null;
   const padded = ` ${normalized} `;

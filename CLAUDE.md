@@ -59,7 +59,8 @@ scheduler: it runs when bills are listed and before any payment is saved, so a
 price change never rewrites past charges. `charges_through` is the last day
 recorded, which is why a removed charge stays removed; NULL starts from
 `start_date`, but no earlier than 1 January this year. Changing `start_date`
-redoes this year's charges on the new dates at their old prices. Payments that
+moves this year's charges to the new dates, each keeping its price and whether
+it was paid (`BillService.#reschedule`). Payments that
 existed before migration 05 were backfilled from 1 Jan 2026 whatever their
 start date. Variable bills are never filled in.
 
@@ -121,10 +122,11 @@ Google account.
 after, and the payment counts as ended once it comes (`hasEnded`). Until then
 it is in every number; after, only in the year (its charges stay). `nextCharge`
 is null when it ends first; `nextChargeDate` is the bare schedule. For a fixed
-payment, a past end date removes charges recorded since, moving it later brings
-those in between back, and clearing it (Resume) charges nothing for the gap
+payment, a past end date hides charges recorded since (`charges.ended`; the
+repository never returns them), moving it later brings those in between back as
+they were, and clearing it (Resume) charges nothing for the gap
 (`BillService.applyEdit`). Posted bills are never removed. A PUT without
-`end_date` keeps it. Delete is for entries added by mistake.
+`end_date` keeps it; PATCH changes only what it is sent. Delete is for entries added by mistake.
 
 ### Bills (variable amounts)
 
@@ -159,7 +161,9 @@ Subscriptions always store their **native billing currency** and always show it
 (in the agenda as a note beside the converted amount).
 Totals/normalized values convert at render time to the user's display currency
 via USD-based rates from `GET /api/rates` (backend fetches open.er-api.com,
-24h in-memory cache, stale-cache fallback). Never store converted amounts.
+24h in-memory cache, stale-cache fallback, then built-in rough rates with
+`fetched_at: null`). A currency without a rate is refused
+(`RatesService.assertKnown`). Never store converted amounts.
 
 ## Backend map (src/backend/src/)
 
@@ -181,13 +185,15 @@ members; avoid free functions and static methods. The one exception is
 - `db/` — `Database` (pool + DATE/NUMERIC parsers), `MigrationRunner`
   (better-auth tables, then `migrations/*.sql`), and one
   repository per table (`SubscriptionRepository`, `ChargeRepository`, `PaymentSourceRepository`,
-  `PreferencesRepository`, `ApiKeyRepository`, `OAuthRepository` for the
-  OAuth provider's consent/token tables). All SQL lives here; every query is user-scoped.
+  `PreferencesRepository`, `ApiKeyRepository`, `GoogleTasksRepository`, `OAuthRepository`
+  for the OAuth provider's consent/token tables). All SQL lives here; every query
+  is user-scoped, except looking up a key by its hash and the syncs that are due.
 - `services/` — the only place business logic lives: `SubscriptionService`
   (CRUD, validation, upcoming charges, spend summary), `BillService` (the
   `charges` table: posted bills, keeping a variable bill's amount = its latest
   bill, and the recorded charges of fixed payments), `PaymentSourceService`,
-  `PreferencesService`, `ApiKeyService`, `RatesService` (24h cache). Every
+  `PreferencesService`, `ApiKeyService`, `RatesService` (24h cache),
+  `GoogleTasksService` with `TaskSync` and `AmountLine`. Every
   method takes `userId` first. Input is validated by `InputSchema` (a zod
   schema whose `parse` throws a 400 `ServiceError` naming the field).
   Controllers and MCP tools are thin wrappers; add behaviour here.
@@ -201,7 +207,7 @@ members; avoid free functions and static methods. The one exception is
   writes; `requireSession`: browser session only, for keys/consent/
   connections).
 - `http/` — `Controller` base class (`respond` = `{ data, error }` envelope +
-  ServiceError mapping), one controller per route group in `controllers/`,
+  ServiceError mapping; anything else is a logged 500), one controller per route group in `controllers/`,
   `CorsPolicy`, and `HttpServer`, which owns the (load-bearing) mount order.
 - `google/` — `GoogleTasksClient` (the only code that talks to Google) and
   `TokenCipher`.
@@ -212,9 +218,10 @@ members; avoid free functions and static methods. The one exception is
   transport, bearer-only).
 - `openapi/OpenApiDocument.ts` — `/openapi.json`, bodies from the zod schemas.
 - `lib/money.ts`, `lib/upcoming.ts`, `lib/bills.ts` — **duplicated** from
-  `src/web/app/lib`. Change both copies together; both are unit-tested.
-  `upcoming.ts` and `bills.ts` must stay byte-identical (`diff` the two); the
-  web `money.ts` adds formatting extras.
+  `src/web/app/lib`. Change both copies together.
+  `upcoming.ts` and `bills.ts` must stay byte-identical; the web `money.ts`
+  adds formatting extras. The backend's `lib/copies.test.ts` checks this, and
+  only the backend tests the shared math.
 - Unit tests sit next to the code (`*.test.ts`, `node:test`); services are
   tested against in-memory fake repositories.
 
@@ -236,14 +243,16 @@ members; avoid free functions and static methods. The one exception is
   (and its date) whenever that changes.
 - Head/metadata: root `layout.tsx` sets the title template (`%s · recr`), OG
   tags and theme color; each route has a tiny server `layout.tsx` exporting
-  its `metadata.title` (pages are client components).
+  its `metadata.title` (pages are client components; `privacy/` and `terms/`
+  are not, and export it themselves).
   Favicons use the file convention (`icon.svg`, `favicon.ico`,
   `apple-icon.png`) and are drawn from `LoopMark` (`LOOP_PATHS`) in
   `components/ui/logo.tsx` — re-render the .ico/.png with `rsvg-convert` +
   `magick` if the mark changes. `manifest.ts` → `/manifest.webmanifest`.
 - `dashboard/layout.tsx` — server layout (metadata) wrapping
-  `dashboard-gate.tsx`: auth gate, providers (Data, Settings, Notice)
-  and the header shell (nav, currency switch, + Add link, account menu).
+  `dashboard-gate.tsx`: auth gate, providers (Notice, Data, Settings,
+  GoogleTasks) and the header shell (nav, currency switch, + Add link, account
+  menu). The shell shows what failed to load, so pages don't.
 - `dashboard/page.tsx` — Overview: spend hero (monthly
   rate; this year so far + to come; the subscriptions / bills / estimated split
   once there are bills), 30-day
@@ -274,18 +283,21 @@ members; avoid free functions and static methods. The one exception is
 - `authorize/page.tsx` — public OAuth consent screen (sign-in if needed, then
   Allow/Cancel). Must not redirect signed-in users away.
 - `contexts/data-context.tsx` — payments, sources, and posted bills +
-  recorded charges (`bills`) over the API.
+  recorded charges (`bills`) over the API. A failed save rejects, for its form to
+  show; `error` is only about loading. Edits send only the fields that changed.
 - `contexts/settings-context.tsx` — rates + display currency (optimistic,
   localStorage warm start, persisted via /api/preferences).
 - `contexts/google-tasks-context.tsx` — the Google Tasks connection; syncs when
-  the app opens or its tab comes back (`settings/google-tasks.tsx` is its section).
-- `lib/money.ts` — convert / monthlyAmount / formatMoney. Pure, unit-tested.
+  the app opens. Coming back to the tab syncs and loads everything again, also
+  without a connection (`settings/google-tasks.tsx` is its section).
+- `lib/money.ts` — convert / monthlyAmount / formatMoney. Pure.
+- `lib/dates.ts` — how dates are written (`formatDay`, `formatNearDay`).
 - `lib/bills.ts` — a payment's year and monthly cost (shared with the
   backend); `lib/bill-groups.ts` groups bills by payment.
 - `lib/upcoming.ts` — next-charge-date math (month-end clamping, Feb 29), end
   dates (`nextCharge`, `hasEnded`),
   windowed charge generator, `parseDateOnly`/`formatDateOnly` (local
-  YYYY-MM-DD; never `toISOString()`). Pure, unit-tested.
+  YYYY-MM-DD; never `toISOString()`). Pure.
 - `lib/api-client.ts` — every backend call. Goes through `request()` (unwraps
   the envelope, turns non-JSON error pages into readable errors); add new
   endpoints with its helpers (`list`, `requireData`, `saved`), not raw fetch.
@@ -298,7 +310,8 @@ members; avoid free functions and static methods. The one exception is
   by category. The keyword that ends last wins ("Car insurance" is insurance).
 - `e2e/` — Playwright suite (see "E2E tests").
 - `components/ui/` — Button (+ `buttonClass` for links), Field/Input/Select,
-  ChipGroup, DateTile, BrandIcon (a payment's logo, drawn icon or initial), EmptyState, InlinePanel, SaveBar, Notice
+  ChipGroup, DateTile, BrandIcon (a payment's logo, drawn icon or initial), EmptyState, ErrorBanner, InlinePanel,
+  SaveBar (holds back the first click on a link that would lose edits), Notice
   (`useNotice().notify/highlight`). Build screens from these; don't
   hand-roll buttons.
   `Select` is a native `<select>`: its open list is styled by the `.select`
@@ -325,7 +338,7 @@ members; avoid free functions and static methods. The one exception is
 - API responses are `{ data, error }` envelopes; frontend api-client throws on
   `error`.
 - User-scoping: every protected route uses `requireAuth` middleware and filters
-  by `req.user.id`. Never trust a client-sent user id.
+  by the principal's `userId` (`this.userId(req)`). Never trust a client-sent user id.
 
 ## Commands
 
@@ -343,7 +356,8 @@ npm run e2e:ui       # same, in Playwright's UI mode
 # Backend (src/backend)
 npm run dev          # loads .env, runs on :3001
 npm run typecheck    # TypeScript 7 tsc --noEmit (Node runs the .ts directly; no build)
-npm test             # node:test unit tests (lib, services, consent token)
+npm test             # node:test unit tests (lib, services, auth, config, google, http)
+NODE_ENV=local npm run setup  # fill the database with sample payments (refuses without it)
 npm run e2e:cleanup  # delete e2e-…@test.local users and rows whose user is gone (the suite does this itself)
 
 # Full stack
@@ -356,22 +370,24 @@ cd src && docker compose up -d   # backend + web; uses the host Postgres (host.d
 Playwright, Chromium only. Drives the real app, backend and local Postgres;
 prefer it to browser-driving by hand for regression checks.
 
-- `webServer` reuses running dev servers or starts both (dev login on), so
-  `npm run e2e` works from a cold start; Postgres must be up.
+- `webServer` starts its own backend (dev login on), so stop yours on :3001
+  first; a web app already on :3000 is reused. Postgres must be up.
 - Each test gets a fresh `user` fixture: a throwaway `e2e-<uuid>@test.local`
   signed in via dev-login, display currency INR, with API seeding helpers
   (`addPayment`, `addSource`, …) sharing the page's cookies. Tests are
   independent and run in parallel. Global teardown runs the backend's
   `e2e:cleanup` script to delete those users and any row whose user is gone.
 - Every page has `/api/rates` stubbed (1 USD = 80 INR = 4 AED) and the clock
-  pinned to Wed 10 Feb 2027 IST, so money and agenda assertions are exact.
+  pinned to Wed 10 Feb 2027 IST, so money and agenda assertions are exact. The
+  backend starts on the same day (`e2e/clock.mjs`, from `TODAY` in `env.ts`):
+  no test may depend on the real date.
   `e2e/seed.ts` is the shared portfolio; its header works out every number.
-- The backend records past charges by its own real clock, not the pinned one:
-  a test that asserts yearly numbers fixes them with `user.stubCharges`, and
-  one about late charges fixes `pay_since` with `user.stubPaySince`.
+- The backend records past charges when bills are listed, and `pay_since` is the
+  day a payment was added: a test that asserts yearly numbers fixes them with
+  `user.stubCharges`, and one about late charges with `user.stubPaySince`.
 - Select by role/label. Forms are named (`newPaymentForm`, `detailsForm`
   in `fixtures.ts`), in-place panels are `role="region"` named by their
-  label, notices are `role="status"`; error banners are `p[role="alert"]` (`errorBanner()`: Next renders its own
+  label, notices are found with `notice(page)` (Next's dev badge is a status too); error banners are `p[role="alert"]` (`errorBanner()`: Next renders its own
   empty alert); overview panels are named regions. Keep these when editing UI.
 - AI access: `api-keys.spec.ts` (scopes, revoke, bearer never falls back to
   cookies) and `oauth-consent.spec.ts` (consent screen, Allow/Cancel, connected
@@ -383,8 +399,7 @@ prefer it to browser-driving by hand for regression checks.
   `e2e/callback-server.mjs` on :5999, a third `webServer`. Test clients are
   named `e2e-…` and cleanup deletes them too.
 - `google-tasks.spec.ts` runs against `e2e/google-server.mjs` (:5998), which the
-  backend uses through `FAKE_GOOGLE_URL` (ignored in production): stop your own
-  backend first. Tasks follow the backend's clock, so it uses the real date.
+  backend uses through `FAKE_GOOGLE_URL` (ignored in production).
 - Jest ignores `e2e/`; ESLint turns off `rules-of-hooks` there (fixture `use()`).
 
 ## Gotchas
@@ -407,7 +422,12 @@ prefer it to browser-driving by hand for regression checks.
   body, and the OAuth token endpoint is form-encoded.
 - Public mode (`docker-compose.public.yml`): dev login off, sign-up closed,
   real `BETTER_AUTH_SECRET`. Dev-login accounts have a password that is in
-  the source, so never expose an instance holding them.
+  the source, so never expose an instance holding them. `DISABLE_SIGNUP` closes
+  Google sign-up too.
+- The backend image sets `NODE_ENV=production`, where it does not start without
+  `BETTER_AUTH_SECRET`; `docker-compose.yml` sets development for local use.
+- Google's sign-in tokens are never saved (`databaseHooks` in `AuthFactory`);
+  the privacy policy says so.
 
 - Local dev login hack: backend `DEV_AUTH_BYPASS=true` (+ web `NEXT_PUBLIC_DEV_AUTH=true`) makes
   any email/password sign in via `POST /api/auth/dev-login` (auto-creates the user). Ignored when
@@ -428,7 +448,6 @@ prefer it to browser-driving by hand for regression checks.
 
 ## Not built yet (ideas discussed)
 
-- Renewal reminders (email N days before a charge) — the Settings page hints
-  at it; would need a scheduler.
+- Renewal reminders (email N days before a charge); would need a scheduler.
 - Calendar grid as an optional view toggle on Subscriptions (the old
   five-tab calendar UI was deliberately removed).

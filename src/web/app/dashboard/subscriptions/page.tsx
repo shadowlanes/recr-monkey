@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useData } from '../../contexts/data-context';
@@ -18,18 +18,16 @@ import EmptyState from '../../components/ui/empty-state';
 import { buttonClass } from '../../components/ui/button';
 import { FLASH_CLASS, useNotice } from '../../components/ui/notice';
 import LoadingAnimation from '../../components/loading-animation';
+import { formatDay, formatNearDay } from '../../lib/dates';
 
 type SortKey = 'name' | 'monthly' | 'next';
 
 const FROM = '/dashboard/subscriptions';
 
-const formatDay = (date: Date) =>
-  date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-
 const endOf = (payment: RecurringPayment) => parseDateOnly(payment.end_date ?? '9999-12-31');
 
 export default function Subscriptions() {
-  const { recurringPayments, bills, isLoading, error } = useData();
+  const { recurringPayments, bills, isLoading } = useData();
   const { rates, displayCurrency } = useSettings();
   const router = useRouter();
   const { highlightedId } = useNotice();
@@ -41,34 +39,30 @@ export default function Subscriptions() {
   // Charges up to here are "coming soon" (the overview's 30-day window).
   const soon = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 30);
 
-  const rows = useMemo(() => {
-    const billsByPayment = groupBills(bills);
-    const withDerived = recurringPayments.filter((payment) => !hasEnded(payment, today)).map((payment) => {
-      // A variable bill counts this year's bills / 12.
-      const own = billsByPayment.get(payment.id) ?? [];
-      const native = monthlyEquivalent(payment, own, today.getFullYear());
-      return {
+  const billsByPayment = groupBills(bills);
+  const rows = recurringPayments.filter((payment) => !hasEnded(payment, today)).map((payment) => {
+    const own = billsByPayment.get(payment.id) ?? [];
+    const native = monthlyEquivalent(payment, own, today.getFullYear());
+    const due = nextDue(payment, own, today);
+    return {
       payment,
       monthly: rates ? convert(native, payment.currency, displayCurrency, rates) : native,
       // null: it ends before its next charge.
-      next: nextDue(payment, own, today)?.date ?? null,
-      late: nextDue(payment, own, today)?.late ?? false,
-      };
-    });
-    withDerived.sort((a, b) => {
-      switch (sortKey) {
-        case 'name':
-          return a.payment.name.localeCompare(b.payment.name) * sortDir;
-        case 'next':
-          return ((a.next ?? endOf(a.payment)).getTime() - (b.next ?? endOf(b.payment)).getTime()) * sortDir;
-        case 'monthly':
-        default:
-          return (a.monthly - b.monthly) * sortDir;
-      }
-    });
-    return withDerived;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recurringPayments, bills, rates, displayCurrency, sortKey, sortDir]);
+      next: due?.date ?? null,
+      late: due?.late ?? false,
+    };
+  });
+  rows.sort((a, b) => {
+    switch (sortKey) {
+      case 'name':
+        return a.payment.name.localeCompare(b.payment.name) * sortDir;
+      case 'next':
+        return ((a.next ?? endOf(a.payment)).getTime() - (b.next ?? endOf(b.payment)).getTime()) * sortDir;
+      case 'monthly':
+      default:
+        return (a.monthly - b.monthly) * sortDir;
+    }
+  });
 
   // Latest to end first.
   const ended = recurringPayments
@@ -95,11 +89,7 @@ export default function Subscriptions() {
     key === sortKey ? (sortDir < 0 ? 'descending' : 'ascending') : undefined;
 
   if (isLoading) {
-    return (
-      <div className="text-center py-16">
-        <LoadingAnimation size="large" />
-      </div>
-    );
+    return <LoadingAnimation size="large" />;
   }
 
   if (recurringPayments.length === 0) {
@@ -121,29 +111,26 @@ export default function Subscriptions() {
   const sortButtonClass =
     'uppercase cursor-pointer select-none hover:text-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 rounded';
 
+  const sortHeader = (key: SortKey, label: string, align = '') => (
+    <th className={`${headerClass} ${align}`} aria-sort={ariaSort(key)}>
+      <button type="button" className={sortButtonClass} onClick={() => toggleSort(key)}>
+        {label}
+        {arrow(key)}
+      </button>
+    </th>
+  );
+
   const table = (shown: typeof rows, foot: React.ReactNode = null) => (
     <div className="card overflow-x-auto">
       <table className="w-full min-w-[760px] border-collapse">
         <thead>
           <tr>
-            <th className={headerClass} aria-sort={ariaSort('name')}>
-              <button type="button" className={sortButtonClass} onClick={() => toggleSort('name')}>
-                Name{arrow('name')}
-              </button>
-            </th>
+            {sortHeader('name', 'Name')}
             <th className={headerClass}>Category</th>
             <th className={headerClass}>Payment</th>
             <th className={`${headerClass} text-right`}>Billed</th>
-            <th className={`${headerClass} text-right`} aria-sort={ariaSort('monthly')}>
-              <button type="button" className={sortButtonClass} onClick={() => toggleSort('monthly')}>
-                / month{arrow('monthly')}
-              </button>
-            </th>
-            <th className={headerClass} aria-sort={ariaSort('next')}>
-              <button type="button" className={sortButtonClass} onClick={() => toggleSort('next')}>
-                Next charge{arrow('next')}
-              </button>
-            </th>
+            {sortHeader('monthly', '/ month', 'text-right')}
+            {sortHeader('next', 'Next charge')}
           </tr>
         </thead>
         <tbody>
@@ -176,7 +163,7 @@ export default function Subscriptions() {
                   )}
                   {payment.end_date && (
                     <span className="ml-2 align-middle rounded-full bg-note px-2 py-0.5 text-[11px] font-semibold text-note-ink whitespace-nowrap">
-                      ends {endOf(payment).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                      ends {formatNearDay(endOf(payment))}
                     </span>
                   )}
                 </td>
@@ -231,12 +218,6 @@ export default function Subscriptions() {
       <h2 className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
         All subscriptions
       </h2>
-
-      {error && (
-        <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-          {error}
-        </p>
-      )}
 
       {table(
         spending,

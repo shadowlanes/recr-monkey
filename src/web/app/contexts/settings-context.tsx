@@ -1,13 +1,17 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { useNotice } from '../components/ui/notice';
 import { api } from '../lib/api-client';
 import { Rates } from '../lib/money';
-import { useAuth } from '../components/auth/auth-provider';
+
+const RATES_RETRY_MS = 15 * 1000;
 
 interface SettingsContextType {
   /** USD-based exchange rates; null until loaded */
   rates: Rates | null;
+  /** Loading the rates failed; it is tried again until it works. */
+  ratesFailed: boolean;
   displayCurrency: string;
   setDisplayCurrency: (currency: string) => void;
 }
@@ -17,67 +21,62 @@ const SettingsContext = createContext<SettingsContextType | undefined>(undefined
 const CURRENCY_CACHE_KEY = 'displayCurrency';
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { notify } = useNotice();
   const [rates, setRates] = useState<Rates | null>(null);
-  const [displayCurrency, setDisplayCurrencyState] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem(CURRENCY_CACHE_KEY) || 'USD';
-    }
-    return 'USD';
-  });
+  const [ratesFailed, setRatesFailed] = useState(false);
+  const [displayCurrency, setDisplayCurrencyState] = useState(() => localStorage.getItem(CURRENCY_CACHE_KEY) || 'USD');
+  // The last one picked here: an answer about an earlier one must not undo it.
+  const picked = useRef<string | null>(null);
 
-  // Load exchange rates once
+  const show = (currency: string) => {
+    setDisplayCurrencyState(currency);
+    try {
+      localStorage.setItem(CURRENCY_CACHE_KEY, currency);
+    } catch {}
+  };
+
   useEffect(() => {
-    let cancelled = false;
-    api
-      .getRates()
-      .then((data) => {
-        if (!cancelled) setRates(data);
-      })
-      .catch((error) => console.error('Failed to load exchange rates:', error));
-    return () => {
-      cancelled = true;
+    let retry: ReturnType<typeof setTimeout>;
+    const load = () => {
+      api.getRates().then(
+        (loaded) => {
+          setRates(loaded);
+          setRatesFailed(false);
+        },
+        (error) => {
+          console.error('Failed to load exchange rates:', error);
+          setRatesFailed(true);
+          retry = setTimeout(load, RATES_RETRY_MS);
+        },
+      );
     };
+    load();
+    return () => clearTimeout(retry);
   }, []);
 
-  // Load the user's saved display currency
   useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
     api
       .getPreferences()
       .then((prefs) => {
-        if (!cancelled && prefs.display_currency) {
-          setDisplayCurrencyState(prefs.display_currency);
-          try {
-            localStorage.setItem(CURRENCY_CACHE_KEY, prefs.display_currency);
-          } catch {}
-        }
+        if (picked.current === null) show(prefs.display_currency);
       })
       .catch((error) => console.error('Failed to load preferences:', error));
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
+  }, []);
 
   // Optimistic update; the server write follows
-  const setDisplayCurrency = useCallback(
-    (currency: string) => {
-      setDisplayCurrencyState(currency);
-      try {
-        localStorage.setItem(CURRENCY_CACHE_KEY, currency);
-      } catch {}
-      if (user) {
-        api
-          .updatePreferences({ display_currency: currency })
-          .catch((error) => console.error('Failed to save display currency:', error));
-      }
-    },
-    [user],
-  );
+  const setDisplayCurrency = (currency: string) => {
+    const previous = displayCurrency;
+    picked.current = currency;
+    show(currency);
+    api.updatePreferences({ display_currency: currency }).catch(() => {
+      if (picked.current !== currency) return;
+      show(previous);
+      notify('Changing the display currency failed. Try again.', 'problem');
+    });
+  };
 
   return (
-    <SettingsContext.Provider value={{ rates, displayCurrency, setDisplayCurrency }}>
+    <SettingsContext.Provider value={{ rates, ratesFailed, displayCurrency, setDisplayCurrency }}>
       {children}
     </SettingsContext.Provider>
   );

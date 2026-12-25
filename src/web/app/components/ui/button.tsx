@@ -1,7 +1,5 @@
 'use client';
 
-import React from 'react';
-
 type Variant = 'primary' | 'ghost' | 'danger';
 type Size = 'md' | 'sm';
 

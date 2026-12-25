@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useData } from '../contexts/data-context';
 import { PaymentSource } from '../types';
 import Button from '../components/ui/button';
 import InlinePanel from '../components/ui/inline-panel';
 import { Field, Input, Select } from '../components/ui/field';
+import ErrorBanner from '../components/ui/error-banner';
 
 interface SourceFormProps {
   /** Edit this source; omit to add one. */
@@ -36,24 +37,16 @@ export default function SourceForm({ source, idPrefix, onSaved, onCancel, onDele
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const submit = async () => {
+    if (saving) return;
     setError(null);
     if (!form.name.trim() || !/^\d{4}$/.test(form.identifier)) {
       setError('A name and the last 4 digits are required.');
       return;
     }
-    const input = {
-      name: form.name.trim(),
-      type: form.type as PaymentSource['type'],
-      identifier: form.identifier,
-    };
+    const input = { ...form, name: form.name.trim() };
     setSaving(true);
     try {
-      if (source) {
-        await updatePaymentSource({ ...source, ...input });
-        onSaved({ ...source, ...input });
-      } else {
-        onSaved(await addPaymentSource(input));
-      }
+      onSaved(await (source ? updatePaymentSource({ ...source, ...input }) : addPaymentSource(input)));
     } catch {
       setError(source ? 'Saving failed. Try again.' : 'Could not add the payment source. Try again.');
     } finally {
@@ -79,11 +72,7 @@ export default function SourceForm({ source, idPrefix, onSaved, onCancel, onDele
 
   const fields = (
     <>
-      {error && (
-        <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-          {error}
-        </p>
-      )}
+      <ErrorBanner message={error} />
       <div className="flex flex-wrap gap-x-3">
         <div className="flex-[1_1_180px] min-w-0">
           <Field label="Name" htmlFor={`${idPrefix}-name`}>
@@ -153,7 +142,7 @@ export default function SourceForm({ source, idPrefix, onSaved, onCancel, onDele
   const label = source ? `Edit ${source.name}` : 'New payment source';
 
   return (
-    <InlinePanel label={label} onClose={onCancel}>
+    <InlinePanel label={label} onClose={() => !saving && onCancel()}>
       {nested ? (
         <div
           onKeyDown={(e) => {

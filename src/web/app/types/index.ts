@@ -1,21 +1,16 @@
 import { Frequency } from '../lib/money';
 import { AmountType, PaymentKind } from '../lib/bills';
 
-// Types for payment sources
 export interface PaymentSource {
   id: string;
-  user_id: string;
   name: string;
   type: 'bank_account' | 'debit_card' | 'credit_card';
   identifier: string;
-  created_at?: string;
 }
 
-// Types for recurring payments.
 // payment_source_id and category are optional metadata.
 export interface RecurringPayment {
   id: string;
-  user_id: string;
   name: string;
   amount: number;
   currency: string;
@@ -34,15 +29,12 @@ export interface RecurringPayment {
   autopay: boolean;
   // Charges before this day are not asked about. Set by the backend.
   pay_since?: string;
-  created_via?: string;
-  created_at?: string;
 }
 
 // One charge, in the payment's billing currency: a posted bill of a variable
 // bill, or a past charge of a fixed payment (the backend records those).
 export interface BillAmount {
   id: string;
-  user_id: string;
   payment_id: string;
   due_date: string;
   amount: number;
@@ -50,5 +42,4 @@ export interface BillAmount {
   paid: boolean;
   // false: ticked in Google Tasks without its bill, so amount is the last bill's.
   amount_confirmed?: boolean;
-  created_at?: string;
 }

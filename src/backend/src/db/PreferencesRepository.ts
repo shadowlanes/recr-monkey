@@ -13,10 +13,10 @@ export class PreferencesRepository {
 
   async get(userId: string): Promise<UserPreferences> {
     const { rows } = await this.#pool.query<UserPreferences>(
-      'SELECT user_id, display_currency, updated_at FROM user_preferences WHERE user_id = $1',
+      'SELECT display_currency FROM user_preferences WHERE user_id = $1',
       [userId],
     );
-    return rows[0] ?? { user_id: userId, display_currency: DEFAULT_DISPLAY_CURRENCY };
+    return rows[0] ?? { display_currency: DEFAULT_DISPLAY_CURRENCY };
   }
 
   async save(userId: string, displayCurrency: string): Promise<UserPreferences> {
@@ -24,7 +24,7 @@ export class PreferencesRepository {
       `INSERT INTO user_preferences (user_id, display_currency, updated_at)
        VALUES ($1, $2, NOW())
        ON CONFLICT (user_id) DO UPDATE SET display_currency = $2, updated_at = NOW()
-       RETURNING user_id, display_currency, updated_at`,
+       RETURNING display_currency`,
       [userId, displayCurrency],
     );
     return rows[0];

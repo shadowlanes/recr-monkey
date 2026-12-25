@@ -3,11 +3,11 @@ import { Controller } from '../Controller.ts';
 
 /** /openapi.json: public on purpose; it describes the API, it exposes no data. */
 export class OpenApiController extends Controller {
-  constructor() {
+  constructor(apiUrl: string) {
     super();
-    this.router.get('/', (req, res) => {
-      const proto = this.text(req.headers['x-forwarded-proto']) || req.protocol;
-      res.json(new OpenApiDocument(`${proto}://${req.get('host')}`));
+    const document = new OpenApiDocument(apiUrl).toJSON();
+    this.router.get('/', (_req, res) => {
+      res.json(document);
     });
   }
 }

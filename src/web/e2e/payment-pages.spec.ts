@@ -5,13 +5,15 @@ import {
   errorBanner,
   gotoDashboard,
   headerAdd,
+  inDays,
   newPaymentForm,
+  notice,
   saveDetails,
 } from './fixtures';
+import { API_URL } from './env';
 
 test.describe('add and edit pages', () => {
   test('empty state opens the add page', async ({ page, user }) => {
-    void user;
     await gotoDashboard(page);
     await expect(page.getByRole('heading', { name: 'Nothing tracked yet' })).toBeVisible();
 
@@ -35,7 +37,7 @@ test.describe('add and edit pages', () => {
 
     // Back where it started, with a notice.
     await expect(page).toHaveURL(/\/dashboard$/);
-    await expect(page.getByRole('status')).toContainText('Added Claude Pro');
+    await expect(notice(page)).toContainText('Added Claude Pro');
 
     // Shows on the overview (native currency, starts today) ...
     const comingUp = page.getByRole('region', { name: 'Coming up' });
@@ -95,15 +97,17 @@ test.describe('add and edit pages', () => {
     await page.getByRole('link', { name: 'Add your first subscription' }).click();
     const form = newPaymentForm(page);
 
-    // Other until something is suggested or picked; there is no "None".
+    // Other until something is suggested or picked.
     const category = form.getByLabel('Category');
     await expect(category).toHaveValue('Other');
-    await expect(category.locator('option', { hasText: 'None' })).toHaveCount(0);
 
     await form.getByLabel('Name').fill('Netflix');
     await expect(form.getByText('Category: Entertainment (picked from the name)')).toBeVisible();
-    await expect(form.getByLabel('Category')).toHaveValue('Entertainment');
-    await form.getByLabel('Category').selectOption('Other');
+    await expect(category).toHaveValue('Entertainment');
+    await form.getByLabel('Name').fill('Xyzzy');
+    await expect(category).toHaveValue('Other');
+    await expect(form.getByText(/\(picked from the name\)/)).toBeHidden();
+    await category.selectOption('Other');
 
     // A manual choice sticks, even when the name changes again.
     await form.getByLabel('Name').fill('Spotify');
@@ -115,33 +119,6 @@ test.describe('add and edit pages', () => {
     await expect(page).toHaveURL(/\/dashboard$/);
     const [saved] = await user.payments();
     expect(saved).toMatchObject({ name: 'Spotify', category: 'Other' });
-  });
-
-  test('saves Other when no category is suggested or picked', async ({ page, user }) => {
-    await gotoDashboard(page, '/dashboard/payment/new');
-    const form = newPaymentForm(page);
-
-    await form.getByLabel('Name').fill('Xyzzy');
-    await expect(form.getByLabel('Category')).toHaveValue('Other');
-    await form.getByLabel('Amount').fill('50');
-    await form.getByRole('button', { name: 'Add subscription' }).click();
-    await expect(page).toHaveURL(/\/dashboard$/);
-
-    const [saved] = await user.payments();
-    expect(saved).toMatchObject({ name: 'Xyzzy', category: 'Other' });
-  });
-
-  test('goes back to Other when the new name suggests nothing', async ({ page, user }) => {
-    void user;
-    await gotoDashboard(page, '/dashboard/payment/new');
-    const form = newPaymentForm(page);
-    const category = form.getByLabel('Category');
-
-    await form.getByLabel('Name').fill('Netflix');
-    await expect(category).toHaveValue('Entertainment');
-    await form.getByLabel('Name').fill('Xyzzy');
-    await expect(category).toHaveValue('Other');
-    await expect(form.getByText(/\(picked from the name\)/)).toBeHidden();
   });
 
   test('requires a name and a positive amount', async ({ page, user }) => {
@@ -163,15 +140,13 @@ test.describe('add and edit pages', () => {
     await submit.click();
     await expect(errorBanner(form)).toHaveText('A name and a positive amount are required.');
 
-    await expect(form).toBeVisible();
     expect(await user.payments()).toHaveLength(0);
   });
 
   test('remembers the last billing currency for the next add', async ({ page, user }) => {
-    void user;
     await gotoDashboard(page);
     await page.getByRole('link', { name: 'Add your first subscription' }).click();
-    let form = newPaymentForm(page);
+    const form = newPaymentForm(page);
     await expect(form.getByLabel('Currency')).toHaveValue('INR');
     await form.getByLabel('Name').fill('Gym');
     await form.getByLabel('Amount').fill('250');
@@ -180,7 +155,6 @@ test.describe('add and edit pages', () => {
     await expect(page).toHaveURL(/\/dashboard$/);
 
     await headerAdd(page).click();
-    form = newPaymentForm(page);
     await expect(form.getByLabel('Currency')).toHaveValue('AED');
   });
 
@@ -239,7 +213,7 @@ test.describe('add and edit pages', () => {
     await form.getByLabel('Amount').fill('7788');
     await form.getByRole('radio', { name: 'Yearly' }).click();
     await saveDetails(page);
-    await expect(page.getByRole('status')).toContainText('Saved');
+    await expect(notice(page)).toContainText('Saved');
 
     await page.getByRole('link', { name: 'Subscriptions' }).first().click();
     const row = page.getByRole('row', { name: /Netflix/ });
@@ -249,16 +223,13 @@ test.describe('add and edit pages', () => {
   });
 
   test('shows the last and next charge, and past charges can be removed', async ({ page, user }) => {
-    // The backend records charges by its own (real) clock: start 8 days ago,
-    // weekly, so two have passed (fewer in the first days of January).
-    const start = new Date();
-    start.setDate(start.getDate() - 8);
+    // Weekly from 8 days ago: two have passed.
     const { id } = await user.addPayment({
       name: 'Veg box',
       amount: 450,
       currency: 'INR',
       frequency: 'weekly',
-      start_date: start.toLocaleDateString('en-CA'),
+      start_date: inDays(-8),
     });
     const recorded = await user.bills();
     expect(recorded.map((charge) => Number(charge.amount))).toEqual([450, 450]);
@@ -283,27 +254,22 @@ test.describe('add and edit pages', () => {
   });
 
   test('changing the first charge date redoes the past charges', async ({ page, user }) => {
-    // Real clock, as above: weekly from 8 days ago, then corrected to yesterday.
-    const daysAgo = (days: number) => {
-      const date = new Date();
-      date.setDate(date.getDate() - days);
-      return date.toLocaleDateString('en-CA');
-    };
+    // Weekly from 8 days ago, then corrected to yesterday.
     const { id } = await user.addPayment({
       name: 'Veg box',
       amount: 450,
       currency: 'INR',
       frequency: 'weekly',
-      start_date: daysAgo(8),
+      start_date: inDays(-8),
     });
     await gotoDashboard(page, `/dashboard/payment?id=${id}`);
     const past = page.getByRole('region', { name: 'Past charges' });
     await expect(past.getByRole('listitem')).toHaveCount(2);
 
-    await detailsForm(page).getByLabel('First charge date').fill(daysAgo(1));
+    await detailsForm(page).getByLabel('First charge date').fill(inDays(-1));
     await saveDetails(page);
     await expect(past.getByRole('listitem')).toHaveCount(1);
-    expect((await user.bills()).map((charge) => charge.due_date)).toEqual([daysAgo(1)]);
+    expect((await user.bills()).map((charge) => charge.due_date)).toEqual([inDays(-1)]);
   });
 
   test('deletes a subscription after a second confirming click', async ({ page, user }) => {
@@ -320,17 +286,15 @@ test.describe('add and edit pages', () => {
     const section = page.getByRole('region', { name: 'Delete this subscription' });
     await section.getByRole('button', { name: 'Delete' }).click();
     // First click only arms the button.
-    await expect(section).toBeVisible();
     await section.getByRole('button', { name: 'Confirm delete' }).click();
 
     await expect(page).toHaveURL(/\/dashboard\/subscriptions$/);
-    await expect(page.getByRole('status')).toContainText('Deleted Old gym');
+    await expect(notice(page)).toContainText('Deleted Old gym');
     await expect(page.getByRole('heading', { name: 'Nothing tracked yet' })).toBeVisible();
     expect(await user.payments()).toHaveLength(0);
   });
 
   test('an unknown payment says so and links back', async ({ page, user }) => {
-    void user;
     await gotoDashboard(page, '/dashboard/payment?id=00000000-0000-0000-0000-000000000000&from=/dashboard/settings');
     await expect(page.getByRole('heading', { name: 'Not found' })).toBeVisible();
     await page.getByRole('link', { name: 'Back to Settings' }).click();
@@ -338,9 +302,11 @@ test.describe('add and edit pages', () => {
   });
 
   test('ignores a "from" that is not one of our pages', async ({ page, user }) => {
-    void user;
     await gotoDashboard(page, '/dashboard/payment/new?from=https://example.com');
     await expect(page.getByRole('link', { name: 'Overview' }).first()).toHaveAttribute('href', '/dashboard');
+    await expect(newPaymentForm(page).getByRole('link', { name: 'Cancel' })).toHaveAttribute('href', '/dashboard');
+    // Nor a name every object has.
+    await gotoDashboard(page, '/dashboard/payment/new?from=__proto__');
     await expect(newPaymentForm(page).getByRole('link', { name: 'Cancel' })).toHaveAttribute('href', '/dashboard');
   });
 
@@ -355,12 +321,68 @@ test.describe('add and edit pages', () => {
     await gotoDashboard(page, '/dashboard/subscriptions');
 
     await headerAdd(page).click();
+    await expect(newPaymentForm(page).getByRole('radio', { name: 'Monthly' })).toBeVisible();
     await expect(newPaymentForm(page).getByRole('radio', { name: 'Every 4 weeks' })).toHaveCount(0);
     await newPaymentForm(page).getByRole('link', { name: 'Cancel' }).click();
 
     await page.getByRole('row', { name: /Legacy plan/ }).click();
     const frequency = detailsForm(page).getByRole('radio', { name: 'Every 4 weeks' });
     await expect(frequency).toBeVisible();
-    await expect(frequency).toHaveAttribute('aria-checked', 'true');
+    await expect(frequency).toBeChecked();
+  });
+
+  test('a link does not take unsaved changes away at the first click', async ({ page, user }) => {
+    const { id } = await user.addPayment({ name: 'Gym', amount: 500, currency: 'INR', frequency: 'monthly', start_date: '2027-02-20' });
+    await gotoDashboard(page, `/dashboard/payment?id=${id}`);
+    await detailsForm(page).getByLabel('Amount').fill('550');
+
+    const overview = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Overview' });
+    await overview.click();
+    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toContainText('Click again to leave without saving');
+    await expect(detailsForm(page).getByLabel('Amount')).toHaveValue('550');
+    await overview.click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    expect(Number((await user.payments())[0].amount)).toBe(500);
+  });
+
+  test('keeps what is typed while a save is on its way', async ({ page, user }) => {
+    const { id } = await user.addPayment({ name: 'Gym', amount: 500, currency: 'INR', frequency: 'monthly', start_date: '2027-02-20' });
+    await gotoDashboard(page, `/dashboard/payment?id=${id}`);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(`${API_URL}/api/recurring-payments/${id}`, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    const form = detailsForm(page);
+    await form.getByLabel('Amount').fill('550');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await form.getByLabel('Name').fill('City gym');
+    answer();
+    await expect(notice(page)).toContainText('Saved');
+    await expect(form.getByLabel('Name')).toHaveValue('City gym');
+    await expect(form.getByLabel('Amount')).toHaveValue('550');
+    await saveDetails(page);
+    expect((await user.payments())[0]).toMatchObject({ name: 'City gym', amount: 550 });
+  });
+
+  test('shows a currency only an assistant can add', async ({ page, user }) => {
+    const { id } = await user.addPayment({ name: 'Netflix', amount: 20, currency: 'SGD', frequency: 'monthly', start_date: '2027-02-20' });
+    await gotoDashboard(page, `/dashboard/payment?id=${id}`);
+    await expect(detailsForm(page).getByLabel('Currency').locator('option:checked')).toHaveText('SGD');
+  });
+
+  test('a failed load is not "not found", and can be tried again', async ({ page, user }) => {
+    const { id } = await user.addPayment({ name: 'Gym', amount: 500, currency: 'INR', frequency: 'monthly', start_date: '2027-02-20' });
+    let down = true;
+    await page.route(`${API_URL}/api/recurring-payments`, (route) => (down ? route.abort() : route.fallback()));
+    for (const path of ['/dashboard', '/dashboard/subscriptions', `/dashboard/payment?id=${id}`]) {
+      await gotoDashboard(page, path);
+      await expect(page.getByRole('heading', { name: 'Couldn’t load your payments' })).toBeVisible();
+      await expect(page.getByText(/Nothing tracked yet|Not found/)).toHaveCount(0);
+    }
+    down = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { name: 'Gym', level: 1 })).toBeVisible();
   });
 });

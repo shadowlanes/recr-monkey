@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ChargeRepository } from '../db/ChargeRepository.ts';
+import type { ChargeRepository, NewCharge } from '../db/ChargeRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
 import type { Charge, Subscription } from '../domain/types.ts';
 import { chargeDatesBetween, isPaidByHand, isVariable, nextDue, nextUnposted } from '../lib/bills.ts';
@@ -47,8 +47,8 @@ export const billQuery = new InputSchema(
   }),
 );
 
-/** Before any charge: clears from an end date on, and nothing older. */
-const EARLIEST = '0001-01-01';
+/** More than half of the longest gap between two charges, a year. */
+const HALF_YEAR_DAYS = 184;
 
 export interface PostedBill {
   bill: Charge;
@@ -96,9 +96,9 @@ export class BillService {
     });
   }
 
-  /** Every bill with a due date in [from, to] (YYYY-MM-DD, inclusive). */
-  between(userId: string, from: string, to: string): Promise<Charge[]> {
-    return this.#bills.list(userId, { from, to });
+  /** Every bill and recorded charge, by payment. */
+  async byPayment(userId: string): Promise<Map<string, Charge[]>> {
+    return Map.groupBy(await this.#bills.list(userId), (charge) => charge.payment_id);
   }
 
   /** Records a bill, replacing one already posted for the same due date. */
@@ -169,9 +169,13 @@ export class BillService {
     raw: unknown,
   ): Promise<{ bill: Charge | null; subscription: Subscription | null }> {
     const { paid } = paidInput.parse(raw);
+    const existing = await this.#bills.find(userId, id);
+    const subscription = existing && (await this.#subscriptions.find(userId, existing.payment_id));
+    if (!paid && subscription?.autopay) {
+      throw new ServiceError(400, 'paid: it is on autopay, so its charges are always paid');
+    }
     const bill = await this.#bills.setPaid(userId, id, paid);
     if (!bill) throw new ServiceError(404, 'Bill not found');
-    const subscription = await this.#subscriptions.find(userId, bill.payment_id);
     const toCome = bill.due_date >= formatDateOnly(new Date());
     if (!paid && subscription && (isVariable(subscription) ? !bill.amount_confirmed : toCome)) {
       await this.#bills.delete(userId, id);
@@ -189,7 +193,10 @@ export class BillService {
     const existing = await this.#bills.find(userId, id);
     const subscription = existing && (await this.#subscriptions.find(userId, existing.payment_id));
     if (!existing || !subscription) throw new ServiceError(404, 'Bill not found');
-    if (!isVariable(subscription)) throw new ServiceError(400, 'id: only a posted bill can be corrected');
+    // A bill posted at a guess can still be settled once the amount is fixed.
+    if (!isVariable(subscription) && existing.amount_confirmed) {
+      throw new ServiceError(400, 'id: only a posted bill can be corrected');
+    }
     const bill = await this.#bills.upsert(userId, subscription.id, existing.due_date, amount);
     const synced = await this.#syncAmount(userId, subscription);
     this.#onChange(userId);
@@ -216,45 +223,73 @@ export class BillService {
    */
   async recordCharges(userId: string): Promise<void> {
     for (const payment of await this.#subscriptions.listBehind(userId, this.#dayBefore(new Date()))) {
-      await this.#record(userId, payment, payment.charges_through, () => payment.amount);
+      await this.#record(userId, payment, payment.charges_through);
     }
-  }
-
-  /** Brings the charges in line with an edited payment (recordCharges ran before the edit). */
-  async applyEdit(userId: string, before: Subscription, after: Subscription): Promise<void> {
-    // On autopay nothing is left for the user to pay.
-    if (after.autopay && !before.autopay) await this.#bills.setAllPaid(userId, after.id);
-    if (isVariable(after)) return this.recordAmount(userId, after);
-    if (isVariable(before)) {
-      // No longer varies: its posted bills stay, charges are recorded from today.
-      return this.#subscriptions.setChargesThrough(userId, after.id, this.#recordableThrough(after));
-    }
-    if (before.start_date !== after.start_date) {
-      // The first charge date was corrected: redo this year's charges on the
-      // new dates, each at the price in force at the time.
-      const old = await this.#bills.clear(userId, after.id, after.start_date, this.#yearStart());
-      const closest = (date: string) => old.findLast((charge) => charge.due_date <= date) ?? old[0];
-      await this.#record(
-        userId,
-        after,
-        null,
-        (date) => (closest(date) ?? after).amount,
-        (date) => closest(date)?.paid,
-      );
-    }
-    if (before.end_date !== after.end_date) await this.#applyEnd(userId, before.end_date, after);
   }
 
   /**
-   * A new end date: charges from it on never happened, and moving a past one
-   * later brings back those in between. Clearing it (resuming) adds nothing:
-   * the time the payment was off stays uncharged.
+   * Brings the charges in line with an edited payment (recordCharges ran before
+   * the edit). Returns the payment, a variable bill's amount in line too.
+   */
+  async applyEdit(userId: string, before: Subscription, after: Subscription): Promise<Subscription> {
+    // On autopay nothing is left for the user to pay.
+    if (after.autopay && !before.autopay) await this.#bills.setAllPaid(userId, after.id);
+    if (isVariable(after)) {
+      // A fixed payment's charges become its bills, unchanged unless the amount was.
+      if (isVariable(before) || before.amount !== after.amount || !(await this.#bills.latest(userId, after.id))) {
+        await this.recordAmount(userId, after);
+      }
+      return this.#syncAmount(userId, after);
+    }
+    if (isVariable(before)) {
+      // No longer varies: its posted bills stay, charges are recorded from today.
+      await this.#subscriptions.setChargesThrough(userId, after.id, this.#recordableThrough(after));
+      return after;
+    }
+    if (before.start_date !== after.start_date) await this.#reschedule(userId, before, after);
+    if (before.end_date !== after.end_date) await this.#applyEnd(userId, before.end_date, after);
+    return after;
+  }
+
+  /**
+   * The first charge date was corrected: redoes this year's charges on the new
+   * dates. Each takes the price of the old charge closest to it, and is paid if
+   * that one was. One paid ahead stays paid, on its new date.
+   */
+  async #reschedule(userId: string, before: Subscription, after: Subscription): Promise<void> {
+    const old = await this.#bills.clear(userId, after.id, after.start_date, this.#yearStart());
+    const today = formatDateOnly(new Date());
+    const known = new Map<string, Partial<NewCharge>>();
+    if (old.length) {
+      const last = parseDateOnly([old.at(-1)!.due_date, today].sort()[1]);
+      last.setDate(last.getDate() + HALF_YEAR_DAYS);
+      const dates = chargeDatesBetween(after, this.#recordableFrom(after), last).map(formatDateOnly);
+      for (const date of dates) {
+        const charge = this.#closest(old, date, (row) => row.due_date);
+        // Each old charge answers for one new date only, or one payment would settle two.
+        const same = this.#closest(dates, charge.due_date, (day) => day) === date;
+        if (date < today) {
+          const settled = same || before.frequency !== after.frequency;
+          known.set(date, { amount: charge.amount, ...(settled && { paid: charge.paid }) });
+        } else if (same && charge.due_date >= today) {
+          await this.#bills.upsert(userId, after.id, date, charge.amount, charge.paid);
+        }
+      }
+    }
+    await this.#record(userId, after, null, (date) => known.get(date));
+  }
+
+  /**
+   * A new end date: charges from it on never happened, and moving it later
+   * brings back those in between. Clearing it (resuming) adds nothing: the time
+   * the payment was off stays uncharged.
    */
   async #applyEnd(userId: string, previous: string | null, after: Subscription): Promise<void> {
-    if (!after.end_date) return;
-    await this.#bills.clear(userId, after.id, EARLIEST, after.end_date);
+    if (!after.end_date) return this.#bills.dropEnded(userId, after.id);
+    await this.#bills.setEnd(userId, after.id, after.end_date);
     if (previous && previous < after.end_date) {
-      await this.#record(userId, after, this.#dayBefore(parseDateOnly(previous)), () => after.amount);
+      const from = [previous, after.start_date].sort()[1];
+      await this.#record(userId, after, this.#dayBefore(parseDateOnly(from)));
     }
   }
 
@@ -277,18 +312,18 @@ export class BillService {
 
   /**
    * Records a fixed payment's charges after `recorded`; with nothing recorded
-   * (null), from its first charge date, but no earlier than this year. One paid
-   * by hand has its charges unpaid from pay_since on, unless `paidOn` knows.
+   * (null), from its first charge date, but no earlier than this year. Each is
+   * at the current price, and unpaid when made by hand from pay_since on,
+   * unless `known` says otherwise.
    */
   async #record(
     userId: string,
     payment: Subscription,
     recorded: string | null,
-    priceOn: (date: string) => number,
-    paidOn: (date: string) => boolean | undefined = () => undefined,
+    known: (date: string) => Partial<NewCharge> | undefined = () => undefined,
   ): Promise<void> {
-    let from = parseDateOnly(recorded ?? [payment.start_date, this.#yearStart()].sort()[1]);
-    if (recorded) from = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
+    const from = recorded ? parseDateOnly(recorded) : this.#recordableFrom(payment);
+    if (recorded) from.setDate(from.getDate() + 1);
     const yesterday = parseDateOnly(this.#dayBefore(new Date()));
     const dates = chargeDatesBetween(payment, from, yesterday).map(formatDateOnly);
     await this.#bills.addMissing(
@@ -296,11 +331,17 @@ export class BillService {
       payment.id,
       dates.map((date) => ({
         due_date: date,
-        amount: priceOn(date),
-        paid: payment.autopay || date < payment.pay_since || (paidOn(date) ?? false),
+        amount: payment.amount,
+        paid: payment.autopay || date < payment.pay_since,
+        ...known(date),
       })),
     );
     await this.#subscriptions.setChargesThrough(userId, payment.id, this.#recordableThrough(payment));
+  }
+
+  #closest<T>(rows: T[], date: string, dateOf: (row: T) => string): T {
+    const gap = (row: T) => Math.abs(+parseDateOnly(dateOf(row)) - +parseDateOnly(date));
+    return rows.reduce((best, row) => (gap(row) < gap(best) ? row : best));
   }
 
   /** Where to look for a charge without a bill: one paid by hand can be overdue. */
@@ -312,6 +353,11 @@ export class BillService {
   #isChargeDate(payment: Subscription, date: string): boolean {
     const day = parseDateOnly(date);
     return date >= payment.start_date && chargeDatesBetween(payment, day, day).length > 0;
+  }
+
+  /** The first charge, but no earlier than this year. */
+  #recordableFrom(payment: Subscription): Date {
+    return parseDateOnly([payment.start_date, this.#yearStart()].sort()[1]);
   }
 
   /** Yesterday, or the eve of a first charge still to come: nothing is charged before it. */

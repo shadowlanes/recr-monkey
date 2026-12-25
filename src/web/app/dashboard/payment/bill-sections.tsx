@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useData } from '../../contexts/data-context';
 import { BillAmount, RecurringPayment } from '../../types';
 import { billPeriods } from '../../lib/bill-periods';
@@ -10,11 +10,10 @@ import { categoryColor, categoryOf } from '../../lib/categories';
 import { parseDateOnly, startOfDay } from '../../lib/upcoming';
 import Button from '../../components/ui/button';
 import { Input } from '../../components/ui/field';
+import ErrorBanner from '../../components/ui/error-banner';
+import { formatDay } from '../../lib/dates';
 
-const formatDay = (dateStr: string) =>
-  parseDateOnly(dateStr).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-
-const cardHeading = 'font-display font-extrabold text-xl tracking-tight';
+export const cardHeading = 'font-display font-extrabold text-xl tracking-tight';
 
 /**
  * A chart of the bills so far, over a span that suits how often they come
@@ -106,6 +105,7 @@ export function BillHistory({ payment, history }: { payment: RecurringPayment; h
   const variable = isVariable(payment);
   const noun = variable ? 'bill' : 'charge';
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const years = new Map<number, BillAmount[]>();
@@ -120,11 +120,14 @@ export function BillHistory({ payment, history }: { payment: RecurringPayment; h
       return;
     }
     setError(null);
+    setRemoving(true);
     try {
       await deleteBill(billId);
       setConfirming(null);
     } catch {
       setError(`Removing the ${noun} failed. Try again.`);
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -138,11 +141,7 @@ export function BillHistory({ payment, history }: { payment: RecurringPayment; h
           Recorded for you once each charge date passes. Remove any you weren&apos;t charged.
         </p>
       )}
-      {error && (
-        <p role="alert" className="my-3 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-          {error}
-        </p>
-      )}
+      <ErrorBanner message={error} className="my-3" />
       {history.length === 0 && <p className="text-sm text-muted mt-2">{variable ? 'No bills posted yet.' : 'None yet.'}</p>}
       {[...years.entries()].map(([year, rows]) => (
         <section key={year} aria-label={`${variable ? 'Bills' : 'Charges'} in ${year}`}>
@@ -157,7 +156,7 @@ export function BillHistory({ payment, history }: { payment: RecurringPayment; h
           </h3>
           <ul>
             {rows.map((bill) => {
-              const day = formatDay(bill.due_date);
+              const day = formatDay(parseDateOnly(bill.due_date));
               const armed = confirming === bill.id;
               return (
                 <li key={bill.id} className="flex flex-wrap items-center gap-3 py-1.5 border-b border-line text-sm">
@@ -179,6 +178,7 @@ export function BillHistory({ payment, history }: { payment: RecurringPayment; h
                     variant={armed ? 'danger' : 'ghost'}
                     size="sm"
                     className="min-w-21"
+                    disabled={removing}
                     onClick={() => handleRemove(bill.id)}
                     aria-label={armed ? `Confirm removing the ${day} ${noun}` : `Remove the ${day} ${noun}`}
                   >
@@ -209,7 +209,7 @@ function ConfirmAmount({ bill, day, currency }: { bill: BillAmount; day: string;
     try {
       await setBillAmount(bill.id, parseFloat(amount));
     } catch (err) {
-      setError(`Saving failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+      setError(`Saving failed: ${(err as Error).message}`);
       setSaving(false);
     }
   };

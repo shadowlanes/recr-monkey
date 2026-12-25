@@ -1,5 +1,5 @@
 // DUPLICATED between src/web/app/lib and src/backend/src/lib.
-// Keep the two copies byte-identical (diff them); both have unit tests.
+// Keep the two copies byte-identical: copies.test.ts in the backend checks it.
 // Bills: what a year of a payment adds up to when its amount varies.
 
 import { monthlyAmount } from './money.ts';
@@ -8,8 +8,8 @@ import {
   chargesOn,
   formatDateOnly,
   nextCharge,
-  nextChargeDate,
   parseDateOnly,
+  scheduledDate,
   startOfDay,
   upcomingCharges,
 } from './upcoming.ts';
@@ -48,42 +48,6 @@ export function isVariable(payment: { amount_type: AmountType }): boolean {
   return payment.amount_type === 'variable';
 }
 
-const pad = (value: number) => String(value).padStart(2, '0');
-
-// A start date on the same schedule as `payment`, on or before `day`.
-function anchorOnOrBefore(payment: RecurringLike, day: Date): string {
-  const start = parseDateOnly(payment.start_date);
-  if (start <= day) return payment.start_date;
-  switch (payment.frequency) {
-    case 'weekly':
-    case '4weeks': {
-      const stepDays = payment.frequency === 'weekly' ? 7 : 28;
-      const msPerDay = 24 * 60 * 60 * 1000;
-      const days = Math.round((start.getTime() - day.getTime()) / msPerDay);
-      const anchor = new Date(start);
-      anchor.setDate(anchor.getDate() - Math.ceil(days / stepDays) * stepDays);
-      return formatDateOnly(anchor);
-    }
-    case 'monthly':
-      // December has 31 days, so the anchor keeps any day of the month.
-      return `${day.getFullYear() - 1}-12-${pad(start.getDate())}`;
-    case 'quarterly': {
-      // A 31-day month of the previous year on the same quarterly cycle
-      // (Oct, Aug or Dec), so the anchor keeps any day of the month.
-      const month = [10, 8, 12][start.getMonth() % 3];
-      return `${day.getFullYear() - 1}-${pad(month)}-${pad(start.getDate())}`;
-    }
-    case 'yearly': {
-      // The same day in an earlier year (Feb 29 needs a leap year).
-      let year = day.getFullYear() - 1;
-      while (new Date(year, start.getMonth(), start.getDate()).getMonth() !== start.getMonth()) {
-        year -= 1;
-      }
-      return `${year}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`;
-    }
-  }
-}
-
 // Every charge date of `payment` in calendar `year`, as if it had run all
 // year: a later start is projected back on its own schedule, an end ignored.
 export function chargeDatesInYear(payment: RecurringLike, year: number): Date[] {
@@ -95,12 +59,11 @@ export function chargeDatesInYear(payment: RecurringLike, year: number): Date[] 
 // starts after `first` is projected back on its own schedule; one that ends
 // stops there.
 export function chargeDatesBetween(payment: RecurringLike, first: Date, last: Date): Date[] {
-  const anchored = { start_date: anchorOnOrBefore(payment, first), frequency: payment.frequency };
   const dates: Date[] = [];
-  let date = nextChargeDate(anchored, first);
+  let date = scheduledDate(payment, first);
   while (date <= last && chargesOn(payment, date)) {
     dates.push(date);
-    date = nextChargeDate(anchored, new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1));
+    date = scheduledDate(payment, new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1));
   }
   return dates;
 }
@@ -159,11 +122,13 @@ export function paymentYear(payment: PayableLike, charges: BillLike[], today: Da
 }
 
 // What the payment costs per month at its current rate, in its billing
-// currency: the normalized amount, or for a variable bill a full year (posted
-// bills, every other charge at their average) spread over twelve months.
+// currency: the normalized amount, or for a variable bill a full year (the
+// bills for this year's charges, every other charge at their average) spread
+// over twelve months.
 export function monthlyEquivalent(payment: PayableLike, bills: BillLike[], year: number): number {
   if (!isVariable(payment)) return monthlyAmount(payment.amount, payment.frequency);
-  const inYear = bills.filter((bill) => parseDateOnly(bill.due_date).getFullYear() === year);
+  // By the charge, not the bill's own date: January's bill can come in December.
+  const inYear = bills.filter((bill) => settledCharge(payment, bill).getFullYear() === year);
   const actual = inYear.reduce((sum, bill) => sum + bill.amount, 0);
   const average = inYear.length > 0 ? actual / inYear.length : payment.amount;
   const missing = Math.max(0, chargeDatesInYear(payment, year).length - inYear.length);
@@ -185,10 +150,9 @@ const LATE_DAYS: Record<Frequency, number> = {
 // with charges on the 25th, a bill dated 10 Dec settles 25 Dec. Bills from
 // before the first charge settle the schedule projected back.
 export function settledCharge(payment: RecurringLike, bill: BillLike): Date {
-  const { start_date, frequency } = payment;
   const due = parseDateOnly(bill.due_date);
-  const from = new Date(due.getFullYear(), due.getMonth(), due.getDate() - LATE_DAYS[frequency]);
-  return nextChargeDate({ start_date: anchorOnOrBefore({ start_date, frequency }, from), frequency }, from);
+  const lateDays = LATE_DAYS[payment.frequency];
+  return scheduledDate(payment, new Date(due.getFullYear(), due.getMonth(), due.getDate() - lateDays));
 }
 
 // The charge dates already on record: for a variable bill the ones its bills
@@ -196,7 +160,7 @@ export function settledCharge(payment: RecurringLike, bill: BillLike): Date {
 function recordedDays(payment: PayableLike, bills: BillLike[]): Set<string> {
   return new Set(
     bills.map((bill) =>
-      isVariable(payment) ? formatDateOnly(settledCharge(payment, bill)) : bill.due_date.slice(0, 10),
+      isVariable(payment) ? formatDateOnly(settledCharge(payment, bill)) : bill.due_date,
     ),
   );
 }

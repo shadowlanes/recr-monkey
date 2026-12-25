@@ -1,5 +1,5 @@
 import type { Server } from 'node:http';
-import express, { type Express, type RequestHandler, type Router } from 'express';
+import express, { type ErrorRequestHandler, type Express, type RequestHandler, type Router } from 'express';
 import type { CorsPolicy } from './CorsPolicy.ts';
 
 export interface HttpRoutes {
@@ -40,12 +40,22 @@ export class HttpServer {
     app.use(express.json());
     for (const [path, router] of Object.entries(routes.api)) app.use(path, router);
     app.use(routes.health);
+    app.use(this.#onError);
     this.app = app;
   }
 
   listen(port: number): Promise<Server> {
-    return new Promise((resolve) => {
-      const server = this.app.listen(port, '0.0.0.0', () => resolve(server));
+    return new Promise((resolve, reject) => {
+      const server = this.app.listen(port, '0.0.0.0', (error) => (error ? reject(error) : resolve(server)));
     });
   }
+
+  /** What fails before a controller runs: a body that is not JSON, a refused origin. */
+  readonly #onError: ErrorRequestHandler = (error, _req, res, next) => {
+    if (res.headersSent) return next(error);
+    const status = Number(error.status) || 500;
+    if (status >= 500) console.error('Request failed:', error);
+    const message = status >= 500 ? 'Something went wrong' : error.message;
+    res.status(status).json({ data: null, error: { message } });
+  };
 }

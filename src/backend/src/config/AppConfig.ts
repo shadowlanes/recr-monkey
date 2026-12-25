@@ -29,11 +29,8 @@ export class AppConfig {
   /** Browser origins allowed to call the API with cookies. */
   readonly webOrigins: string[];
   readonly google: GoogleSettings;
-  /**
-   * better-auth reads it from the environment itself; here it seals saved Google tokens.
-   * Null in production without one: nothing is saved then.
-   */
-  readonly authSecret: string | null;
+  /** better-auth reads it from the environment itself; here it seals saved Google tokens. */
+  readonly authSecret: string;
   /** Close registration on a publicly reachable instance. */
   readonly disableSignUp: boolean;
   /** LOCAL DEV ONLY: any email/password signs in. Never on in production. */
@@ -64,8 +61,9 @@ export class AppConfig {
         origins: { accounts: fake, oauth: fake, tasks: fake },
       };
     }
-    this.authSecret =
-      env.BETTER_AUTH_SECRET || env.AUTH_SECRET || (this.isProduction ? null : LOCAL_SECRET);
+    const secret = env.BETTER_AUTH_SECRET || env.AUTH_SECRET;
+    if (!secret && this.isProduction) throw new Error('Set BETTER_AUTH_SECRET: production has no default');
+    this.authSecret = secret || LOCAL_SECRET;
     this.disableSignUp = env.DISABLE_SIGNUP === 'true';
     this.devAuthEnabled = env.DEV_AUTH_BYPASS === 'true' && !this.isProduction;
   }

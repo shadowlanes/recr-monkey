@@ -1,22 +1,18 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useData } from '../../contexts/data-context';
 import { useGoogleTasks } from '../../contexts/google-tasks-context';
-import { BillAmount, RecurringPayment } from '../../types';
+import { RecurringPayment } from '../../types';
 import { DueCharge, isVariable } from '../../lib/bills';
+import { formatNearDay } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 import { formatDateOnly, parseDateOnly } from '../../lib/upcoming';
 import Button from '../../components/ui/button';
 import { Field, Input } from '../../components/ui/field';
+import ErrorBanner from '../../components/ui/error-banner';
 
-const formatDay = (date: Date) =>
-  date.toLocaleDateString('en-IN', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
-  });
+const formatDay = (date: Date) => formatNearDay(date, { weekday: 'long', month: 'long' });
 
 /**
  * The charge the user has to pay next, oldest first, on the page of a payment
@@ -24,9 +20,11 @@ const formatDay = (date: Date) =>
  * shown.
  */
 export default function DueSection({ payment, due }: { payment: RecurringPayment; due: DueCharge | null }) {
-  const { undoPaid } = useData();
+  const { undoPaid, bills } = useData();
   const { status } = useGoogleTasks();
-  const [paid, setPaid] = useState<BillAmount | null>(null);
+  const [paidId, setPaidId] = useState<string | null>(null);
+  // Gone once it is removed, or no longer paid.
+  const paid = bills.find((bill) => bill.id === paidId && bill.paid);
   const [undoing, setUndoing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,9 +36,9 @@ export default function DueSection({ payment, due }: { payment: RecurringPayment
     setError(null);
     try {
       await undoPaid(paid.id);
-      setPaid(null);
+      setPaidId(null);
     } catch (err) {
-      setError(`Undoing failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+      setError(`Undoing failed: ${(err as Error).message}`);
     } finally {
       setUndoing(false);
     }
@@ -54,11 +52,7 @@ export default function DueSection({ payment, due }: { payment: RecurringPayment
       <h2 id="due-heading" className="font-display font-extrabold text-xl tracking-tight">
         {paid ? `Paid: ${formatMoney(paid.amount, payment.currency)}` : `${late ? 'Late: was due' : 'Due'} ${formatDay(due!.date)}`}
       </h2>
-      {error && (
-        <p role="alert" className="mt-3 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-          {error}
-        </p>
-      )}
+      <ErrorBanner message={error} className="mt-3" />
       {paid ? (
         <>
           <p className="text-sm text-ink-soft mt-1 mb-4">
@@ -70,7 +64,7 @@ export default function DueSection({ payment, due }: { payment: RecurringPayment
               Undo
             </Button>
             {due && (
-              <Button variant="ghost" onClick={() => setPaid(null)} disabled={undoing}>
+              <Button variant="ghost" onClick={() => setPaidId(null)} disabled={undoing}>
                 Show the next one
               </Button>
             )}
@@ -78,10 +72,10 @@ export default function DueSection({ payment, due }: { payment: RecurringPayment
         </>
       ) : (
         <PayForm
-          key={`${formatDateOnly(due!.date)}-${due!.amount}`}
+          key={`${formatDateOnly(due!.date)}-${due!.amount}-${due!.estimated}`}
           payment={payment}
           due={due!}
-          onPaid={setPaid}
+          onPaid={setPaidId}
         />
       )}
       {task && (
@@ -110,7 +104,7 @@ function PayForm({
 }: {
   payment: RecurringPayment;
   due: DueCharge;
-  onPaid: (bill: BillAmount) => void;
+  onPaid: (billId: string) => void;
 }) {
   const { markPaid, postBill } = useData();
   const variable = isVariable(payment);
@@ -129,10 +123,11 @@ function PayForm({
     const input = { payment_id: payment.id, amount: value, due_date: dueDate };
     setSaving(true);
     try {
-      if (paid) onPaid(await markPaid(input));
+      if (paid) onPaid((await markPaid(input)).id);
       else await postBill({ ...input, paid: false });
     } catch (err) {
-      setError(`Saving failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+      setError(`Saving failed: ${(err as Error).message}`);
+    } finally {
       setSaving(false);
     }
   };
@@ -154,11 +149,7 @@ function PayForm({
       }}
     >
       <p className="text-sm text-ink-soft mt-1 mb-4">{hint}</p>
-      {error && (
-        <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-          {error}
-        </p>
-      )}
+      <ErrorBanner message={error} />
       {variable && (
         <div className="flex flex-wrap gap-x-3">
           <div className="flex-[1_1_160px] min-w-0">

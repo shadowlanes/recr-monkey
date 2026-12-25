@@ -20,12 +20,6 @@ const PERMISSIONS = [
   'Add, change and delete subscriptions',
 ];
 
-function Card({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="card p-7">{children}</div>
-  );
-}
-
 function hostOf(uri: string): string {
   try {
     return new URL(uri).host;
@@ -37,7 +31,10 @@ function hostOf(uri: string): string {
 function Consent() {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const params = useSearchParams();
+  // A failed Google sign-in adds its error, which the signature does not cover.
+  const params = new URLSearchParams(useSearchParams());
+  params.delete('error');
+  params.delete('error_description');
   const oauthQuery = params.toString();
   const clientId = params.get('client_id') || '';
   const signed = params.has('sig');
@@ -58,8 +55,8 @@ function Consent() {
       .then((info) => {
         if (!cancelled) setClientName(info.client_name || 'An assistant');
       })
-      .catch(() => {
-        if (!cancelled) setFailure('This application is not recognised.');
+      .catch((error: Error) => {
+        if (!cancelled) setFailure(error.message);
       });
     return () => {
       cancelled = true;
@@ -78,11 +75,7 @@ function Consent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex justify-center py-16">
-        <LoadingAnimation size="large" />
-      </div>
-    );
+    return <LoadingAnimation size="large" />;
   }
 
   if (!user) {
@@ -98,7 +91,7 @@ function Consent() {
 
   if (error) {
     return (
-      <Card>
+      <div className="card p-7">
         <h1 className="font-display font-extrabold text-xl tracking-tight mb-2">
           Can&apos;t connect this assistant
         </h1>
@@ -106,20 +99,16 @@ function Consent() {
         <Button variant="ghost" onClick={() => router.push('/dashboard')}>
           Go to dashboard
         </Button>
-      </Card>
-    );
-  }
-
-  if (!clientName) {
-    return (
-      <div className="flex justify-center py-16">
-        <LoadingAnimation size="large" />
       </div>
     );
   }
 
+  if (!clientName) {
+    return <LoadingAnimation size="large" />;
+  }
+
   return (
-    <Card>
+    <div className="card p-7">
       <h1 className="font-display font-extrabold text-xl tracking-tight mb-1 text-balance">
         <span className="text-accent">{clientName}</span> wants to access your account
       </h1>
@@ -154,7 +143,7 @@ function Consent() {
           Allow
         </Button>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -164,13 +153,7 @@ export default function AuthorizePage() {
       <header className="py-5 mb-8">
         <Logo />
       </header>
-      <Suspense
-        fallback={
-          <div className="flex justify-center py-16">
-            <LoadingAnimation size="large" />
-          </div>
-        }
-      >
+      <Suspense fallback={<LoadingAnimation size="large" />}>
         <Consent />
       </Suspense>
     </div>

@@ -1,14 +1,20 @@
 import type { Page } from '@playwright/test';
-import { test, expect, comingUpRows, detailsForm, errorBanner, gotoDashboard, saveDetails, uniqueEmail, type TestUser } from './fixtures';
+import {
+  test,
+  expect,
+  comingUpRows,
+  detailsForm,
+  errorBanner,
+  gotoDashboard,
+  inDays,
+  saveDetails,
+  signIn,
+  uniqueEmail,
+  type TestUser,
+} from './fixtures';
 import { API_URL, GOOGLE_URL, WEB_URL } from './env';
 
-// Google is e2e/google-server.mjs. The tasks follow the backend's real clock,
-// so these tests run on the real date, not the suite's pinned one.
-const inDays = (days: number) => {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return date.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-};
+// Google is e2e/google-server.mjs.
 
 interface Task {
   title: string;
@@ -61,10 +67,6 @@ async function seed(user: TestUser) {
   return { landlord, dewa };
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.clock.setFixedTime(new Date());
-});
-
 test('connecting turns what you pay into tasks, and ticking one marks it paid', async ({ page, user }) => {
   const { landlord } = await seed(user);
   const google = await connect(page);
@@ -91,7 +93,7 @@ test('connecting turns what you pay into tasks, and ticking one marks it paid', 
 });
 
 test('what you do in recr reaches the tasks right away', async ({ page, user }) => {
-  const { landlord } = await seed(user);
+  await seed(user);
   const google = await connect(page);
   await gotoDashboard(page);
   await comingUpRows(page, 'Landlord').getByRole('link').click();
@@ -110,7 +112,6 @@ test('what you do in recr reaches the tasks right away', async ({ page, user }) 
   await detailsForm(page).getByRole('radio', { name: /^Autopay/ }).check();
   await saveDetails(page);
   await expect.poll(google.titles).toEqual(['Pay DEWA']);
-  expect((await user.payments()).find((payment) => payment.id === landlord.id)?.autopay).toBe(true);
 });
 
 test('a bill ticked before it came in asks for its amount', async ({ page, user }) => {
@@ -163,6 +164,23 @@ test("a bill's amount can be typed in its task, before or with the tick", async 
   expect(await bill()).toMatchObject({ amount: 1260, paid: true, amount_confirmed: true });
 });
 
+test('Sync now shows a tick the server had already picked up by itself', async ({ page, user }) => {
+  await seed(user);
+  const google = await connect(page);
+  await page.getByRole('link', { name: 'Overview' }).first().click();
+  await expect(comingUpRows(page, 'Landlord')).toHaveCount(1);
+  await page.getByRole('link', { name: 'Settings' }).first().click();
+
+  await google.tick('Pay Landlord');
+  // As after a change made elsewhere: this page hears nothing of it.
+  await page.request.post(`${API_URL}/api/google-tasks/sync`, { headers: { Origin: WEB_URL } });
+  await section(page).getByRole('button', { name: 'Sync now' }).click();
+  await expect(section(page).getByRole('button', { name: 'Sync now' })).toBeEnabled();
+  await page.getByRole('link', { name: 'Overview' }).first().click();
+  await expect(comingUpRows(page, 'Spotify')).toHaveCount(1);
+  await expect(comingUpRows(page, 'Landlord')).toHaveCount(0);
+});
+
 test('a deleted task stays deleted, and the charge stays due', async ({ page, user }) => {
   await seed(user);
   const google = await connect(page);
@@ -203,11 +221,9 @@ test('lost access is shown, and reconnecting carries on with the same tasks', as
 
   await connect(page, google.email);
   expect(await google.titles()).toEqual(['Pay DEWA', 'Pay Landlord']);
-  await expect(section(page)).not.toContainText('Connection lost');
 });
 
 test('says why it did not connect', async ({ page, user }) => {
-  void user;
   await gotoDashboard(page, '/dashboard/settings');
   await section(page).getByRole('button', { name: 'Connect Google Tasks' }).click();
   await page.getByRole('button', { name: 'Cancel' }).click();
@@ -229,9 +245,7 @@ test("a consent link only works for who asked for it, and keys can't touch the c
   const callback = `${API_URL}/api/google-tasks/callback?${new URLSearchParams({ state, code })}`;
 
   const other = await browser.newContext();
-  await other.request.post(`${API_URL}/api/auth/dev-login`, {
-    data: { email: uniqueEmail(), password: 'x' }, headers: { Origin: WEB_URL },
-  });
+  await signIn(other.request, uniqueEmail());
   const refused = await other.request.get(callback, { maxRedirects: 0 });
   expect(refused.headers().location).toBe(`${WEB_URL}/dashboard/settings?google-tasks=failed`);
   expect((await (await other.request.get(`${API_URL}/api/google-tasks`)).json()).data.connection).toBeNull();

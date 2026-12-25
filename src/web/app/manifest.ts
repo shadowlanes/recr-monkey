@@ -2,7 +2,7 @@ import type { MetadataRoute } from 'next';
 
 export const dynamic = 'force-static';
 
-// Colors mirror --bg / --accent in globals.css (manifests can't read CSS variables).
+// Both colors are --bg in globals.css (manifests can't read CSS variables).
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'recr',

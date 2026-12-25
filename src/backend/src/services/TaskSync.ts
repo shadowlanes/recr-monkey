@@ -3,8 +3,8 @@ import type { GoogleTasksRepository } from '../db/GoogleTasksRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
 import type { Charge, ChargeTask, GoogleConnection, Subscription } from '../domain/types.ts';
 import { GoogleApiError, type GoogleTask, type TaskFields, type TasksApi } from '../google/GoogleTasksClient.ts';
-import { type DueCharge, dueCharges, isPaidByHand, isVariable, settledCharge } from '../lib/bills.ts';
-import { formatDateOnly, parseDateOnly, startOfDay } from '../lib/upcoming.ts';
+import { type BillLike, type DueCharge, dueCharges, isPaidByHand, isVariable, settledCharge } from '../lib/bills.ts';
+import { formatDateOnly, startOfDay } from '../lib/upcoming.ts';
 import { AmountLine } from './AmountLine.ts';
 import type { BillService } from './BillService.ts';
 import { ServiceError } from './ServiceError.ts';
@@ -20,7 +20,6 @@ type Due = DueCharge & { payment: Subscription };
 
 /** What recr says about the user's charges, by `key`. */
 interface Charges {
-  payments: Map<string, Subscription>;
   /** To pay by hand in the next 30 days, or late. */
   open: Map<string, Due>;
   /** Recorded and paid. */
@@ -66,9 +65,12 @@ export class TaskSync {
     return changed;
   }
 
-  /** Removes the tasks still open, for a user who disconnects. */
-  async removeOpen(connection: GoogleConnection, google: TasksApi): Promise<void> {
-    if (!connection.list_id) return;
+  /** For a user who disconnects: takes in what they changed in Google, then removes the tasks still open. */
+  async close(connection: GoogleConnection, google: TasksApi): Promise<void> {
+    const tasks = connection.list_id && (await this.#ifThere(google.listTasks(connection.list_id)));
+    if (!connection.list_id || !tasks) return;
+    await this.#bills.recordCharges(connection.user_id);
+    await this.#pull(connection.user_id, tasks);
     for (const row of await this.#repository.tasks(connection.user_id)) {
       if (row.state === 'open') await this.#ifThere(google.deleteTask(connection.list_id, row.task_id));
     }
@@ -89,7 +91,7 @@ export class TaskSync {
   /** Google to recr: tasks ticked, unticked, deleted or given an amount since the last sync. */
   async #pull(userId: string, tasks: GoogleTask[]): Promise<boolean> {
     const byId = new Map(tasks.map((task) => [task.id, task]));
-    const { payments, open, paid } = await this.#read(userId);
+    const { open, paid } = await this.#read(userId);
     let changed = false;
     for (const row of await this.#repository.tasks(userId)) {
       if (row.state === 'dismissed') continue;
@@ -112,8 +114,7 @@ export class TaskSync {
           await this.#save(userId, { ...row, state: 'done', notes: typed === undefined ? row.notes : (task.notes ?? '') });
         } else if (!ticked && row.state === 'done') {
           const charge = paid.get(key);
-          const payment = payments.get(row.payment_id);
-          if (charge && payment && isPaidByHand(payment)) {
+          if (charge) {
             await this.#bills.setPaid(userId, charge.id, { paid: false });
             changed = true;
           }
@@ -142,15 +143,14 @@ export class TaskSync {
 
   /** recr to Google. */
   async #push(userId: string, google: TasksApi, listId: string, tasks: GoogleTask[]): Promise<void> {
-    const { payments, open, paid } = await this.#read(userId);
+    const { open, paid } = await this.#read(userId);
     const rows = await this.#repository.tasks(userId);
     for (const row of rows) {
       const key = this.#key(row.payment_id, row.charge_date);
       const charge = open.get(key);
-      const payment = payments.get(row.payment_id);
       if (charge) {
         if (row.state !== 'dismissed') await this.#update(userId, google, listId, row, charge);
-      } else if (row.state === 'open' && paid.has(key) && payment && isPaidByHand(payment)) {
+      } else if (row.state === 'open' && paid.has(key)) {
         await this.#ifThere(google.updateTask(listId, row.task_id, { done: true }));
         await this.#save(userId, { ...row, state: 'done' });
       } else if (row.state === 'open') {
@@ -189,7 +189,6 @@ export class TaskSync {
         charge_date: chargeDate,
         due_date,
         task_id: task.id,
-        task_date: told.date,
         title: told.title,
         notes: told.notes,
         url: task.webViewLink ?? null,
@@ -209,7 +208,7 @@ export class TaskSync {
     if (row.state === 'done') fields.done = false;
     if (Object.keys(fields).length === 0) return;
     await this.#ifThere(google.updateTask(listId, row.task_id, fields));
-    await this.#save(userId, { ...row, title, notes, due_date, task_date: fields.date ?? row.task_date, state: 'open' });
+    await this.#save(userId, { ...row, title, notes, due_date, state: 'open' });
   }
 
   /**
@@ -218,11 +217,12 @@ export class TaskSync {
    */
   #typed(row: ChargeTask, task: GoogleTask, charge: Due): number | null | undefined {
     if (!isVariable(charge.payment)) return undefined;
-    const told = this.#amountLine.find(row.notes);
+    const { notes } = this.#describe(charge, row.charge_date);
     const line = this.#amountLine.find(task.notes);
-    if (line === told) return undefined;
+    // recr wrote it: what it last told, or what a sync that stopped half way told since.
+    if (line === this.#amountLine.find(row.notes) || line === this.#amountLine.find(notes)) return undefined;
     // The bill came in on recr's side meanwhile, and recr wins.
-    if (!charge.estimated && this.#amountLine.find(this.#describe(charge, row.charge_date).notes) !== told) return undefined;
+    if (!charge.estimated && notes !== row.notes) return undefined;
     const amount = this.#amountLine.read(line, charge.payment.currency);
     return !charge.estimated && amount === charge.amount ? undefined : amount;
   }
@@ -232,20 +232,17 @@ export class TaskSync {
     await this.#bills.pay(
       userId,
       { payment_id: charge.payment.id, due_date: formatDateOnly(charge.date), amount: typed ?? charge.amount },
-      { amountConfirmed: typed === undefined ? !charge.estimated : typed !== null },
+      { amountConfirmed: !charge.estimated || typeof typed === 'number' },
     );
   }
 
   async #read(userId: string): Promise<Charges> {
-    const payments = await this.#subscriptions.list(userId);
-    const charges = new Map<string, Charge[]>();
-    for (const charge of await this.#charges.list(userId)) {
-      charges.set(charge.payment_id, [...(charges.get(charge.payment_id) ?? []), charge]);
-    }
+    const payments = (await this.#subscriptions.list(userId)).filter(isPaidByHand);
+    const charges = Map.groupBy(await this.#charges.list(userId), (charge) => charge.payment_id);
     const open = new Map<string, Due>();
     const billsOf = (payment: Subscription) => charges.get(payment.id) ?? [];
-    for (const due of dueCharges(payments.filter(isPaidByHand), billsOf, WINDOW_DAYS, new Date())) {
-      const date = due.estimated ? formatDateOnly(due.date) : this.#chargeDate(due.payment, due);
+    for (const due of dueCharges(payments, billsOf, WINDOW_DAYS, new Date())) {
+      const date = this.#chargeDate(due.payment, { due_date: formatDateOnly(due.date), amount: due.amount });
       const key = this.#key(due.payment.id, date);
       if (!open.has(key)) open.set(key, due);
     }
@@ -253,20 +250,16 @@ export class TaskSync {
     for (const payment of payments) {
       for (const charge of billsOf(payment)) {
         if (!charge.paid) continue;
-        const key = this.#key(
-          payment.id,
-          this.#chargeDate(payment, { date: parseDateOnly(charge.due_date), amount: charge.amount }),
-        );
+        const key = this.#key(payment.id, this.#chargeDate(payment, charge));
         if (!paid.has(key)) paid.set(key, charge);
       }
     }
-    return { payments: new Map(payments.map((payment) => [payment.id, payment])), open, paid };
+    return { open, paid };
   }
 
   /** The date on the schedule a charge is for: a variable bill can be dated off it. */
-  #chargeDate(payment: Subscription, { date, amount }: { date: Date; amount: number }): string {
-    const due_date = formatDateOnly(date);
-    return isVariable(payment) ? formatDateOnly(settledCharge(payment, { due_date, amount })) : due_date;
+  #chargeDate(payment: Subscription, bill: BillLike): string {
+    return isVariable(payment) ? formatDateOnly(settledCharge(payment, bill)) : bill.due_date;
   }
 
   #describe({ payment, date, amount, estimated }: Due, chargeDate: string): { title: string; notes: string } {

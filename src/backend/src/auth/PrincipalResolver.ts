@@ -1,4 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
+import { isAPIError } from 'better-auth/api';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { OAuthRepository } from '../db/OAuthRepository.ts';
 import type { Principal } from '../domain/types.ts';
@@ -39,7 +40,10 @@ export class PrincipalResolver {
       return token.startsWith(KEY_PREFIX) ? this.#fromApiKey(token) : this.#fromOAuthToken(token);
     }
 
-    const session = await this.#auth.api.getSession({ headers: fromNodeHeaders(headers) });
+    const session = await this.#auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((error) => {
+      if (isAPIError(error) && error.statusCode === 401) return null;
+      throw error;
+    });
     if (!session?.user) return null;
     return { userId: session.user.id, via: 'session', canWrite: true };
   }

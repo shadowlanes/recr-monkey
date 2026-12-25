@@ -15,12 +15,7 @@ export class BillController extends Controller {
     // ?payment_id= and ?year= narrow the list; newest due date first.
     router.get(
       '/',
-      this.respond('Failed to get bills', (req) =>
-        this.#bills.list(this.userId(req), {
-          payment_id: req.query.payment_id === undefined ? undefined : this.text(req.query.payment_id),
-          year: req.query.year === undefined ? undefined : this.text(req.query.year),
-        }),
-      ),
+      this.respond('Failed to get bills', (req) => this.#bills.list(this.userId(req), req.query)),
     );
 
     // { bill, subscription }: the payment comes back with its amount synced.

@@ -4,6 +4,7 @@ import { Suspense, useState } from 'react';
 import { useData } from '../../contexts/data-context';
 import { useSettings } from '../../contexts/settings-context';
 import { PaymentSource } from '../../types';
+import { formatDay } from '../../lib/dates';
 import { DISPLAY_CURRENCIES } from '../../lib/money';
 import Button from '../../components/ui/button';
 import ChipGroup from '../../components/ui/chip-group';
@@ -20,7 +21,7 @@ const TYPE_LABEL: Record<PaymentSource['type'], string> = {
 };
 
 export default function Settings() {
-  const { paymentSources, recurringPayments, isLoading, error } = useData();
+  const { paymentSources, recurringPayments, isLoading } = useData();
   const { rates, displayCurrency, setDisplayCurrency } = useSettings();
   const { notify, highlight, highlightedId } = useNotice();
   // The source being edited in place, 'new' while adding one; one at a time.
@@ -32,23 +33,13 @@ export default function Settings() {
   const done = () => setEditingId(null);
 
   if (isLoading) {
-    return (
-      <div className="text-center py-16">
-        <LoadingAnimation size="large" />
-      </div>
-    );
+    return <LoadingAnimation size="large" />;
   }
 
-  const usdToInr = rates?.rates?.INR;
+  const usdToInr = rates && `1 USD = ₹${rates.rates.INR.toFixed(2)}`;
 
   return (
     <div className="max-w-2xl">
-      {error && (
-        <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-          {error}
-        </p>
-      )}
-
       <section className="mb-10">
         <h2 className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
           Payment sources
@@ -140,17 +131,16 @@ export default function Settings() {
         <ChipGroup
           aria-label="Display currency"
           options={DISPLAY_CURRENCIES.map((currency) => ({ value: currency, label: currency }))}
-          value={displayCurrency as (typeof DISPLAY_CURRENCIES)[number]}
+          value={displayCurrency}
           onChange={setDisplayCurrency}
         />
         <p className="text-xs text-muted mt-2.5">
           Totals and normalized amounts convert to this currency. Each subscription keeps its own
           billing currency.
-          {usdToInr &&
-            rates &&
-            ` Rates refresh daily (1 USD = ₹${usdToInr.toFixed(2)}, as of ${new Date(
-              rates.fetched_at,
-            ).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}).`}
+          {rates &&
+            (rates.fetched_at
+              ? ` Rates refresh daily (${usdToInr}, as of ${formatDay(new Date(rates.fetched_at))}).`
+              : ` Today’s rates could not be fetched, so these are rough ones (${usdToInr}).`)}
         </p>
       </section>
 

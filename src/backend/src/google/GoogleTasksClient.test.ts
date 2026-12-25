@@ -81,7 +81,7 @@ describe('TokenCipher', () => {
     const sealed = cipher.seal('token');
     assert.notEqual(sealed, cipher.seal('token'));
     assert.equal(cipher.open(sealed), 'token');
-    assert.equal(cipher.open(`${sealed.slice(0, -2)}AA`), null);
+    assert.equal(cipher.open(`${sealed.slice(0, -1)}${sealed.endsWith('A') ? 'B' : 'A'}`), null);
     assert.equal(cipher.open(''), null);
     assert.equal(new TokenCipher('secret', 'b').open(sealed), null);
     assert.equal(new TokenCipher('other', 'a').open(sealed), null);

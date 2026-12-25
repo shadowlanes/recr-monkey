@@ -6,6 +6,8 @@ import Button from '../../components/ui/button';
 import InlinePanel from '../../components/ui/inline-panel';
 import ChipGroup from '../../components/ui/chip-group';
 import { Field, Input } from '../../components/ui/field';
+import ErrorBanner from '../../components/ui/error-banner';
+import { formatDay } from '../../lib/dates';
 
 const MCP_URL = `${API_URL}/mcp`;
 
@@ -14,10 +16,7 @@ const SCOPE_LABEL: Record<ApiKey['scope'], string> = {
   write: 'Read and write',
 };
 
-const formatDay = (value: string) =>
-  new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-
-function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
@@ -32,18 +31,18 @@ function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) 
 
   return (
     <Button variant="ghost" size="sm" onClick={copy} className="shrink-0">
-      {copied ? 'Copied' : label}
+      {copied ? 'Copied' : 'Copy'}
     </Button>
   );
 }
 
-function CodeLine({ text, copyLabel }: { text: string; copyLabel?: string }) {
+function CodeLine({ text }: { text: string }) {
   return (
     <div className="flex items-start gap-2.5 bg-bg border border-line rounded-2xl pl-3 pr-2 py-2">
       <code className="flex-1 min-w-0 font-mono text-[12.5px] leading-relaxed break-all select-all py-0.5">
         {text}
       </code>
-      <CopyButton text={text} label={copyLabel} />
+      <CopyButton text={text} />
     </div>
   );
 }
@@ -54,6 +53,7 @@ export default function AiAccess() {
   const [loadError, setLoadError] = useState<string | null>(null);
   // Id of the key or connection awaiting a second click
   const [confirmingRevoke, setConfirmingRevoke] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState(false);
 
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
@@ -85,7 +85,6 @@ export default function AiAccess() {
     setName('');
     setScope('write');
     setFormError(null);
-    setCreatedKey(null);
     setCreating(true);
   };
 
@@ -109,34 +108,27 @@ export default function AiAccess() {
     }
   };
 
-  const handleRevoke = async (id: string) => {
+  // Two clicks: the first arms the button.
+  const confirmThen = async (id: string, action: () => Promise<void>, failure: string) => {
     if (confirmingRevoke !== id) {
       setConfirmingRevoke(id);
       return;
     }
+    setRevoking(true);
     try {
-      await api.revokeApiKey(id);
+      await action();
       setConfirmingRevoke(null);
       await load();
     } catch {
-      setLoadError('Revoking failed. Try again.');
+      setLoadError(failure);
+    } finally {
+      setRevoking(false);
     }
   };
 
-  const handleDisconnect = async (clientId: string) => {
-    const confirmId = `connection:${clientId}`;
-    if (confirmingRevoke !== confirmId) {
-      setConfirmingRevoke(confirmId);
-      return;
-    }
-    try {
-      await api.revokeOAuthConnection(clientId);
-      setConfirmingRevoke(null);
-      await load();
-    } catch {
-      setLoadError('Disconnecting failed. Try again.');
-    }
-  };
+  const handleRevoke = (id: string) => confirmThen(id, () => api.revokeApiKey(id), 'Revoking failed. Try again.');
+  const handleDisconnect = (id: string) =>
+    confirmThen(`connection:${id}`, () => api.revokeOAuthConnection(id), 'Disconnecting failed. Try again.');
 
   return (
     <section className="mb-10">
@@ -145,11 +137,7 @@ export default function AiAccess() {
         Connect an AI assistant to read and manage your subscriptions.
       </p>
 
-      {loadError && (
-        <p role="alert" className="mb-3.5 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-          {loadError}
-        </p>
-      )}
+      <ErrorBanner message={loadError} className="mb-3.5" />
 
       <p className="text-xs font-bold uppercase tracking-wide text-muted mb-1.5">MCP server URL</p>
       <div className="mb-5">
@@ -173,13 +161,14 @@ export default function AiAccess() {
                   <span className="block font-semibold truncate">{connection.name || 'Unnamed assistant'}</span>
                   <span className="block text-[12.5px] text-muted">
                     Read and write · Connected{' '}
-                    <span className="font-mono tnum">{formatDay(connection.connected_at)}</span>
+                    <span className="font-mono tnum">{formatDay(new Date(connection.connected_at))}</span>
                   </span>
                 </span>
                 <Button
                   variant="danger"
                   size="sm"
                   onClick={() => handleDisconnect(connection.client_id)}
+                  disabled={revoking}
                 >
                   {confirmingRevoke === `connection:${connection.client_id}`
                     ? 'Confirm disconnect'
@@ -212,14 +201,14 @@ export default function AiAccess() {
                   <span className="font-mono tnum">recr_••••{key.key_hint}</span> ·{' '}
                   {key.last_used_at ? (
                     <>
-                      Last used <span className="font-mono tnum">{formatDay(key.last_used_at)}</span>
+                      Last used <span className="font-mono tnum">{formatDay(new Date(key.last_used_at))}</span>
                     </>
                   ) : (
                     'Never used'
                   )}
                 </span>
               </span>
-              <Button variant="danger" size="sm" onClick={() => handleRevoke(key.id)}>
+              <Button variant="danger" size="sm" onClick={() => handleRevoke(key.id)} disabled={revoking}>
                 {confirmingRevoke === key.id ? 'Confirm revoke' : 'Revoke'}
               </Button>
             </div>
@@ -246,13 +235,9 @@ export default function AiAccess() {
         </div>
       )}
       {creating && (
-        <InlinePanel label="Create an API key" onClose={() => setCreating(false)} className="mb-3.5">
+        <InlinePanel label="Create an API key" onClose={() => !saving && setCreating(false)} className="mb-3.5">
           <form onSubmit={handleCreate}>
-            {formError && (
-              <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-                {formError}
-              </p>
-            )}
+            <ErrorBanner message={formError} />
             <Field label="Name" htmlFor="api-key-name" hint="Where this key will be used.">
               <Input
                 id="api-key-name"

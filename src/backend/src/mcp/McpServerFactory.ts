@@ -65,7 +65,6 @@ export class McpServerFactory {
       { instructions: MCP_INSTRUCTIONS },
     );
     this.#registerReadTools(server, principal.userId);
-    // Read-only keys do not see the write tools at all.
     if (principal.canWrite) this.#registerWriteTools(server, principal.userId);
     return server;
   }
@@ -80,7 +79,7 @@ export class McpServerFactory {
         inputSchema: {},
         annotations: { readOnlyHint: true },
       },
-      () => this.#run(async () => (await this.#subscriptions.list(userId)).map((row) => this.#withoutOwner(row))),
+      () => this.#run(() => this.#subscriptions.list(userId)),
     );
 
     server.registerTool(
@@ -94,7 +93,7 @@ export class McpServerFactory {
         },
         annotations: { readOnlyHint: true },
       },
-      ({ days }) => this.#run(() => this.#subscriptions.upcoming(userId, days ?? 30)),
+      ({ days }) => this.#run(() => this.#subscriptions.upcoming(userId, days)),
     );
 
     server.registerTool(
@@ -118,7 +117,7 @@ export class McpServerFactory {
         inputSchema: {},
         annotations: { readOnlyHint: true },
       },
-      () => this.#run(async () => (await this.#sources.list(userId)).map((row) => this.#withoutOwner(row))),
+      () => this.#run(() => this.#sources.list(userId)),
     );
 
     server.registerTool(
@@ -133,8 +132,7 @@ export class McpServerFactory {
         },
         annotations: { readOnlyHint: true },
       },
-      (query) =>
-        this.#run(async () => (await this.#bills.list(userId, query)).map((row) => this.#withoutOwner(row))),
+      (query) => this.#run(() => this.#bills.list(userId, query)),
     );
   }
 
@@ -143,7 +141,8 @@ export class McpServerFactory {
       'add_subscription',
       {
         title: 'Add subscription',
-        description: `Add a recurring payment: a subscription, a bill (kind bill) for utilities and the like, or a transfer (kind transfer) for a credit card repayment or savings, which is due like a bill but never counts as spending and has no category. autopay defaults to false (the user pays it); set it to true when the user says it charges itself. amount is in the billing currency (3-letter ISO code such as INR, USD, AED). frequency is weekly, monthly, quarterly or yearly. start_date (YYYY-MM-DD) is the first charge date and anchors the others; any past charge date works if the first is unknown. Past charges this year are recorded from it. Left out, it is 1 January this year (today for a variable bill). category is optional, one of: ${CATEGORIES}. A bill whose amount changes with usage is amount_type variable: give its latest bill as amount and its due date as start_date.`,
+        description:
+          'Add a recurring payment: a subscription, a bill or a transfer (which has no category). autopay defaults to false (the user pays it); set it to true only when the user says it charges itself. Past charges this year are recorded from start_date; left out, it is 1 January this year (today for a variable bill). For a variable bill, give its latest bill as amount and its due date as start_date.',
         inputSchema: {
           name: fields.name,
           amount: fields.amount,
@@ -159,16 +158,7 @@ export class McpServerFactory {
         },
         annotations: { readOnlyHint: false, destructiveHint: false },
       },
-      (input) =>
-        this.#run(async () =>
-          this.#withoutOwner(
-            await this.#subscriptions.create(
-              userId,
-              input,
-              'mcp',
-            ),
-          ),
-        ),
+      (input) => this.#run(() => this.#subscriptions.create(userId, input, 'mcp')),
     );
 
     server.registerTool(
@@ -193,8 +183,7 @@ export class McpServerFactory {
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       },
-      ({ id, ...patch }) =>
-        this.#run(async () => this.#withoutOwner(await this.#subscriptions.update(userId, id, patch))),
+      ({ id, ...patch }) => this.#run(() => this.#subscriptions.update(userId, id, patch)),
     );
 
     server.registerTool(
@@ -211,11 +200,7 @@ export class McpServerFactory {
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       },
-      (input) =>
-        this.#run(async () => {
-          const { bill, subscription } = await this.#bills.post(userId, input);
-          return { bill: this.#withoutOwner(bill), subscription: this.#withoutOwner(subscription) };
-        }),
+      (input) => this.#run(() => this.#bills.post(userId, input)),
     );
 
     server.registerTool(
@@ -231,11 +216,7 @@ export class McpServerFactory {
         },
         annotations: { readOnlyHint: false, destructiveHint: false },
       },
-      (input) =>
-        this.#run(async () => {
-          const { bill, subscription } = await this.#bills.pay(userId, input);
-          return { bill: this.#withoutOwner(bill), subscription: this.#withoutOwner(subscription) };
-        }),
+      (input) => this.#run(() => this.#bills.pay(userId, input)),
     );
 
     server.registerTool(
@@ -262,16 +243,13 @@ export class McpServerFactory {
    */
   async #run(action: () => Promise<unknown>): Promise<CallToolResult> {
     try {
-      return { content: [{ type: 'text', text: JSON.stringify(await action(), null, 2) }] };
+      // The caller already knows who they are; never echo the owner id.
+      const text = JSON.stringify(await action(), (key, value) => (key === 'user_id' ? undefined : value), 2);
+      return { content: [{ type: 'text', text }] };
     } catch (error) {
       if (!(error instanceof ServiceError)) console.error('MCP tool error:', error);
       const message = error instanceof ServiceError ? error.message : 'Internal error';
       return { content: [{ type: 'text', text: message }], isError: true };
     }
-  }
-
-  /** The caller already knows who they are; never echo the owner id. */
-  #withoutOwner<T extends { user_id: string }>({ user_id: _owner, ...rest }: T): Omit<T, 'user_id'> {
-    return rest;
   }
 }

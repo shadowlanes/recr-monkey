@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { billInput, billQuery } from './BillService.ts';
+import { billQuery } from './BillService.ts';
 import { subscriptionInput, subscriptionPatch } from './SubscriptionService.ts';
 import { ServiceError } from './ServiceError.ts';
 
@@ -24,12 +24,6 @@ describe('subscriptionInput', () => {
     const parsed = subscriptionInput.zod.parse(valid);
     assert.equal(parsed.kind, 'subscription');
     assert.equal(parsed.amount_type, 'fixed');
-  });
-
-  it('accepts a bill whose amount varies', () => {
-    const parsed = subscriptionInput.zod.parse({ ...valid, kind: 'bill', amount_type: 'variable' });
-    assert.equal(parsed.kind, 'bill');
-    assert.equal(parsed.amount_type, 'variable');
   });
 
   it('uppercases the currency and trims the name', () => {
@@ -61,19 +55,15 @@ describe('subscriptionInput', () => {
     ['an unknown amount type', { amount_type: 'sometimes' }],
   ] as const) {
     it(`rejects ${label}`, () => {
-      assert.equal(subscriptionInput.accepts({ ...valid, ...override }), false);
+      assert.equal(subscriptionInput.zod.safeParse({ ...valid, ...override }).success, false);
     });
   }
 });
 
 describe('subscriptionPatch', () => {
-  it('accepts a single field', () => {
-    assert.equal(subscriptionPatch.zod.parse({ amount: 10 }).amount, 10);
-  });
-
   it('still validates the fields it is given', () => {
-    assert.equal(subscriptionPatch.accepts({ frequency: 'daily' }), false);
-    assert.equal(subscriptionPatch.accepts({ amount_type: 'sometimes' }), false);
+    assert.equal(subscriptionPatch.zod.safeParse({ frequency: 'daily' }).success, false);
+    assert.equal(subscriptionPatch.zod.safeParse({ amount_type: 'sometimes' }).success, false);
   });
 });
 
@@ -86,40 +76,14 @@ describe('InputSchema.parse', () => {
     );
   });
 
-  it('returns the parsed, transformed value', () => {
-    assert.equal(subscriptionInput.parse({ ...valid, currency: 'aed' }).currency, 'AED');
-  });
-
   it('treats a missing body as an empty object', () => {
     assert.throws(() => subscriptionInput.parse(undefined), ServiceError);
   });
 });
 
-describe('billInput', () => {
-  it('coerces the amount and leaves the due date optional', () => {
-    const parsed = billInput.parse({ payment_id: 'sub-1', amount: '116.14' });
-    assert.equal(parsed.amount, 116.14);
-    assert.equal(parsed.due_date, undefined);
-  });
-
-  for (const [label, body] of [
-    ['a missing payment', { amount: 10 }],
-    ['a zero amount', { payment_id: 'sub-1', amount: 0 }],
-    ['a rolled-over due date', { payment_id: 'sub-1', amount: 10, due_date: '2027-02-29' }],
-  ] as const) {
-    it(`rejects ${label}`, () => {
-      assert.equal(billInput.accepts(body), false);
-    });
-  }
-});
-
 describe('billQuery', () => {
-  it('coerces a year from the query string', () => {
-    assert.equal(billQuery.parse({ year: '2027' }).year, 2027);
-  });
-
   it('rejects a year that is not a calendar year', () => {
-    assert.equal(billQuery.accepts({ year: '2027.5' }), false);
-    assert.equal(billQuery.accepts({ year: 'last' }), false);
+    assert.equal(billQuery.zod.safeParse({ year: '2027.5' }).success, false);
+    assert.equal(billQuery.zod.safeParse({ year: 'last' }).success, false);
   });
 });

@@ -12,7 +12,10 @@ export interface ChargeFilter {
 
 export type NewCharge = Pick<Charge, 'due_date' | 'amount' | 'paid'>;
 
-/** charges rows: posted bills and recorded charges. Every query is scoped to the owning user. */
+/**
+ * charges rows: posted bills and recorded charges. Every query is scoped to the
+ * owning user. Rows past their payment's end date (`ended`) are never returned.
+ */
 export class ChargeRepository {
   readonly #pool: pg.Pool;
 
@@ -22,7 +25,7 @@ export class ChargeRepository {
 
   /** Newest due date first. */
   async list(userId: string, filter: ChargeFilter = {}): Promise<Charge[]> {
-    const conditions = ['user_id = $1'];
+    const conditions = ['user_id = $1', 'NOT ended'];
     const values: unknown[] = [userId];
     const add = (sql: string, value: unknown) => {
       values.push(value);
@@ -56,7 +59,7 @@ export class ChargeRepository {
        VALUES ($1, $2, $3, $4, COALESCE($5::boolean, TRUE), $6)
        ON CONFLICT (payment_id, due_date) DO UPDATE
          SET amount = EXCLUDED.amount, paid = COALESCE($5::boolean, charges.paid),
-             amount_confirmed = EXCLUDED.amount_confirmed
+             amount_confirmed = EXCLUDED.amount_confirmed, ended = FALSE
        RETURNING ${COLUMNS}`,
       [userId, paymentId, dueDate, amount, paid, amountConfirmed],
     );
@@ -106,8 +109,23 @@ export class ChargeRepository {
     );
   }
 
+  /** Hides a payment's charges from its end date on, and brings back earlier ones. */
+  async setEnd(userId: string, paymentId: string, endDate: string): Promise<void> {
+    await this.#pool.query(
+      `UPDATE charges SET ended = due_date >= $3
+       WHERE user_id = $1 AND payment_id = $2 AND ended <> (due_date >= $3)`,
+      [userId, paymentId, endDate],
+    );
+  }
+
+  /** Deletes the hidden ones: the payment runs on, and its time off stays uncharged. */
+  async dropEnded(userId: string, paymentId: string): Promise<void> {
+    await this.#pool.query('DELETE FROM charges WHERE user_id = $1 AND payment_id = $2 AND ended', [userId, paymentId]);
+  }
+
   /** Deletes a payment's charges dated before `before` or from `from` on; returns them, oldest first. */
   async clear(userId: string, paymentId: string, before: string, from: string): Promise<Charge[]> {
+    await this.dropEnded(userId, paymentId);
     const { rows } = await this.#pool.query<Charge>(
       `DELETE FROM charges
        WHERE user_id = $1 AND payment_id = $2 AND (due_date < $3 OR due_date >= $4)
@@ -120,7 +138,7 @@ export class ChargeRepository {
   /** The bill with the latest due date, if any. */
   async latest(userId: string, paymentId: string): Promise<Charge | null> {
     const { rows } = await this.#pool.query<Charge>(
-      `SELECT ${COLUMNS} FROM charges WHERE user_id = $1 AND payment_id = $2
+      `SELECT ${COLUMNS} FROM charges WHERE user_id = $1 AND payment_id = $2 AND NOT ended
        ORDER BY due_date DESC LIMIT 1`,
       [userId, paymentId],
     );

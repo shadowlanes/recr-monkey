@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useGoogleTasks } from '../contexts/google-tasks-context';
 import { useData } from '../contexts/data-context';
@@ -27,74 +27,45 @@ type Charge = DueCharge & { payment: RecurringPayment };
 type Show = 'all' | 'me' | 'auto';
 
 export default function Overview() {
-  const { recurringPayments, bills, isLoading, error } = useData();
+  const { recurringPayments, bills, isLoading } = useData();
   const { rates, displayCurrency } = useSettings();
   const { highlightedId } = useNotice();
   const [show, setShow] = useState<Show>('all');
 
   const today = startOfDay(new Date());
   const year = new Date().getFullYear();
-  const billsByPayment = useMemo(() => groupBills(bills), [bills]);
+  const billsByPayment = groupBills(bills);
+  const billsOf = (payment: RecurringPayment) => billsByPayment.get(payment.id) ?? [];
 
   // Once ended, a payment only counts in the year, not the monthly numbers.
   // Transfers count in no spend at all.
-  const [running, transfers] = useMemo(
-    () => {
-      const current = recurringPayments.filter((payment) => !hasEnded(payment, today));
-      return [current.filter(isSpending), current.filter((payment) => !isSpending(payment))];
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [recurringPayments],
-  );
+  const current = recurringPayments.filter((payment) => !hasEnded(payment, today));
+  const running = current.filter(isSpending);
+  const transfers = current.filter((payment) => !isSpending(payment));
 
-  // Native monthly cost of each payment: a variable bill counts its year / 12.
-  const monthlyNative = useMemo(
-    () =>
-      new Map(
-        recurringPayments.map((payment) => [
-          payment.id,
-          monthlyEquivalent(payment, billsByPayment.get(payment.id) ?? [], year),
-        ]),
-      ),
-    [recurringPayments, billsByPayment, year],
-  );
+  // Native monthly cost of a payment: a variable bill counts its year / 12.
+  const monthlyOf = (payment: RecurringPayment) => monthlyEquivalent(payment, billsOf(payment), year);
 
   // Monthly totals in the display currency: spending, and transfers apart
-  const [monthlyTotal, monthlyTransfers] = useMemo(() => {
-    if (!rates) return [null, null];
-    return [running, transfers].map((payments) =>
-      payments.reduce(
-        (total, payment) =>
-          total + convert(monthlyNative.get(payment.id) ?? 0, payment.currency, displayCurrency, rates),
-        0,
-      ),
-    );
-  }, [running, transfers, monthlyNative, rates, displayCurrency]);
+  const monthlySum = (payments: RecurringPayment[]) =>
+    rates &&
+    payments.reduce((sum, payment) => sum + convert(monthlyOf(payment), payment.currency, displayCurrency, rates), 0);
+  const monthlyTotal = monthlySum(running);
+  const monthlyTransfers = monthlySum(transfers);
 
   // Native monthly subtotals per billing currency, largest first
-  const perCurrency = useMemo(() => {
-    const totals = new Map<string, number>();
-    for (const payment of running) {
-      const monthly = monthlyNative.get(payment.id) ?? 0;
-      totals.set(payment.currency, (totals.get(payment.currency) || 0) + monthly);
-    }
-    const entries = [...totals.entries()];
-    if (rates) {
-      entries.sort(
-        (a, b) => convert(b[1], b[0], 'USD', rates) - convert(a[1], a[0], 'USD', rates),
-      );
-    }
-    return entries;
-  }, [running, monthlyNative, rates]);
+  const currencyTotals = new Map<string, number>();
+  for (const payment of running) {
+    currencyTotals.set(payment.currency, (currencyTotals.get(payment.currency) ?? 0) + monthlyOf(payment));
+  }
+  const perCurrency = [...currencyTotals.entries()];
+  if (rates) {
+    perCurrency.sort((a, b) => convert(b[1], b[0], 'USD', rates) - convert(a[1], a[0], 'USD', rates));
+  }
 
   // Each charge in the next 30 days, after any late one the user still has to
   // pay. A variable bill shows its last bill until its own is posted.
-  const charges = useMemo<Charge[]>(
-    () =>
-      dueCharges(recurringPayments, (payment) => billsByPayment.get(payment.id) ?? [], 30, today),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [recurringPayments, billsByPayment],
-  );
+  const charges: Charge[] = dueCharges(recurringPayments, billsOf, 30, today);
   const toPay = charges.filter((charge) => isPaidByHand(charge.payment));
   const onAutopay = charges.filter((charge) => !isPaidByHand(charge.payment));
   const mixed = toPay.length > 0 && onAutopay.length > 0;
@@ -113,41 +84,37 @@ export default function Overview() {
   }
 
   // Category breakdown of the monthly total
-  const categories = useMemo(() => {
-    if (!rates) return [];
-    const totals = new Map<string, number>();
+  const categoryTotals = new Map<string, number>();
+  if (rates) {
     for (const payment of running) {
-      const monthly = convert(monthlyNative.get(payment.id) ?? 0, payment.currency, displayCurrency, rates);
       const key = categoryLabel(payment.category);
-      totals.set(key, (totals.get(key) || 0) + monthly);
+      const monthly = convert(monthlyOf(payment), payment.currency, displayCurrency, rates);
+      categoryTotals.set(key, (categoryTotals.get(key) ?? 0) + monthly);
     }
-    return [...totals.entries()].sort((a, b) => b[1] - a[1]);
-  }, [running, monthlyNative, rates, displayCurrency]);
-  const categoriesSum = categories.reduce((sum, [, amount]) => sum + amount, 0);
+  }
+  const categories = [...categoryTotals.entries()].sort((a, b) => b[1] - a[1]);
 
   // Each payment over this calendar year (charges so far + still to come), in
   // the display currency, largest first
-  const yearRows = useMemo(() => {
-    if (!rates) return [];
-    return recurringPayments
-      .filter(isSpending)
-      .map((payment) => {
-        const stats = paymentYear(payment, billsByPayment.get(payment.id) ?? [], today);
-        const toDisplay = (amount: number) => convert(amount, payment.currency, displayCurrency, rates);
-        return {
-          payment,
-          stats,
-          soFar: toDisplay(stats.soFar),
-          toCome: toDisplay(stats.toCome),
-          estimated: toDisplay(stats.estimated),
-          total: toDisplay(stats.total),
-        };
-      })
-      // Ended in an earlier year: nothing to show this year.
-      .filter((row) => row.total > 0 || !hasEnded(row.payment, today))
-      .sort((a, b) => b.total - a.total);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recurringPayments, billsByPayment, rates, displayCurrency]);
+  const yearRows = !rates
+    ? []
+    : recurringPayments
+        .filter(isSpending)
+        .map((payment) => {
+          const stats = paymentYear(payment, billsOf(payment), today);
+          const toDisplay = (amount: number) => convert(amount, payment.currency, displayCurrency, rates);
+          return {
+            payment,
+            stats,
+            soFar: toDisplay(stats.soFar),
+            toCome: toDisplay(stats.toCome),
+            estimated: toDisplay(stats.estimated),
+            total: toDisplay(stats.total),
+          };
+        })
+        // Ended in an earlier year: nothing to show this year.
+        .filter((row) => row.total > 0 || !hasEnded(row.payment, today))
+        .sort((a, b) => b.total - a.total);
   const yearCharged = yearRows.reduce((sum, row) => sum + row.soFar, 0);
   const yearToCome = yearRows.reduce((sum, row) => sum + row.toCome, 0);
   const billRows = yearRows.filter((row) => row.payment.kind === 'bill');
@@ -158,28 +125,21 @@ export default function Overview() {
   const subscriptionCount = counted.length - billCount;
 
   // The biggest yearly or quarterly renewal in the window: easy to forget, worth a heads-up
-  const bigRenewal = useMemo(() => {
-    if (!rates) return null;
-    const spending = charges.filter((charge) => isSpending(charge.payment) && !charge.late);
-    const total = spending.reduce(
-      (sum, charge) => sum + convert(charge.amount, charge.payment.currency, displayCurrency, rates),
-      0,
-    );
-    let best: { charge: (typeof charges)[number]; converted: number } | null = null;
-    for (const charge of spending) {
-      if (charge.payment.frequency !== 'yearly' && charge.payment.frequency !== 'quarterly') continue;
-      const converted = convert(charge.amount, charge.payment.currency, displayCurrency, rates);
-      if (!best || converted > best.converted) best = { charge, converted };
-    }
-    return best ? { ...best, share: Math.round((best.converted / total) * 100) } : null;
-  }, [charges, rates, displayCurrency]);
+  const coming = rates
+    ? charges
+        .filter((charge) => isSpending(charge.payment) && !charge.late)
+        .map((charge) => ({
+          charge,
+          converted: convert(charge.amount, charge.payment.currency, displayCurrency, rates),
+        }))
+    : [];
+  const comingTotal = coming.reduce((sum, { converted }) => sum + converted, 0);
+  const [bigRenewal] = coming
+    .filter(({ charge }) => ['yearly', 'quarterly'].includes(charge.payment.frequency))
+    .sort((a, b) => b.converted - a.converted);
 
   if (isLoading) {
-    return (
-      <div className="text-center py-16">
-        <LoadingAnimation size="large" />
-      </div>
-    );
+    return <LoadingAnimation size="large" />;
   }
 
   if (recurringPayments.length === 0) {
@@ -217,12 +177,6 @@ export default function Overview() {
 
   return (
     <div>
-      {error && (
-        <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-          {error}
-        </p>
-      )}
-
       {/* Hero */}
       <section aria-label="Monthly spend" className="relative overflow-hidden rounded-[32px] bg-hero px-11 py-10 mb-7 flex flex-wrap items-end gap-7 max-sm:px-6 max-sm:py-7">
         <span aria-hidden className="pointer-events-none absolute w-[260px] h-[260px] rounded-full bg-blob-1 -right-[60px] -top-[90px]" />
@@ -303,7 +257,6 @@ export default function Overview() {
                 date={nextUp.date}
                 highlight={nextUp.date.getTime() === today.getTime()}
                 category={categoryOf(nextUp.payment)}
-                size="sm"
               />
               <span className="flex-1 min-w-0">
                 <span className="block text-[12.5px] text-muted font-medium">
@@ -339,7 +292,6 @@ export default function Overview() {
       </section>
 
       <div className="flex flex-wrap gap-7 items-start">
-        {/* Coming up */}
         <section aria-labelledby="coming-up-heading" className="flex-[999_1_540px] min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 mb-3.5">
             <h2 id="coming-up-heading" className="font-display font-extrabold text-2xl tracking-tight">
@@ -407,9 +359,8 @@ export default function Overview() {
           )}
         </section>
 
-        {/* Side column */}
         <aside className="flex-[1_1_300px] min-w-0 flex flex-col gap-7">
-          {categories.length > 0 && categoriesSum > 0 && (
+          {monthlyTotal !== null && monthlyTotal > 0 && (
             <section aria-labelledby="where-it-goes-heading">
               <h2 id="where-it-goes-heading" className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
                 Where it goes
@@ -422,7 +373,7 @@ export default function Overview() {
                       title={`${category}: ${formatMoney(amount, displayCurrency)}`}
                       className="block min-w-2 rounded-full"
                       style={{
-                        width: `${(amount / categoriesSum) * 100}%`,
+                        width: `${(amount / monthlyTotal) * 100}%`,
                         background: categoryColor(category),
                       }}
                     />
@@ -441,7 +392,7 @@ export default function Overview() {
                       <span className="font-semibold text-[14.5px] min-w-0 truncate">
                         {category}
                         <span className="tnum font-medium text-muted text-[12.5px] ml-1.5">
-                          {Math.round((amount / categoriesSum) * 100)}%
+                          {Math.round((amount / monthlyTotal) * 100)}%
                         </span>
                       </span>
                       <span className="font-mono tnum text-sm">{formatMoney(amount, displayCurrency)}</span>
@@ -527,7 +478,7 @@ export default function Overview() {
                   </b>{' '}
                   —{' '}
                   <b className="font-mono font-medium tnum">{roughAmount(bigRenewal.charge)}</b>
-                  . That&apos;s {bigRenewal.share}% of the next 30 days.
+                  . That&apos;s {Math.round((bigRenewal.converted / comingTotal) * 100)}% of the next 30 days.
                 </p>
               </div>
             </section>
@@ -653,12 +604,12 @@ function AgendaRow({ charge, amount, amountWidth, billed, today }: AgendaRowProp
 }
 
 /** The category as a dot; hovering names it. Screen readers always get the name. */
-function CategoryDot({ category }: { category: string | null }) {
+function CategoryDot({ category }: { category: string }) {
   return (
     <span className="group/dot relative shrink-0 w-6 h-6 max-sm:w-4 max-sm:h-4 max-sm:-mr-4 inline-flex align-middle items-center justify-center">
       <span aria-hidden className="w-2 h-2 rounded-full" style={{ background: categoryColor(category) }} />
       <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 z-10 rounded-lg bg-ink text-surface px-2 py-1 text-xs font-semibold whitespace-nowrap opacity-0 group-hover/dot:opacity-100 transition-opacity">
-        {categoryLabel(category)}
+        {category}
       </span>
     </span>
   );

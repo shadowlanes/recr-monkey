@@ -41,11 +41,6 @@ export const metadata: Metadata = {
     description: DESCRIPTION,
     url: '/',
   },
-  twitter: {
-    card: 'summary',
-    title: 'recr — know what your subscriptions cost',
-    description: DESCRIPTION,
-  },
 }
 
 // Matches --bg in globals.css (metadata can't read CSS variables). Light only.

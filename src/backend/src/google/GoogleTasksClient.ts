@@ -109,11 +109,12 @@ export class GoogleTasksClient {
   }
 
   async revoke(refreshToken: string): Promise<void> {
-    await this.#fetch(`${this.#settings.origins.oauth}/revoke`, {
+    const response = await this.#fetch(`${this.#settings.origins.oauth}/revoke`, {
       method: 'POST',
       body: new URLSearchParams({ token: refreshToken }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    if (!response.ok) throw new GoogleApiError(response.status, `Google refused to revoke access (${response.status})`);
   }
 
   async open(refreshToken: string): Promise<TasksApi> {
@@ -194,7 +195,6 @@ export class GoogleTasksClient {
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (response.status === 204) return undefined as T;
     const text = await response.text();
     if (response.ok) return (text ? JSON.parse(text) : undefined) as T;
     // A 403 can also be a quota, or the API not being enabled: those pass.

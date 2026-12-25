@@ -1,7 +1,3 @@
 node_modules
-dist
-*.md
-.git
-.gitignore
 .env
 **/*.test.ts

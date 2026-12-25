@@ -5,7 +5,8 @@ test.describe('smoke', () => {
   test('landing page has its title and no console errors', async ({ page, consoleErrors }) => {
     await page.goto('/');
     await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
-    await expect(page).toHaveTitle(/recr/);
+    await expect(page).toHaveTitle('recr — know what your subscriptions cost');
+    await page.waitForLoadState('networkidle');
     expect(consoleErrors).toEqual([]);
   });
 
@@ -13,6 +14,7 @@ test.describe('smoke', () => {
     await page.goto('/sign-in');
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
     await expect(page).toHaveTitle('Sign in · recr');
+    await page.waitForLoadState('networkidle');
     expect(consoleErrors).toEqual([]);
   });
 
@@ -27,6 +29,7 @@ test.describe('smoke', () => {
       await gotoDashboard(page, path);
       await expect(page.getByRole('heading', { name: heading })).toBeVisible();
       await expect(page).toHaveTitle(title);
+      await page.waitForLoadState('networkidle');
       expect(consoleErrors).toEqual([]);
     });
   }
@@ -44,6 +47,7 @@ test.describe('smoke', () => {
     await gotoDashboard(page, `/dashboard/payment?id=${gas.id}`);
     await expect(page.getByRole('heading', { name: 'Gas', level: 1 })).toBeVisible();
     await expect(page).toHaveTitle('Payment · recr');
+    await page.waitForLoadState('networkidle');
     expect(consoleErrors).toEqual([]);
   });
 
@@ -57,6 +61,7 @@ test.describe('smoke', () => {
       await expect(page).toHaveURL(path);
       await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
       await expect(page).toHaveTitle(`${title} · recr`);
+      await page.waitForLoadState('networkidle');
       expect(consoleErrors).toEqual([]);
       // Google reads it without running scripts.
       expect(await (await request.get(path)).text()).toContain('Last updated');

@@ -32,18 +32,22 @@ export class AmountLine {
    * currency is another amount.
    */
   read(line: string | null, currency: string): number | null {
-    const typed = line?.replace(/^amount\b[^:]*:/i, '').trim();
+    const [, label = '', rest = ''] = line?.match(/^(amount\b[^:]*:)?(.*)$/is) ?? [];
+    const typed = rest.trim();
     if (!typed) return null;
     const symbol = new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
       .formatToParts(0)
       .find((part) => part.type === 'currency')!.value;
+    const units = [currency, symbol.toUpperCase()];
+    const labelled = label.match(/\((.*)\)/)?.[1].trim().toUpperCase();
+    if (labelled && !units.includes(labelled)) return null;
     let number = typed.toUpperCase();
-    for (const unit of [currency, symbol.toUpperCase()]) {
+    for (const unit of units) {
       if (number.startsWith(unit)) number = number.slice(unit.length).trim();
       else if (number.endsWith(unit)) number = number.slice(0, -unit.length).trim();
     }
     // Thousands in threes, or the Indian way: 1,25,000.
-    if (!/^(\d+|\d{1,3}(,\d{2,3})*,\d{3})(\.\d{1,2})?$/.test(number)) return null;
+    if (!/^(\d+|[1-9]\d{0,2}(,\d{2,3})*,\d{3})(\.\d{1,2})?$/.test(number)) return null;
     const plain = number.replaceAll(',', '');
     const amount = Number(plain);
     return amount > 0 && plain.split('.')[0].length <= MAX_DIGITS ? amount : null;

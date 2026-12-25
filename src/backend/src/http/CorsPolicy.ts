@@ -1,5 +1,6 @@
 import cors from 'cors';
 import type { RequestHandler } from 'express';
+import { ServiceError } from '../services/ServiceError.ts';
 
 // Called by OAuth clients directly, from anywhere, without cookies. Authorize
 // and consent run in the user's browser and stay on the credentialed list.
@@ -23,26 +24,19 @@ export class CorsPolicy {
     this.open = cors({
       origin: true,
       credentials: false,
-      methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-      allowedHeaders: [
-        'Content-Type',
-        'Authorization',
-        'Accept',
-        'Mcp-Protocol-Version',
-        'Mcp-Session-Id',
-        'Last-Event-ID',
-      ],
-      exposedHeaders: ['WWW-Authenticate', 'Mcp-Session-Id'],
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'Mcp-Protocol-Version'],
+      exposedHeaders: ['WWW-Authenticate'],
     });
 
     this.credentialed = cors({
       origin: (origin, callback) => {
         // No origin: curl, server-to-server.
         if (!origin || webOrigins.includes(origin)) callback(null, true);
-        else callback(new Error('Not allowed by CORS'));
+        else callback(new ServiceError(403, 'This origin is not allowed'));
       },
       credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization'],
     });
   }

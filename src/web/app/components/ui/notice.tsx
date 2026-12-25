@@ -2,9 +2,11 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 
+type Tone = 'done' | 'problem';
+
 interface NoticeContextType {
   /** Shows a short, non-blocking message ("Bill posted") that fades on its own. */
-  notify: (message: string) => void;
+  notify: (message: string, tone?: Tone) => void;
   /** Marks a row (by id) to glow once where it next renders, e.g. a payment just added. */
   highlight: (id: string) => void;
   highlightedId: string | null;
@@ -24,16 +26,14 @@ const NOTICE_MS = 4000;
 const HIGHLIGHT_MS = 2500;
 
 export function NoticeProvider({ children }: { children: React.ReactNode }) {
-  const [message, setMessage] = useState<{ text: string; key: number } | null>(null);
+  const [message, setMessage] = useState<{ text: string; tone: Tone; key: number } | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const counter = useRef(0);
 
-  const notify = useCallback((text: string) => {
+  const notify = useCallback((text: string, tone: Tone = 'done') => {
     counter.current += 1;
-    setMessage({ text, key: counter.current });
+    setMessage({ text, tone, key: counter.current });
   }, []);
-
-  const highlight = useCallback((id: string) => setHighlightedId(id), []);
 
   useEffect(() => {
     if (!message) return;
@@ -48,7 +48,7 @@ export function NoticeProvider({ children }: { children: React.ReactNode }) {
   }, [highlightedId]);
 
   return (
-    <NoticeContext.Provider value={{ notify, highlight, highlightedId }}>
+    <NoticeContext.Provider value={{ notify, highlight: setHighlightedId, highlightedId }}>
       {children}
       {/* Always mounted, so screen readers announce each new message. */}
       <div
@@ -61,8 +61,8 @@ export function NoticeProvider({ children }: { children: React.ReactNode }) {
             key={message.key}
             className="flex items-center gap-2.5 bg-ink text-bg rounded-2xl px-4.5 py-3 text-sm font-medium shadow-float motion-safe:animate-[notice-in_.16s_ease-out]"
           >
-            <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="text-cat-health shrink-0">
-              <path d="M5 12l5 5L19 7" />
+            <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${message.tone === 'done' ? 'text-cat-health' : 'text-danger-soft'}`}>
+              <path d={message.tone === 'done' ? 'M5 12l5 5L19 7' : 'M12 6v7M12 17.5v.5'} />
             </svg>
             {message.text}
           </p>

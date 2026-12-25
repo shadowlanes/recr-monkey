@@ -3,9 +3,9 @@
  * turn it into a client-facing message; anything else is an internal error.
  */
 export class ServiceError extends Error {
-  readonly status: 400 | 404;
+  readonly status: 400 | 403 | 404 | 409;
 
-  constructor(status: 400 | 404, message: string) {
+  constructor(status: ServiceError['status'], message: string) {
     super(message);
     this.name = 'ServiceError';
     this.status = status;

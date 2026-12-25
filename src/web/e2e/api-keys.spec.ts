@@ -48,7 +48,6 @@ async function status(request: APIRequestContext, method: 'GET' | 'POST', key: s
 
 test.describe('API keys', () => {
   test('creates a key, shows it once with the setup command, then only a hint', async ({ page, user }) => {
-    void user;
     await gotoDashboard(page, '/dashboard/settings');
     const section = keysSection(page);
     await expect(section).toContainText('No API keys yet.');
@@ -73,7 +72,6 @@ test.describe('API keys', () => {
   });
 
   test('a key needs a name', async ({ page, user }) => {
-    void user;
     await gotoDashboard(page, '/dashboard/settings');
     await keysSection(page).getByRole('button', { name: '+ Create API key' }).click();
     const panel = keysSection(page).getByRole('region', { name: 'Create an API key' });
@@ -121,7 +119,6 @@ test.describe('API keys', () => {
   });
 
   test('a bad bearer never falls back to the session cookie', async ({ page, user, request }) => {
-    void user;
     // Unknown key, no cookies.
     expect((await status(request, 'GET', 'recr_not-a-real-key')).status).toBe(401);
 

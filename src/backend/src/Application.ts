@@ -1,3 +1,4 @@
+import type { Server } from 'node:http';
 import { toNodeHandler } from 'better-auth/node';
 import { AuthFactory, type Auth } from './auth/AuthFactory.ts';
 import { AuthMiddleware } from './auth/AuthMiddleware.ts';
@@ -59,6 +60,8 @@ export class Application {
   readonly rates: RatesService;
   readonly googleTasks: GoogleTasksService;
 
+  #server: Server | null = null;
+
   constructor(config: AppConfig) {
     this.config = config;
     this.database = new Database(config.database);
@@ -73,10 +76,7 @@ export class Application {
     const googleRepository = new GoogleTasksRepository(pool);
     this.googleTasks = new GoogleTasksService(
       googleRepository,
-      new GoogleTasksClient(
-        { ...config.google, clientId: config.authSecret ? config.google.clientId : undefined },
-        config.googleTasksCallback,
-      ),
+      new GoogleTasksClient(config.google, config.googleTasksCallback),
       // A BillService of its own: what a sync changes must not start another.
       new TaskSync(
         googleRepository,
@@ -85,8 +85,8 @@ export class Application {
         new BillService(chargeRepository, subscriptionRepository),
         config.webUrl,
       ),
-      new TokenCipher(config.authSecret ?? '', 'google-refresh-token'),
-      new TokenCipher(config.authSecret ?? '', 'google-consent-state'),
+      new TokenCipher(config.authSecret, 'google-refresh-token'),
+      new TokenCipher(config.authSecret, 'google-consent-state'),
     );
     const changed = (userId: string) => this.googleTasks.changed(userId);
     this.bills = new BillService(chargeRepository, subscriptionRepository, changed);
@@ -99,18 +99,22 @@ export class Application {
       changed,
     );
     this.paymentSources = new PaymentSourceService(sourceRepository);
-    this.preferences = new PreferencesService(preferencesRepository);
+    this.preferences = new PreferencesService(preferencesRepository, this.rates);
     this.apiKeys = new ApiKeyService(new ApiKeyRepository(pool));
   }
 
   /** Applies pending SQL migrations, then serves HTTP on the configured port. */
   async start(): Promise<void> {
-    console.log('Initializing database...');
     await this.migrate();
-    console.log('Database migrations completed');
-    await this.#httpServer().listen(this.config.port);
+    this.#server = await this.#httpServer().listen(this.config.port);
     console.log(`Backend API listening on port ${this.config.port}`);
     this.#syncGoogleTasks();
+  }
+
+  /** Lets the requests being served finish, and takes no more. */
+  async stop(): Promise<void> {
+    await new Promise((resolve) => (this.#server ? this.#server.close(resolve) : resolve(null)));
+    await this.database.close();
   }
 
   /** better-auth's tables, then the app's SQL migrations. */
@@ -149,7 +153,7 @@ export class Application {
         config.apiUrl,
       ).router,
       discovery: new DiscoveryController(auth, config.apiUrl, cors.open).router,
-      openApi: new OpenApiController().router,
+      openApi: new OpenApiController(config.apiUrl).router,
       devLogin: config.devAuthEnabled ? new DevLoginController(auth).router : null,
       betterAuth: toNodeHandler(auth),
       api: {

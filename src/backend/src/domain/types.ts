@@ -42,21 +42,7 @@ export interface Subscription {
 }
 
 /** The fields set when a subscription is saved; pay_since is the service's. */
-export type SubscriptionFields = Pick<
-  Subscription,
-  | 'name'
-  | 'amount'
-  | 'currency'
-  | 'frequency'
-  | 'start_date'
-  | 'end_date'
-  | 'payment_source_id'
-  | 'category'
-  | 'kind'
-  | 'amount_type'
-  | 'autopay'
-  | 'pay_since'
->;
+export type SubscriptionFields = Omit<Subscription, 'id' | 'user_id' | 'created_via' | 'created_at'>;
 
 /**
  * One charge, in the payment's billing currency: a posted bill of a variable
@@ -79,9 +65,7 @@ export interface Charge {
 export type PaymentSourceFields = Pick<PaymentSource, 'name' | 'type' | 'identifier'>;
 
 export interface UserPreferences {
-  user_id: string;
   display_currency: string;
-  updated_at?: string;
 }
 
 export interface ApiKey {
@@ -122,7 +106,6 @@ export interface ChargeTask {
   charge_date: string;
   due_date: string;
   task_id: string;
-  task_date: string;
   title: string;
   notes: string;
   url: string | null;

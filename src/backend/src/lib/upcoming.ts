@@ -1,5 +1,5 @@
 // DUPLICATED between src/web/app/lib and src/backend/src/lib.
-// Change both copies together; both have unit tests.
+// Keep the two copies byte-identical: copies.test.ts in the backend checks it.
 // Charge-date math for recurring payments. All dates are local.
 
 import type { Frequency } from './money.ts';
@@ -13,7 +13,7 @@ export interface RecurringLike {
 
 // Parse a YYYY-MM-DD string as a local date (no timezone shift).
 export function parseDateOnly(dateStr: string): Date {
-  const [year, month, day] = dateStr.slice(0, 10).split('-').map(Number);
+  const [year, month, day] = dateStr.split('-').map(Number);
   return new Date(year, month - 1, day);
 }
 
@@ -39,65 +39,46 @@ function addMonthsClamped(start: Date, months: number): Date {
   return new Date(year, month, Math.min(start.getDate(), lastDayOfMonth));
 }
 
-// First date of the schedule on or after `from`, even past the payment's end.
-// Use nextCharge for what will really be charged.
-export function nextChargeDate(payment: RecurringLike, from: Date = new Date()): Date {
+// The schedule's first date on or after `from`, projected back when the first
+// charge is later.
+export function scheduledDate(payment: RecurringLike, from: Date): Date {
   const start = parseDateOnly(payment.start_date);
   const fromDay = startOfDay(from);
-  if (start >= fromDay) return start;
-
-  switch (payment.frequency) {
-    case 'weekly':
-    case '4weeks': {
-      const stepDays = payment.frequency === 'weekly' ? 7 : 28;
-      const msPerDay = 24 * 60 * 60 * 1000;
-      const elapsed = Math.floor((fromDay.getTime() - start.getTime()) / msPerDay);
-      const steps = Math.ceil(elapsed / stepDays);
-      const next = new Date(start);
-      next.setDate(next.getDate() + steps * stepDays);
-      return next;
-    }
-    case 'monthly':
-    case 'quarterly': {
-      const stepMonths = payment.frequency === 'monthly' ? 1 : 3;
-      const months =
-        (fromDay.getFullYear() - start.getFullYear()) * 12 +
-        (fromDay.getMonth() - start.getMonth());
-      const steps = Math.floor(months / stepMonths);
-      let next = addMonthsClamped(start, steps * stepMonths);
-      if (next < fromDay) next = addMonthsClamped(start, (steps + 1) * stepMonths);
-      return next;
-    }
-    case 'yearly': {
-      let next = new Date(fromDay.getFullYear(), start.getMonth(), start.getDate());
-      // Handle Feb 29 start dates in non-leap years
-      if (next.getMonth() !== start.getMonth()) {
-        next = new Date(fromDay.getFullYear(), start.getMonth() + 1, 0);
-      }
-      if (next < fromDay) {
-        next = new Date(fromDay.getFullYear() + 1, start.getMonth(), start.getDate());
-        if (next.getMonth() !== start.getMonth()) {
-          next = new Date(fromDay.getFullYear() + 1, start.getMonth() + 1, 0);
-        }
-      }
-      return next;
-    }
+  if (payment.frequency === 'weekly' || payment.frequency === '4weeks') {
+    const stepDays = payment.frequency === 'weekly' ? 7 : 28;
+    // Rounded: a day is 23 or 25 hours long when the clocks change.
+    const days = Math.round((fromDay.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
+    const steps = Math.ceil(days / stepDays);
+    return new Date(start.getFullYear(), start.getMonth(), start.getDate() + steps * stepDays);
   }
+  const stepMonths = { monthly: 1, quarterly: 3, yearly: 12 }[payment.frequency];
+  const months =
+    (fromDay.getFullYear() - start.getFullYear()) * 12 + (fromDay.getMonth() - start.getMonth());
+  const steps = Math.floor(months / stepMonths);
+  const date = addMonthsClamped(start, steps * stepMonths);
+  return date < fromDay ? addMonthsClamped(start, (steps + 1) * stepMonths) : date;
+}
+
+// First date of the schedule on or after `from`, even past the payment's end.
+// Use nextCharge for what will really be charged.
+export function nextChargeDate(payment: RecurringLike, from: Date): Date {
+  const start = parseDateOnly(payment.start_date);
+  return start >= startOfDay(from) ? start : scheduledDate(payment, from);
 }
 
 // The next charge on or after `from`, or null when the payment ends first.
-export function nextCharge(payment: RecurringLike, from: Date = new Date()): Date | null {
+export function nextCharge(payment: RecurringLike, from: Date): Date | null {
   const next = nextChargeDate(payment, from);
   return chargesOn(payment, next) ? next : null;
 }
 
 // Whether the payment still runs on `day`.
 export function chargesOn(payment: RecurringLike, day: Date): boolean {
-  return !payment.end_date || formatDateOnly(day) < payment.end_date.slice(0, 10);
+  return !payment.end_date || formatDateOnly(day) < payment.end_date;
 }
 
 // Over as of `today`: its end date has come.
-export function hasEnded(payment: RecurringLike, today: Date = new Date()): boolean {
+export function hasEnded(payment: RecurringLike, today: Date): boolean {
   return !chargesOn(payment, today);
 }
 
@@ -111,7 +92,7 @@ export interface UpcomingCharge<T extends RecurringLike> {
 export function upcomingCharges<T extends RecurringLike>(
   payments: T[],
   days: number,
-  from: Date = new Date(),
+  from: Date,
 ): UpcomingCharge<T>[] {
   const fromDay = startOfDay(from);
   const limit = new Date(fromDay);

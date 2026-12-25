@@ -9,6 +9,8 @@ const SESSION_REFRESH_SECONDS = 60 * 60 * 24;
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 const REFRESH_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;
 
+const NO_TOKENS = { accessToken: null, refreshToken: null, idToken: null };
+
 /**
  * Builds the better-auth instance: email/password, Google, and the OAuth 2.1
  * authorization server MCP clients use (`@better-auth/mcp`, which issues
@@ -38,6 +40,14 @@ export class AuthFactory {
           clientSecret: config.google.clientSecret as string,
           // No redirectURI: better-auth derives it from baseURL
           // (BETTER_AUTH_URL), i.e. <api>/api/auth/callback/google.
+          disableSignUp: config.disableSignUp,
+        },
+      },
+      // Google sign-in only tells us who the user is: its tokens are never saved.
+      databaseHooks: {
+        account: {
+          create: { before: async () => ({ data: NO_TOKENS }) },
+          update: { before: async () => ({ data: NO_TOKENS }) },
         },
       },
       session: {

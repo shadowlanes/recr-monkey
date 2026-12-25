@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useData } from '../../contexts/data-context';
 import { useGoogleTasks } from '../../contexts/google-tasks-context';
+import type { PaymentInput } from '../../lib/api-client';
 import { RecurringPayment } from '../../types';
 import { Frequency, SUPPORTED_CURRENCIES, FREQUENCY_LABEL } from '../../lib/money';
 import { AmountType, PaymentKind, isPaidByHand } from '../../lib/bills';
@@ -15,6 +16,7 @@ import ChipGroup from '../../components/ui/chip-group';
 import SaveBar from '../../components/ui/save-bar';
 import { Field, Input, Select, optionDot } from '../../components/ui/field';
 import SourceForm from '../source-form';
+import ErrorBanner from '../../components/ui/error-banner';
 
 const NAME_SUGGESTIONS = [
   'Netflix',
@@ -51,7 +53,7 @@ function toForm(payment: RecurringPayment): FormState {
     frequency: payment.frequency,
     category: payment.category || DEFAULT_CATEGORY,
     sourceId: payment.payment_source_id || '',
-    startDate: payment.start_date.slice(0, 10),
+    startDate: payment.start_date,
     kind: payment.kind,
     amountType: payment.amount_type,
     autopay: !isPaidByHand(payment),
@@ -76,6 +78,32 @@ function emptyForm(): FormState {
 
 const sameForm = (a: FormState, b: FormState) =>
   (Object.keys(a) as (keyof FormState)[]).every((key) => a[key] === b[key]);
+
+/** `current` with what the user left as it was in `from` moved on to `to`. */
+const rebase = (current: FormState, from: FormState, to: FormState): FormState =>
+  Object.fromEntries(
+    (Object.keys(to) as (keyof FormState)[]).map((key) => [key, current[key] === from[key] ? to[key] : current[key]]),
+  ) as unknown as FormState;
+
+function toInput(form: FormState): PaymentInput {
+  return {
+    name: form.name.trim(),
+    amount: parseFloat(form.amount),
+    currency: form.currency,
+    frequency: form.frequency,
+    payment_source_id: form.sourceId || null,
+    start_date: form.startDate,
+    category: form.kind === 'transfer' ? null : form.category,
+    kind: form.kind,
+    // A subscription never varies.
+    amount_type: form.kind === 'subscription' ? 'fixed' : form.amountType,
+    autopay: form.autopay,
+  };
+}
+
+/** Until a category is picked: what the name suggests, or for a bill, utilities. */
+const defaultCategory = (name: string, kind: PaymentKind) =>
+  suggestCategory(name) ?? (kind === 'bill' ? 'Utilities' : DEFAULT_CATEGORY);
 
 const KIND_OPTIONS: { value: PaymentKind; label: string }[] = [
   { value: 'subscription', label: 'Subscription' },
@@ -173,16 +201,13 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
   const [error, setError] = useState<string | null>(null);
 
   // The payment can change under the form (posting a bill moves its amount).
-  // Follow it, keeping any edits the user has made.
+  // Follow it, keeping what the user has edited.
   const [syncedWith, setSyncedWith] = useState(payment);
   if (payment && payment !== syncedWith) {
     const next = toForm(payment);
     setSyncedWith(payment);
     setBaseline(next);
-    setForm((current) => {
-      if (sameForm(current, baseline)) return next;
-      return current.amount === baseline.amount ? { ...current, amount: next.amount } : current;
-    });
+    setForm((current) => rebase(current, baseline, next));
   }
 
   const dirty = editing && !sameForm(form, baseline);
@@ -190,15 +215,11 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
   const set = (patch: Partial<FormState>) => setForm((prev) => ({ ...prev, ...patch }));
 
   const handleNameChange = (name: string) => {
-    set(categoryTouched ? { name } : { name, category: suggestCategory(name) ?? DEFAULT_CATEGORY });
+    set(categoryTouched ? { name } : { name, category: defaultCategory(name, form.kind) });
   };
 
-  // Bills are mostly utilities: suggest that until a category is picked.
   const handleKindChange = (kind: PaymentKind) => {
-    set({
-      kind,
-      ...(kind === 'bill' && !categoryTouched && form.category === DEFAULT_CATEGORY ? { category: 'Utilities' } : {}),
-    });
+    set(categoryTouched ? { kind } : { kind, category: defaultCategory(form.name, kind) });
     onKindChange?.(kind);
   };
 
@@ -220,7 +241,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       : 'If you change this, charges before the new date are removed and this year’s are redone from it.';
   }
   const editingVariable = payment?.amount_type === 'variable';
-  const autoCategory = !categoryTouched && form.category !== DEFAULT_CATEGORY ? form.category : null;
+  const fromName = !categoryTouched && suggestCategory(form.name) === form.category;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -232,41 +253,33 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       return;
     }
 
-    const input = {
-      name: form.name.trim(),
-      amount,
-      currency: form.currency,
-      frequency: form.frequency,
-      payment_source_id: form.sourceId || null,
-      start_date: form.startDate || defaultStart,
-      category: isTransfer ? null : form.category,
-      kind: form.kind,
-      // A subscription never varies.
-      amount_type: canVary ? form.amountType : ('fixed' as const),
-      autopay: form.autopay,
-    };
+    const input = toInput({ ...form, startDate: form.startDate || defaultStart });
+    // Only what the user changed: the rest may have moved on elsewhere.
+    const before = toInput(baseline);
+    const changes = Object.fromEntries(
+      Object.entries(input).filter(([key, value]) => value !== before[key as keyof PaymentInput]),
+    );
+    if (payment && Object.keys(changes).length === 0) {
+      discard();
+      return;
+    }
 
     setSaving(true);
     try {
       const saved = payment
-        ? await updateRecurringPayment(payment.id, input)
+        ? await updateRecurringPayment(payment.id, changes)
         : await addRecurringPayment(input);
-      if (saved) {
-        try {
-          localStorage.setItem('lastBillingCurrency', form.currency);
-        } catch {}
-        if (payment) {
-          setBaseline(toForm(saved));
-          setForm(toForm(saved));
-        }
-        onSaved(saved);
+      try {
+        localStorage.setItem('lastBillingCurrency', form.currency);
+      } catch {}
+      if (payment) {
+        setBaseline(toForm(saved));
+        // Keeps what was typed while it was saving.
+        setForm((current) => rebase(current, form, toForm(saved)));
       }
+      onSaved(saved);
     } catch (err) {
-      setError(
-        err instanceof TypeError
-          ? 'Saving failed. Check your connection and try again.'
-          : `Saving failed: ${err instanceof Error ? err.message : 'unknown error'}`,
-      );
+      setError(`Saving failed: ${(err as Error).message}`);
     } finally {
       setSaving(false);
     }
@@ -280,25 +293,15 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
   };
 
   // '4weeks' stays selectable only on payments that already use it
-  const frequencyOptions: { value: Frequency; label: string }[] = [
-    { value: 'weekly', label: FREQUENCY_LABEL.weekly },
-    { value: 'monthly', label: FREQUENCY_LABEL.monthly },
-    ...(payment?.frequency === '4weeks' || form.frequency === '4weeks'
-      ? [{ value: '4weeks' as Frequency, label: FREQUENCY_LABEL['4weeks'] }]
-      : []),
-    { value: 'quarterly', label: FREQUENCY_LABEL.quarterly },
-    { value: 'yearly', label: FREQUENCY_LABEL.yearly },
-  ];
+  const frequencyOptions = (Object.keys(FREQUENCY_LABEL) as Frequency[])
+    .filter((value) => value !== '4weeks' || payment?.frequency === '4weeks' || form.frequency === '4weeks')
+    .map((value) => ({ value, label: FREQUENCY_LABEL[value] }));
 
   return (
     <form id={formId} aria-label={label} onSubmit={handleSubmit}>
-      {error && (
-        <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-          {error}
-        </p>
-      )}
+      <ErrorBanner message={error} />
 
-      <Field label="What is it?" htmlFor={`${formId}-kind`} hint={KIND_HINT[form.kind]}>
+      <Field label="What is it?" hint={KIND_HINT[form.kind]}>
         <ChipGroup aria-label="What is it?" options={KIND_OPTIONS} value={form.kind} onChange={handleKindChange} />
       </Field>
 
@@ -315,7 +318,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       <Field
         label="Name"
         htmlFor={`${formId}-name`}
-        hint={autoCategory && !isTransfer ? `Category: ${autoCategory} (picked from the name)` : undefined}
+        hint={fromName && !isTransfer ? `Category: ${form.category} (picked from the name)` : undefined}
       >
         <Input
           id={`${formId}-name`}
@@ -363,6 +366,10 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
                   {currency}
                 </option>
               ))}
+              {/* An assistant can add others. */}
+              {!SUPPORTED_CURRENCIES.includes(form.currency as never) && (
+                <option value={form.currency}>{form.currency}</option>
+              )}
             </Select>
           </Field>
         </div>
@@ -376,7 +383,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
         </p>
       )}
 
-      <Field label="Billed" htmlFor={`${formId}-frequency`}>
+      <Field label="Billed">
         <ChipGroup
           aria-label="Billing frequency"
           options={frequencyOptions}
@@ -474,9 +481,8 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
         )}
       </Field>
 
-      {editing ? (
-        <SaveBar formId={formId} dirty={dirty} saving={saving} onDiscard={discard} />
-      ) : (
+      {dirty && <SaveBar formId={formId} saving={saving} onDiscard={discard} />}
+      {!editing && (
         <div className="flex flex-wrap items-center justify-end gap-2.5 border-t-[1.5px] border-line mt-2 pt-5">
           <span className="flex-[1_1_220px] text-[13px] text-muted">
             {isVariable

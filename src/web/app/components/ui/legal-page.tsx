@@ -1,4 +1,3 @@
-import React from 'react';
 import Link from 'next/link';
 import Logo from './logo';
 
@@ -19,11 +18,9 @@ export default function LegalPage({
           <Logo />
         </Link>
       </header>
-      <main>
-        <h1 className="font-display font-extrabold tracking-tight text-4xl mb-2">{title}</h1>
-        <p className="text-sm text-muted mb-8">Last updated {updated}</p>
-        {children}
-      </main>
+      <h1 className="font-display font-extrabold tracking-tight text-4xl mb-2">{title}</h1>
+      <p className="text-sm text-muted mb-8">Last updated {updated}</p>
+      {children}
       <LegalFooter />
     </div>
   );

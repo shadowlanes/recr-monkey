@@ -1,14 +1,10 @@
-// API configuration
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
-// Import types
 import { BillAmount, PaymentSource, RecurringPayment } from '../types';
 import { Rates } from './money';
 
 export interface UserPreferences {
-  user_id: string;
   display_currency: string;
-  updated_at?: string;
 }
 
 // Personal API key for scripts and AI assistants. The secret itself is only
@@ -19,13 +15,11 @@ export interface ApiKey {
   scope: 'read' | 'write';
   key_hint: string;
   last_used_at: string | null;
-  created_at: string;
 }
 
 // An OAuth client (an AI assistant) asking for account access: the public
 // fields better-auth's OAuth provider returns about it.
 export interface OAuthClientInfo {
-  client_id: string;
   client_name?: string;
 }
 
@@ -51,10 +45,6 @@ export interface User {
   id: string;
   email: string;
   name?: string;
-  image?: string | null;
-  emailVerified: boolean;
-  createdAt: string;
-  updatedAt: string;
 }
 
 // Every app endpoint answers with a { data, error } envelope.
@@ -65,7 +55,6 @@ interface ApiResponse<T> {
 
 // Better-auth response types
 interface AuthResponse {
-  token: string;
   user: User;
 }
 
@@ -93,7 +82,7 @@ const storage = {
 };
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   // Cookies are sent by default; public endpoints can opt out.
   credentials?: RequestCredentials;
@@ -105,6 +94,9 @@ async function send(path: string, { method = 'GET', body, credentials = 'include
     credentials,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => {
+    // The browser's own words ("Failed to fetch") help nobody.
+    throw new Error('Could not reach recr. Check your connection and try again.');
   });
 }
 
@@ -151,32 +143,19 @@ async function authRequest<T>(path: string, fallback: string, options: RequestOp
   return result;
 }
 
-type SourceInput = { name: string; type: string; identifier: string };
-
-type PaymentInput = {
-  // Left out, the saved one is kept; null resumes an ended payment.
-  end_date?: string | null;
-  name: string;
-  amount: number;
-  currency: string;
-  frequency: string;
-  payment_source_id: string | null;
-  start_date: string;
-  category: string | null;
-  kind: RecurringPayment['kind'];
-  amount_type: RecurringPayment['amount_type'];
-  autopay: boolean;
-};
-
+export type SourceInput = Omit<PaymentSource, 'id'>;
+// end_date left out, the saved one is kept; null resumes an ended payment.
+export type PaymentInput = Omit<RecurringPayment, 'id' | 'pay_since'>;
 export type BillInput = { payment_id: string; amount: number; due_date: string };
 
 export const api = {
   // Auth (better-auth)
-  async signUp(email: string, password: string, name?: string): Promise<{ user: User }> {
+  async signUp(email: string, password: string, name: string): Promise<{ user: User }> {
     const path = `/api/auth/${DEV_AUTH ? 'dev-login' : 'sign-up/email'}`;
     const { user } = await authRequest<AuthResponse>(path, 'Failed to sign up', {
       method: 'POST',
-      body: { email, password, name },
+      // The server wants a name; the form does not.
+      body: { email, password, name: name.trim() || email.split('@')[0] },
     });
     storage.setUser(user);
     return { user };
@@ -192,25 +171,25 @@ export const api = {
     return { user };
   },
 
-  // Returns a provider URL to redirect to.
-  async signInWithGoogle(callbackURL: string): Promise<string> {
+  // Returns a provider URL to redirect to. errorCallbackURL gets an ?error= code.
+  async signInWithGoogle(callbackURL: string, errorCallbackURL: string): Promise<string> {
     const unavailable = 'Google sign-in is not available';
     const { url } = await authRequest<{ url?: string }>('/api/auth/sign-in/social', unavailable, {
       method: 'POST',
-      body: { provider: 'google', callbackURL },
+      body: { provider: 'google', callbackURL, errorCallbackURL },
     });
     if (!url) throw new Error(unavailable);
     return url;
   },
 
   async signOut(): Promise<void> {
-    await send('/api/auth/sign-out', { method: 'POST', body: {} });
+    await authRequest('/api/auth/sign-out', 'Signing out failed. Try again.', { method: 'POST', body: {} });
     storage.setUser(null);
   },
 
   async getUser(): Promise<User | null> {
     // The server session is the source of truth. The cached user is only a
-    // fallback when the server is unreachable; a stale cache must never make
+    // fallback when the server is unreachable or failing; a stale cache must never make
     // the app look signed-in while the session cookie is gone or invalid.
     let response: Response;
     try {
@@ -219,6 +198,7 @@ export const api = {
       console.error('Error fetching user session:', error);
       return storage.getUser();
     }
+    if (response.status >= 500) return storage.getUser();
     const result = (await readJson(response)) as { user?: User } | null;
     const user = response.ok ? result?.user ?? null : null;
     storage.setUser(user);
@@ -254,10 +234,11 @@ export const api = {
       body: payment,
     }),
 
-  updateRecurringPayment: (id: string, payment: PaymentInput) =>
+  // Only the fields that changed: this page's copy of the others can be old.
+  updateRecurringPayment: (id: string, changes: Partial<PaymentInput>) =>
     saved<RecurringPayment>(`/api/recurring-payments/${id}`, 'Failed to update subscription', {
-      method: 'PUT',
-      body: payment,
+      method: 'PATCH',
+      body: changes,
     }),
 
   async deleteRecurringPayment(id: string): Promise<void> {
@@ -330,12 +311,14 @@ export const api = {
 
   // OAuth consent (better-auth's OAuth provider). The provider sends the user
   // to /authorize with a signed query; it is passed back as-is.
-  getOAuthClient: (clientId: string) =>
-    authRequest<OAuthClientInfo>(
-      `/api/auth/oauth2/public-client?${new URLSearchParams({ client_id: clientId })}`,
-      'This application is not recognised.',
-      {},
-    ),
+  async getOAuthClient(clientId: string): Promise<OAuthClientInfo> {
+    const response = await send(`/api/auth/oauth2/public-client?${new URLSearchParams({ client_id: clientId })}`, {});
+    const info = (await readJson(response)) as OAuthClientInfo | null;
+    if (response.ok && info) return info;
+    throw new Error(
+      response.status >= 500 ? 'Something went wrong on our side. Try again.' : 'This application is not recognised.',
+    );
+  },
 
   // Allow or deny. Returns where to send the browser next: the assistant's
   // redirect URI, with a code or with error=access_denied.

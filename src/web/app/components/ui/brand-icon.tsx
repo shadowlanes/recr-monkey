@@ -8,7 +8,6 @@ interface BrandIconProps {
   /** Tints the drawn icon or initial shown when there is no logo */
   category: string | null;
   size?: 'sm' | 'md' | 'lg';
-  className?: string;
 }
 
 const BOX = {
@@ -18,9 +17,9 @@ const BOX = {
 };
 
 /** A payment's logo, else a drawn icon for what it is, else its initial. Decorative: the name is always beside it. */
-export default function BrandIcon({ name, category, size = 'md', className = '' }: BrandIconProps) {
+export default function BrandIcon({ name, category, size = 'md' }: BrandIconProps) {
   const logo = brandLogo(name);
-  const box = `${BOX[size]} shrink-0 inline-flex items-center justify-center ${className}`;
+  const box = `${BOX[size]} shrink-0 inline-flex items-center justify-center`;
   if (logo) {
     return (
       <span aria-hidden className={`${box} bg-surface border border-line overflow-hidden`}>

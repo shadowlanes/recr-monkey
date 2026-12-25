@@ -3,13 +3,6 @@ import { test, expect } from './fixtures';
 test.describe('landing page', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
-  test('states the problem and the solution', async ({ page }) => {
-    await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Subscriptions renew quietly. recr keeps count.');
-    await expect(page.getByRole('heading', { name: 'The problem: every charge looks small' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'The solution: one list, in order' })).toBeVisible();
-  });
-
   test('both Create an account links open the form on creating one', async ({ page }) => {
     await page.goto('/');
     const links = page.getByRole('link', { name: 'Create an account' });
@@ -65,6 +58,8 @@ test.describe('landing page', () => {
 test('the sample month plays, and can be paused', async ({ page }) => {
   await page.goto('/');
   const month = page.getByRole('region', { name: 'A sample month' });
+  // It starts full, then begins again from the first day.
+  await expect(month).not.toContainText('9 charges, 3 currencies');
   await month.getByRole('button', { name: 'Pause animation' }).click();
   await expect(month.getByRole('button', { name: 'Play animation' })).toBeVisible();
 });

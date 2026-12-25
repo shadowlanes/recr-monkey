@@ -6,39 +6,39 @@
 // - Keywords match as whole words, a plural "s" allowed.
 // - The keyword that ends last wins, as the last word says what is paid for:
 //   "Car insurance" is insurance, "Phone bill" a phone. At the same spot, the
-//   longest ("Car wash" is a car).
+//   longest ("Car cleaning" is a car).
 // - Text in brackets is ignored, as for logos.
 
-import { normalize } from './autoCategory';
+import { normalize } from './autoCategory.ts';
 
-const GLYPH_WORDS = {
+export const GLYPH_WORDS = {
   home: ['Rent', 'Mortgage', 'Home loan', 'House loan', 'Housing loan', 'Housing', 'House', 'Home', 'Apartment', 'Flat', 'Villa', 'Landlord', 'Lease', 'Society', 'HOA', 'Property tax'],
   cleaning: ['Maid', 'Maid salary', 'Cleaning', 'Cleaner', 'Housekeeping', 'Housekeeper', 'Househelp', 'House help', 'Domestic help'],
   repairs: ['Maintenance', 'Repair', 'Plumber', 'Electrician', 'Handyman', 'Service charge'],
-  car: ['Car', 'Car clean', 'Car cleaning', 'Car cleaner', 'Car wash', 'Car loan', 'Car EMI', 'Car lease', 'Car rental', 'Auto loan', 'Vehicle', 'Driver', 'Driver salary', 'Taxi', 'Cab'],
-  parking: ['Parking', 'Car parking'],
+  car: ['Car', 'Car cleaning', 'Car cleaner', 'Car loan', 'Car EMI', 'Car lease', 'Auto loan', 'Vehicle', 'Driver', 'Driver salary', 'Taxi', 'Cab'],
+  parking: ['Parking'],
   fuel: ['Fuel', 'Petrol', 'Diesel'],
-  transit: ['Metro', 'Metro card', 'Train', 'Bus', 'Bus pass', 'Railway', 'Commute'],
+  transit: ['Metro', 'Metro card', 'Train', 'Bus', 'Railway', 'Commute'],
   internet: ['Internet', 'Wifi', 'Wi-Fi', 'Broadband', 'Fiber', 'Fibre'],
   phone: ['Phone', 'Mobile', 'Postpaid', 'Prepaid', 'Recharge', 'SIM', 'SIM card', 'Data plan'],
-  electricity: ['Electricity', 'Electric', 'Electric bill', 'Power', 'Power bill'],
-  water: ['Water', 'Water bill', 'Sewage'],
+  electricity: ['Electricity', 'Electric', 'Power'],
+  water: ['Water', 'Sewage'],
   gas: ['Gas', 'LPG', 'Cylinder'],
   cooling: ['AC', 'Air conditioning', 'Cooling', 'Chiller'],
   food: ['Food', 'Cook', 'Cook salary', 'Tiffin', 'Meal', 'Lunch', 'Mess'],
   groceries: ['Grocery', 'Groceries', 'Milk', 'Vegetables'],
-  fitness: ['Gym', 'Gym membership', 'Fitness', 'Workout', 'Personal trainer', 'Crossfit', 'Pilates', 'Yoga'],
+  fitness: ['Gym', 'Fitness', 'Workout', 'Personal trainer', 'Crossfit', 'Pilates', 'Yoga'],
   health: ['Health', 'Doctor', 'Medical', 'Medicine', 'Pharmacy', 'Clinic', 'Hospital', 'Dentist', 'Dental', 'Therapy', 'Physio', 'Physiotherapy'],
-  insurance: ['Insurance', 'Insurance premium', 'Insurance policy', 'Life cover', 'Term plan', 'Mediclaim', 'Takaful'],
-  education: ['School', 'School fees', 'College', 'College fees', 'University', 'Tuition', 'Tuition fees', 'Tutor', 'Course', 'Coaching', 'Education', 'Education loan', 'Student loan'],
+  insurance: ['Insurance', 'Life cover', 'Term plan', 'Mediclaim', 'Takaful'],
+  education: ['School', 'College', 'University', 'Tuition', 'Tutor', 'Course', 'Coaching', 'Education', 'Education loan', 'Student loan'],
   tv: ['TV', 'Cable', 'DTH', 'Streaming', 'Movies'],
-  music: ['Music', 'Music lessons'],
+  music: ['Music'],
   news: ['News', 'Newspaper', 'Magazine', 'Newsletter'],
-  web: ['Domain', 'Domain renewal', 'Website', 'Hosting', 'Web hosting', 'VPN'],
-  storage: ['Storage', 'Storage unit', 'Locker'],
-  card: ['Credit card', 'Card repayment', 'Card payment', 'Card bill', 'Card', 'Repayment'],
-  bank: ['Bank', 'Bank fee', 'Loan', 'EMI', 'Tax', 'Income tax'],
-  savings: ['Savings', 'Saving', 'Deposit', 'SIP', 'Mutual fund', 'Investment', 'PPF', 'NPS', 'Pension'],
+  web: ['Domain', 'Website', 'Hosting', 'VPN'],
+  storage: ['Storage', 'Locker'],
+  card: ['Card payment', 'Card bill', 'Card', 'Repayment'],
+  bank: ['Bank', 'Loan', 'EMI', 'Tax'],
+  savings: ['Saving', 'Deposit', 'SIP', 'Mutual fund', 'Investment', 'PPF', 'NPS', 'Pension'],
   cash: ['Salary', 'Allowance', 'Pocket money', 'Wages'],
 } satisfies Record<string, string[]>;
 

@@ -1,10 +1,26 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useAuth } from './auth-provider';
 import Button from '../ui/button';
 import { Field, Input } from '../ui/field';
 import LoadingAnimation from '../loading-animation';
+import ErrorBanner from '../ui/error-banner';
+
+const MIN_PASSWORD = 8; // the server's rule
+
+// How a failed trip to Google ended (?error=).
+const GOOGLE_ERROR: Record<string, string> = {
+  access_denied: 'Google sign-in was cancelled.',
+  signup_disabled: 'This recr does not take new accounts.',
+  account_not_linked: 'There is already an account with this email. Sign in with its password.',
+};
+
+function googleError(code: string | null): string | null {
+  if (!code) return null;
+  return Object.hasOwn(GOOGLE_ERROR, code) ? GOOGLE_ERROR[code] : 'Signing in with Google failed. Try again.';
+}
 
 function GoogleIcon() {
   return (
@@ -43,60 +59,40 @@ export default function AuthForm({ stayOnPage = false, startWithSignUp = false }
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [formError, setFormError] = useState('');
+  const params = useSearchParams();
+  const [error, setError] = useState(() => googleError(params.get('error')));
 
-  const { signInWithEmail, signUpWithEmail, signInWithGoogle, error: authError } = useAuth();
+  const { signInWithEmail, signUpWithEmail, signInWithGoogle } = useAuth();
 
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFormError('');
+    setError(null);
 
     if (isSignUp && password !== confirmPassword) {
-      setFormError('Passwords do not match');
-      return;
-    }
-    if (password.length < 6) {
-      setFormError('Password must be at least 6 characters long');
+      setError('Passwords do not match');
       return;
     }
 
     setIsLoading(true);
-    try {
-      if (isSignUp) {
-        await signUpWithEmail(email, password, name || undefined, stayOnPage);
-      } else {
-        await signInWithEmail(email, password, stayOnPage);
-      }
-    } catch {
-      // error surfaces via authError
-    } finally {
-      setIsLoading(false);
-    }
+    setError(await (isSignUp ? signUpWithEmail(email, password, name) : signInWithEmail(email, password)));
+    setIsLoading(false);
   };
 
   const handleGoogle = async () => {
-    setFormError('');
-    try {
-      await signInWithGoogle(stayOnPage);
-    } catch {
-      // error surfaces via authError
-    }
+    setError(null);
+    setError(await signInWithGoogle(stayOnPage));
   };
 
   return (
     <div className="card p-7">
-      <h2 className="font-display font-extrabold text-xl tracking-tight mb-1">
+      <h1 className="font-display font-extrabold text-xl tracking-tight mb-1">
         {isSignUp ? 'Create your account' : 'Welcome back'}
-      </h2>
+      </h1>
       <p className="text-muted text-sm mb-5">
         {isSignUp ? 'Free, takes a minute.' : 'Sign in to your subscriptions.'}
       </p>
 
-      {(authError || formError) && (
-        <p role="alert" className="mb-4 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-          {formError || authError}
-        </p>
-      )}
+      <ErrorBanner message={error} />
 
       <button
         type="button"
@@ -139,13 +135,17 @@ export default function AuthForm({ stayOnPage = false, startWithSignUp = false }
           />
         </Field>
 
-        <Field label="Password" htmlFor="auth-password">
+        <Field
+          label="Password"
+          htmlFor="auth-password"
+          hint={isSignUp ? `At least ${MIN_PASSWORD} characters.` : undefined}
+        >
           <Input
             id="auth-password"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            minLength={6}
+            minLength={isSignUp ? MIN_PASSWORD : undefined}
             autoComplete={isSignUp ? 'new-password' : 'current-password'}
             required
           />
@@ -158,7 +158,7 @@ export default function AuthForm({ stayOnPage = false, startWithSignUp = false }
               type="password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              minLength={6}
+              minLength={MIN_PASSWORD}
               autoComplete="new-password"
               required
             />
@@ -180,7 +180,7 @@ export default function AuthForm({ stayOnPage = false, startWithSignUp = false }
         type="button"
         onClick={() => {
           setIsSignUp(!isSignUp);
-          setFormError('');
+          setError(null);
         }}
         className="block mx-auto mt-4 text-sm font-semibold text-accent hover:text-accent-deep cursor-pointer"
       >

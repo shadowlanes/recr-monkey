@@ -16,7 +16,7 @@
 // - Text in brackets is ignored: it usually says who bills it, so
 //   "Hotstar (Apple)" is not Apple.
 
-import { normalize } from './autoCategory';
+import { normalize } from './autoCategory.ts';
 
 /** File in `public/logos/` -> names it stands for. */
 export const BRAND_LOGOS: Record<string, string[]> = {

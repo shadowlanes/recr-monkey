@@ -23,6 +23,7 @@ describe('AmountLine', () => {
     ['-430', null],
     ['0', null],
     ['4305550123456', null],
+    ['0,500', null],
   ] as const) {
     it(`reads "${typed}" as ${amount}`, () => {
       assert.equal(line.read(line.find(`Amount (AED): ${typed}\nLast bill.`), 'AED'), amount);
@@ -32,6 +33,9 @@ describe('AmountLine', () => {
   it('knows the symbol of the bill, not of another currency', () => {
     assert.equal(line.read('Amount (INR): ₹1,180', 'INR'), 1180);
     assert.equal(line.read('Amount (INR): $1,180', 'INR'), null);
+    // Nor is a bill relabelled to another currency.
+    assert.equal(line.read('Amount (USD): 430', 'AED'), null);
+    assert.equal(line.read('Amount: 430', 'AED'), 430);
   });
 
   it('takes notes that are nothing but an amount', () => {
