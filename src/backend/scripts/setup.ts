@@ -13,6 +13,7 @@
 import { Application } from '../src/Application.ts';
 import { AppConfig } from '../src/config/AppConfig.ts';
 import { DEV_PASSWORD } from '../src/http/controllers/DevLoginController.ts';
+import { LoggerFactory } from '../src/logging/LoggerFactory.ts';
 
 if (process.env.NODE_ENV !== 'local') {
   console.error(
@@ -109,7 +110,7 @@ class SeedData {
   }
 }
 
-const app = new Application(new AppConfig(process.env));
+const app = new Application(new AppConfig(process.env), new LoggerFactory().create());
 try {
   await new SeedData(app).run((process.env.SETUP_EMAIL || 'user@example.com').trim().toLowerCase());
 } catch (error) {

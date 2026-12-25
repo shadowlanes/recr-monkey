@@ -1,9 +1,10 @@
-import { after, before, describe, it, mock } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AuthMiddleware } from '../auth/AuthMiddleware.ts';
 import type { PrincipalResolver } from '../auth/PrincipalResolver.ts';
+import { LogRecorder } from '../logging/testing/LogRecorder.ts';
 import { McpController } from '../mcp/McpController.ts';
 import type { McpServerFactory } from '../mcp/McpServerFactory.ts';
 import type { RatesService } from '../services/RatesService.ts';
@@ -17,9 +18,9 @@ describe('HttpServer', () => {
   let server: Server;
   let app: HttpServer;
   let url: string;
+  const log = new LogRecorder();
 
   before(async () => {
-    mock.method(console, 'error', () => {});
     const principals = {
       resolve: async () => {
         throw new Error('connect ECONNREFUSED');
@@ -35,13 +36,13 @@ describe('HttpServer', () => {
       betterAuth: (_req, res) => void res.end(),
       api: { '/api/private': rates.use(new AuthMiddleware(principals).requireAuth) },
       health: new HealthController().router,
-    });
+    }, log.logger);
     server = await app.listen(0);
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
+  beforeEach(() => void (log.raw.length = 0));
   after(() => {
     server.close();
-    mock.restoreAll();
   });
 
   const send = async (path: string, init: RequestInit = {}) => {
@@ -66,6 +67,25 @@ describe('HttpServer', () => {
     assert.equal((await send('/api/private/x')).status, 500);
     const mcp = await send('/mcp', { method: 'POST', headers: { ...json, Authorization: 'Bearer recr_x' }, body: '{}' });
     assert.deepEqual([mcp.status, mcp.headers.get('WWW-Authenticate'), mcp.body.error.code], [500, null, -32603]);
+  });
+
+  it('logs a failed request, with its error, under one request id', async () => {
+    await send('/api/private/x?code=secret-code', { headers: { Authorization: 'Bearer recr_secret-key' } });
+    const [failure, answer] = log.lines;
+    assert.equal(log.lines.length, 2);
+    assert.deepEqual([failure.level, failure.err.message], ['error', 'connect ECONNREFUSED']);
+    assert.deepEqual([answer.level, answer.status, answer.method, answer.path], ['error', 500, 'GET', '/api/private/x']);
+    assert.ok(failure.requestId);
+    assert.equal(failure.requestId, answer.requestId);
+    assert.doesNotMatch(log.raw.join(), /secret/);
+  });
+
+  it('logs a refusal as a warning, a bad request as info, and success not at all', async () => {
+    await send('/api/private', { headers: { Origin: 'https://evil.test' } });
+    await send('/api/private', { method: 'POST', headers: json, body: '{"rent":' });
+    await send('/');
+    assert.deepEqual(log.lines.map(({ level, status }) => [level, status]), [['warn', 403], ['info', 400]]);
+    assert.doesNotMatch(log.raw.join(), /rent/);
   });
 
   it('fails to start on a port that is taken', async () => {

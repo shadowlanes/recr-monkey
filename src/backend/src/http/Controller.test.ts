@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { NextFunction, Request, Response } from 'express';
+import { LogRecorder } from '../logging/testing/LogRecorder.ts';
 import { ServiceError } from '../services/ServiceError.ts';
 import { Controller } from './Controller.ts';
 
@@ -55,13 +56,17 @@ describe('Controller', () => {
     assert.deepEqual(res.body, { data: null, error: { message: 'Subscription not found' } });
   });
 
-  it('hides unexpected errors behind the fallback message', async (t) => {
-    t.mock.method(console, 'error', () => {});
+  it('hides unexpected errors behind the fallback message, and logs them', async () => {
+    const log = new LogRecorder();
     const res = await call(async () => {
       throw new Error('connection refused at 10.0.0.5');
-    });
+    }, { log: log.logger });
     assert.equal(res.statusCode, 500);
     assert.deepEqual(res.body, { data: null, error: { message: 'Failed to probe' } });
+    assert.deepEqual(
+      log.lines.map(({ level, msg, err }) => [level, msg, err.message]),
+      [['error', 'Failed to probe', 'connection refused at 10.0.0.5']],
+    );
   });
 
   it('reads the user id only from an authenticated principal', () => {

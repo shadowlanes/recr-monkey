@@ -1,11 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { AppConfig } from '../config/AppConfig.ts';
+import { LogRecorder } from '../logging/testing/LogRecorder.ts';
 import { AuthFactory } from './AuthFactory.ts';
 
-const options = (env: Record<string, string>) =>
+const options = (env: Record<string, string>, log = new LogRecorder()) =>
   new AuthFactory(
     new AppConfig({ GOOGLE_CLIENT_ID: 'client-id', GOOGLE_CLIENT_SECRET: 'client-secret', ...env }),
+    log.logger,
   ).create().options;
 
 describe('AuthFactory', () => {
@@ -21,6 +23,14 @@ describe('AuthFactory', () => {
       assert.equal(emailAndPassword.disableSignUp, closed);
       assert.equal(socialProviders.google.disableSignUp, closed);
     }
+  });
+
+  it("logs better-auth's messages and errors, not what else it passes", () => {
+    const log = new LogRecorder();
+    options({}, log).logger.log('error', 'Sign-in failed', { email: 'me@example.com' }, new Error('db down'));
+    const [line] = log.lines;
+    assert.deepEqual([line.level, line.component, line.msg, line.err.message], ['error', 'better-auth', 'Sign-in failed', 'db down']);
+    assert.doesNotMatch(log.raw[0], /example\.com/);
   });
 
   it("does not save Google's sign-in tokens", async () => {

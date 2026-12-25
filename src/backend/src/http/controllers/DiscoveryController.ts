@@ -42,7 +42,7 @@ export class DiscoveryController extends Controller {
         response.headers.forEach((value, key) => res.setHeader(key, value));
         res.send(await response.text());
       } catch (error) {
-        console.error('OAuth discovery error:', error);
+        req.log.error({ err: error }, 'OAuth discovery failed');
         res.status(500).json({ error: 'server_error' });
       }
     };

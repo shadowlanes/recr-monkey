@@ -1,5 +1,6 @@
 import { describe, it, afterEach, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { pino } from 'pino';
 import type { ChargeRepository } from '../db/ChargeRepository.ts';
 import type { PaymentSourceRepository } from '../db/PaymentSourceRepository.ts';
 import type { PreferencesRepository } from '../db/PreferencesRepository.ts';
@@ -37,7 +38,7 @@ describe('SubscriptionService', () => {
     );
     const sources = { exists: async (userId: string, id: string) => userId === USER && id === 'src-1' };
     const preferences = { get: async (userId: string) => ({ user_id: userId, display_currency: 'INR' }) };
-    const rates = new RatesService(async () => Response.json({ result: 'success', rates: RATES }));
+    const rates = new RatesService(pino({ enabled: false }), async () => Response.json({ result: 'success', rates: RATES }));
     service = new SubscriptionService(
       rows as unknown as SubscriptionRepository,
       sources as unknown as PaymentSourceRepository,

@@ -1,3 +1,4 @@
+import type { Logger } from 'pino';
 import type { Rates } from '../lib/money.ts';
 import { ServiceError } from './ServiceError.ts';
 
@@ -16,10 +17,12 @@ const FALLBACK_RATES: Rates = {
 
 /** USD-based exchange rates, cached in memory for a day. */
 export class RatesService {
+  readonly #logger: Logger;
   readonly #fetch: typeof fetch;
   #cache: { rates: Rates; expires: number } | null = null;
 
-  constructor(fetcher: typeof fetch = globalThis.fetch) {
+  constructor(logger: Logger, fetcher: typeof fetch = globalThis.fetch) {
+    this.#logger = logger;
     this.#fetch = fetcher;
   }
 
@@ -30,9 +33,12 @@ export class RatesService {
       this.#cache = { rates, expires: Date.now() + CACHE_TTL_MS };
       return rates;
     } catch (error) {
-      console.error('Failed to fetch exchange rates:', error);
       // Stale rates beat no rates.
       const rates = this.#cache?.rates ?? FALLBACK_RATES;
+      this.#logger.warn(
+        { err: error, ratesFrom: rates.fetched_at ?? 'built-in' },
+        'Could not fetch exchange rates: using older ones',
+      );
       this.#cache = { rates, expires: Date.now() + RETRY_MS };
       return rates;
     }

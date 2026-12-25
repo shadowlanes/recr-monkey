@@ -180,9 +180,17 @@ members; avoid free functions and static methods. The one exception is
 - `main.ts` → `Application.ts` — the composition root: builds config, pool,
   repositories, services, auth and controllers once and wires them. Scripts
   in `scripts/` reuse `Application` for the same services.
+- `logging/LoggerFactory.ts` — the pino logger: one JSON line per event on
+  stdout, which is what Dozzle (on Coolify) reads. Never `console.*` in `src/`
+  (only `scripts/` print). Pass the error as `err` (only known-safe fields of it are
+  logged); `error` = someone has to look, `warn` = recr got by. Log ids, never
+  payments, emails, tokens or bodies. In a route use `req.log`
+  (`http/RequestLogger.ts`: request id, method, path, user), which also logs
+  every refused or failed answer. Tests read lines with `LogRecorder`.
 - `config/AppConfig.ts` — every env var, read in one place. The database
   is one `DATABASE_URL` (no `DB_HOST`-style vars; `pg` itself reads none).
-- `db/` — `Database` (pool + DATE/NUMERIC parsers), `MigrationRunner`
+- `db/` — `Database` (pool that survives lost connections + DATE/NUMERIC parsers;
+  better-auth's pool is one too), `MigrationRunner`
   (better-auth tables, then `migrations/*.sql`), and one
   repository per table (`SubscriptionRepository`, `ChargeRepository`, `PaymentSourceRepository`,
   `PreferencesRepository`, `ApiKeyRepository`, `GoogleTasksRepository`, `OAuthRepository`

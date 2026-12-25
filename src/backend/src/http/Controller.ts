@@ -18,17 +18,17 @@ export abstract class Controller {
       try {
         res.json({ data: await action(req), error: null });
       } catch (error) {
-        this.fail(res, error, fallback);
+        this.fail(req, res, error, fallback);
       }
     };
   }
 
-  protected fail(res: Response, error: unknown, fallback: string): void {
+  protected fail(req: Request, res: Response, error: unknown, fallback: string): void {
     if (error instanceof ServiceError) {
       res.status(error.status).json({ data: null, error: { message: error.message } });
       return;
     }
-    console.error(fallback, error);
+    req.log.error({ err: error }, fallback);
     res.status(500).json({ data: null, error: { message: fallback } });
   }
 

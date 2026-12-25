@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { BetterAuthOptions } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
 import type pg from 'pg';
+import type { Logger } from 'pino';
 
 const MIGRATIONS_DIR = path.join(import.meta.dirname, '..', '..', 'migrations');
 
@@ -16,25 +17,27 @@ const MIGRATIONS_DIR = path.join(import.meta.dirname, '..', '..', 'migrations');
 export class MigrationRunner {
   readonly #pool: pg.Pool;
   readonly #authOptions: BetterAuthOptions;
+  readonly #logger: Logger;
 
-  constructor(pool: pg.Pool, authOptions: BetterAuthOptions) {
+  constructor(pool: pg.Pool, authOptions: BetterAuthOptions, logger: Logger) {
     this.#pool = pool;
     this.#authOptions = authOptions;
+    this.#logger = logger;
   }
 
   async run(): Promise<void> {
-    console.log('Starting database migrations...');
+    this.#logger.info('Starting database migrations');
     await this.#dropLegacyOAuthTables();
     await this.#migrateAuth();
     await this.#migrateApp();
-    console.log('All migrations completed successfully!');
+    this.#logger.info('Database migrations done');
   }
 
   async #migrateAuth(): Promise<void> {
     const { toBeCreated, toBeAdded, runMigrations } = await getMigrations(this.#authOptions);
     const changes = [...toBeCreated, ...toBeAdded].map((change) => change.table);
     if (!changes.length) return;
-    console.log(`Migrating auth tables: ${[...new Set(changes)].join(', ')}`);
+    this.#logger.info({ tables: [...new Set(changes)] }, 'Migrating auth tables');
     await runMigrations();
   }
 
@@ -53,10 +56,10 @@ export class MigrationRunner {
 
       for (const file of await this.#files()) {
         if (applied.has(file)) continue;
-        console.log(`Running migration: ${file}`);
+        this.#logger.info({ file }, 'Running migration');
         await client.query(await readFile(path.join(MIGRATIONS_DIR, file), 'utf8'));
         await client.query('INSERT INTO migrations (name) VALUES ($1)', [file]);
-        console.log(`✓ Migration ${file} completed`);
+        this.#logger.info({ file }, 'Migration done');
       }
     } finally {
       client.release();
@@ -74,7 +77,7 @@ export class MigrationRunner {
       `SELECT to_regclass('public."oauthApplication"')::text AS legacy`,
     );
     if (!rows[0]?.legacy) return;
-    console.log('Dropping better-auth 1.3 OAuth tables (assistants must reconnect)');
+    this.#logger.warn('Dropping better-auth 1.3 OAuth tables (assistants must reconnect)');
     await this.#pool.query(
       'DROP TABLE IF EXISTS "oauthConsent", "oauthAccessToken", "oauthApplication" CASCADE',
     );

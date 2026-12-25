@@ -52,10 +52,11 @@ export class AuthMiddleware {
         return null;
       }
       req.principal = principal;
+      req.log = req.log.child({ userId: principal.userId });
       return principal;
     } catch (error) {
       // Not a refusal: the caller may well be signed in.
-      console.error('Auth middleware error:', error);
+      req.log.error({ err: error }, 'Could not check who the caller is');
       this.#deny(res, 500, 'Could not check who you are. Try again.');
       return null;
     }

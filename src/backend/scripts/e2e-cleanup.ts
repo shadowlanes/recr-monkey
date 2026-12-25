@@ -13,6 +13,7 @@
 import type pg from 'pg';
 import { AppConfig } from '../src/config/AppConfig.ts';
 import { Database } from '../src/db/Database.ts';
+import { LoggerFactory } from '../src/logging/LoggerFactory.ts';
 
 /** Payments first: their charges go with them, and they point at sources. */
 const OLDEST_TABLES = ['recurring_payments', 'payment_sources', 'user_preferences'];
@@ -48,7 +49,7 @@ if (config.isProduction) {
   process.exit(1);
 }
 
-const database = new Database(config.database);
+const database = new Database(config.database, new LoggerFactory().create());
 try {
   await new E2eCleanup(database.pool).run();
 } catch (error) {

@@ -1,5 +1,6 @@
 import { isAPIError } from 'better-auth/api';
 import express from 'express';
+import type { Logger } from 'pino';
 import type { Auth } from '../../auth/AuthFactory.ts';
 import { Controller } from '../Controller.ts';
 
@@ -30,7 +31,7 @@ export class DevLoginController extends Controller {
       }
 
       try {
-        await this.#ensureUser(email, name);
+        await this.#ensureUser(email, name, req.log);
         const response = await this.#auth.api.signInEmail({
           body: { email, password: DEV_PASSWORD },
           asResponse: true,
@@ -38,19 +39,19 @@ export class DevLoginController extends Controller {
         for (const cookie of response.headers.getSetCookie()) res.append('Set-Cookie', cookie);
         res.status(response.status).json(await response.json());
       } catch (error) {
-        console.error('dev-login failed:', error);
+        req.log.error({ err: error }, 'dev-login failed');
         res.status(500).json({ message: 'Dev login failed' });
       }
     });
   }
 
-  async #ensureUser(email: string, name: string): Promise<void> {
+  async #ensureUser(email: string, name: string, log: Logger): Promise<void> {
     try {
       await this.#auth.api.signUpEmail({ body: { email, password: DEV_PASSWORD, name } });
     } catch (error) {
       // Usually it already exists; if not, signing in fails next.
       const code = isAPIError(error) ? String(error.body?.code) : '';
-      if (!code.startsWith('USER_ALREADY_EXISTS')) console.error('dev-login could not create the user:', error);
+      if (!code.startsWith('USER_ALREADY_EXISTS')) log.error({ err: error }, 'dev-login could not create the user');
     }
   }
 }

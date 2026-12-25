@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Principal } from '../domain/types.ts';
 import type { BillService } from '../services/BillService.ts';
@@ -52,11 +53,13 @@ export class McpServerFactory {
   readonly #subscriptions: SubscriptionService;
   readonly #sources: PaymentSourceService;
   readonly #bills: BillService;
+  readonly #logger: Logger;
 
-  constructor(subscriptions: SubscriptionService, sources: PaymentSourceService, bills: BillService) {
+  constructor(subscriptions: SubscriptionService, sources: PaymentSourceService, bills: BillService, logger: Logger) {
     this.#subscriptions = subscriptions;
     this.#sources = sources;
     this.#bills = bills;
+    this.#logger = logger;
   }
 
   create(principal: Principal): McpServer {
@@ -79,7 +82,7 @@ export class McpServerFactory {
         inputSchema: {},
         annotations: { readOnlyHint: true },
       },
-      () => this.#run(() => this.#subscriptions.list(userId)),
+      () => this.#run(userId, () => this.#subscriptions.list(userId)),
     );
 
     server.registerTool(
@@ -93,7 +96,7 @@ export class McpServerFactory {
         },
         annotations: { readOnlyHint: true },
       },
-      ({ days }) => this.#run(() => this.#subscriptions.upcoming(userId, days)),
+      ({ days }) => this.#run(userId, () => this.#subscriptions.upcoming(userId, days)),
     );
 
     server.registerTool(
@@ -105,7 +108,7 @@ export class McpServerFactory {
         inputSchema: {},
         annotations: { readOnlyHint: true },
       },
-      () => this.#run(() => this.#subscriptions.summary(userId)),
+      () => this.#run(userId, () => this.#subscriptions.summary(userId)),
     );
 
     server.registerTool(
@@ -117,7 +120,7 @@ export class McpServerFactory {
         inputSchema: {},
         annotations: { readOnlyHint: true },
       },
-      () => this.#run(() => this.#sources.list(userId)),
+      () => this.#run(userId, () => this.#sources.list(userId)),
     );
 
     server.registerTool(
@@ -132,7 +135,7 @@ export class McpServerFactory {
         },
         annotations: { readOnlyHint: true },
       },
-      (query) => this.#run(() => this.#bills.list(userId, query)),
+      (query) => this.#run(userId, () => this.#bills.list(userId, query)),
     );
   }
 
@@ -158,7 +161,7 @@ export class McpServerFactory {
         },
         annotations: { readOnlyHint: false, destructiveHint: false },
       },
-      (input) => this.#run(() => this.#subscriptions.create(userId, input, 'mcp')),
+      (input) => this.#run(userId, () => this.#subscriptions.create(userId, input, 'mcp')),
     );
 
     server.registerTool(
@@ -183,7 +186,7 @@ export class McpServerFactory {
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       },
-      ({ id, ...patch }) => this.#run(() => this.#subscriptions.update(userId, id, patch)),
+      ({ id, ...patch }) => this.#run(userId, () => this.#subscriptions.update(userId, id, patch)),
     );
 
     server.registerTool(
@@ -200,7 +203,7 @@ export class McpServerFactory {
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       },
-      (input) => this.#run(() => this.#bills.post(userId, input)),
+      (input) => this.#run(userId, () => this.#bills.post(userId, input)),
     );
 
     server.registerTool(
@@ -216,7 +219,7 @@ export class McpServerFactory {
         },
         annotations: { readOnlyHint: false, destructiveHint: false },
       },
-      (input) => this.#run(() => this.#bills.pay(userId, input)),
+      (input) => this.#run(userId, () => this.#bills.pay(userId, input)),
     );
 
     server.registerTool(
@@ -229,7 +232,7 @@ export class McpServerFactory {
         annotations: { readOnlyHint: false, destructiveHint: true },
       },
       ({ id }) =>
-        this.#run(async () => {
+        this.#run(userId, async () => {
           await this.#subscriptions.delete(userId, id);
           return { deleted: true, id };
         }),
@@ -241,13 +244,13 @@ export class McpServerFactory {
    * the model as a readable tool error; anything else is logged and reported
    * generically.
    */
-  async #run(action: () => Promise<unknown>): Promise<CallToolResult> {
+  async #run(userId: string, action: () => Promise<unknown>): Promise<CallToolResult> {
     try {
       // The caller already knows who they are; never echo the owner id.
       const text = JSON.stringify(await action(), (key, value) => (key === 'user_id' ? undefined : value), 2);
       return { content: [{ type: 'text', text }] };
     } catch (error) {
-      if (!(error instanceof ServiceError)) console.error('MCP tool error:', error);
+      if (!(error instanceof ServiceError)) this.#logger.error({ err: error, userId }, 'MCP tool failed');
       const message = error instanceof ServiceError ? error.message : 'Internal error';
       return { content: [{ type: 'text', text: message }], isError: true };
     }

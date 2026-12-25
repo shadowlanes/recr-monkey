@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { pino } from 'pino';
 import type { ChargeRepository } from '../db/ChargeRepository.ts';
 import type { GoogleTasksRepository } from '../db/GoogleTasksRepository.ts';
 import type { PaymentSourceRepository } from '../db/PaymentSourceRepository.ts';
@@ -53,6 +54,7 @@ describe('TaskSync', () => {
       charges as unknown as ChargeRepository,
       bills,
       'https://recr.test',
+      pino({ enabled: false }),
     );
     await repository.connect(USER, 'account', 'me@example.com', 'sealed');
   });

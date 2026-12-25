@@ -1,8 +1,9 @@
 import { mcp } from '@better-auth/mcp';
 import { betterAuth } from 'better-auth';
 import { jwt } from 'better-auth/plugins';
-import pg from 'pg';
+import type { Logger } from 'pino';
 import type { AppConfig } from '../config/AppConfig.ts';
+import { Database } from '../db/Database.ts';
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 const SESSION_REFRESH_SECONDS = 60 * 60 * 24;
@@ -20,15 +21,23 @@ const NO_TOKENS = { accessToken: null, refreshToken: null, idToken: null };
  */
 export class AuthFactory {
   readonly #config: AppConfig;
+  readonly #logger: Logger;
 
-  constructor(config: AppConfig) {
+  constructor(config: AppConfig, logger: Logger) {
     this.#config = config;
+    this.#logger = logger.child({ component: 'better-auth' });
   }
 
   create() {
     const config = this.#config;
     return betterAuth({
-      database: new pg.Pool(config.database),
+      database: new Database(config.database, this.#logger).pool,
+      logger: {
+        // Its other arguments can hold private data, so only an error is kept.
+        // Don't set `level`: better-auth then also logs every wrong password as an error.
+        log: (level, message, ...args) =>
+          this.#logger[level]({ err: args.find((arg) => arg instanceof Error) }, message),
+      },
       baseURL: config.apiUrl,
       emailAndPassword: {
         enabled: true,
