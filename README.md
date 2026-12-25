@@ -90,7 +90,7 @@ scope and the redirect URI `<BETTER_AUTH_URL>/api/google-tasks/callback`.
 ### Sample data
 
 ```bash
-cd src/backend && npm run setup
+cd src/backend && NODE_ENV=local npm run setup
 ```
 
 ## AI access (MCP and API keys)

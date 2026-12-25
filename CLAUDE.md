@@ -357,7 +357,7 @@ npm run e2e:ui       # same, in Playwright's UI mode
 npm run dev          # loads .env, runs on :3001
 npm run typecheck    # TypeScript 7 tsc --noEmit (Node runs the .ts directly; no build)
 npm test             # node:test unit tests (lib, services, auth, config, google, http)
-npm run setup        # fill the database with sample payments
+NODE_ENV=local npm run setup  # fill the database with sample payments (refuses without it)
 npm run e2e:cleanup  # delete e2e-…@test.local users and rows whose user is gone (the suite does this itself)
 
 # Full stack
