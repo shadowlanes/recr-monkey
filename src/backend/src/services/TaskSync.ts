@@ -1,3 +1,4 @@
+import type { Logger } from 'pino';
 import type { ChargeRepository } from '../db/ChargeRepository.ts';
 import type { GoogleTasksRepository } from '../db/GoogleTasksRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
@@ -39,6 +40,7 @@ export class TaskSync {
   readonly #charges: ChargeRepository;
   readonly #bills: BillService;
   readonly #webUrl: string;
+  readonly #logger: Logger;
   readonly #amountLine = new AmountLine();
 
   constructor(
@@ -47,12 +49,14 @@ export class TaskSync {
     charges: ChargeRepository,
     bills: BillService,
     webUrl: string,
+    logger: Logger,
   ) {
     this.#repository = repository;
     this.#subscriptions = subscriptions;
     this.#charges = charges;
     this.#bills = bills;
     this.#webUrl = webUrl;
+    this.#logger = logger;
   }
 
   /** Resolves to whether anything changed in recr. */
@@ -135,7 +139,10 @@ export class TaskSync {
       } catch (error) {
         // One charge recr refuses must not stop the rest.
         if (!(error instanceof ServiceError)) throw error;
-        console.error(`Google Tasks: could not apply a task to payment ${row.payment_id}:`, error.message);
+        this.#logger.warn(
+          { err: error, userId, paymentId: row.payment_id },
+          'Could not apply a Google task to its payment',
+        );
       }
     }
     return changed;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { GoogleTasksRepository } from '../db/GoogleTasksRepository.ts';
 import { GoogleAccessLostError, type GoogleTasksClient, type TasksApi } from '../google/GoogleTasksClient.ts';
 import { TokenCipher } from '../google/TokenCipher.ts';
+import { LogRecorder } from '../logging/testing/LogRecorder.ts';
 import { GoogleTasksService } from './GoogleTasksService.ts';
 import type { TaskSync } from './TaskSync.ts';
 import { MemoryGoogleTasks } from './testing/MemoryRepositories.ts';
@@ -14,6 +15,7 @@ describe('GoogleTasksService', () => {
   let repository: MemoryGoogleTasks;
   let calls: string[];
   let service: GoogleTasksService;
+  let log: LogRecorder;
   let grant: { accountId: string; email: string; refreshToken: string } | null;
   let run: () => Promise<boolean>;
   let open: (token: string) => Promise<TasksApi>;
@@ -23,7 +25,7 @@ describe('GoogleTasksService', () => {
     service.connect(userId, { code: 'code', state: state(), error: '', ...query });
 
   beforeEach(() => {
-    mock.method(console, 'error', () => {});
+    log = new LogRecorder();
     repository = new MemoryGoogleTasks();
     calls = [];
     grant = { accountId: 'a1', email: 'me@example.com', refreshToken: 'refresh' };
@@ -50,6 +52,7 @@ describe('GoogleTasksService', () => {
       } as unknown as TaskSync,
       tokens,
       new TokenCipher('secret', 'states'),
+      log.logger,
     );
   });
   afterEach(() => mock.restoreAll());
@@ -89,6 +92,7 @@ describe('GoogleTasksService', () => {
     };
     assert.equal(await service.sync(USER), false);
     assert.equal((await service.status(USER)).connection?.status, 'lost');
+    assert.deepEqual(log.lines.map(({ level, userId }) => [level, userId]), [['warn', USER]]);
     open = works;
     await service.sync(USER);
     assert.deepEqual(calls, []);
@@ -164,5 +168,8 @@ describe('GoogleTasksService', () => {
     };
     await service.syncDue();
     assert.equal(calls.at(-1), 'sync');
+    assert.deepEqual(log.lines.map(({ level, userId, err }) => [level, userId, err.message]), [
+      ['error', USER, 'Google is down'],
+    ]);
   });
 });

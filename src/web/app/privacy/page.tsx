@@ -36,6 +36,10 @@ export default function Privacy() {
             <b>Settings and connections:</b> your display currency, API keys (hashed), and the assistants and Google
             account you connect.
           </li>
+          <li>
+            <b>Technical logs:</b> when a request to recr fails or is refused, or a sync goes wrong: the time, the
+            address requested, the error, and your internal account ID. They are used only to find and fix problems.
+          </li>
         </ul>
       </LegalSection>
 

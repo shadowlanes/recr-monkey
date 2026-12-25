@@ -4,8 +4,9 @@
  */
 import { Application } from '../src/Application.ts';
 import { AppConfig } from '../src/config/AppConfig.ts';
+import { LoggerFactory } from '../src/logging/LoggerFactory.ts';
 
-const app = new Application(new AppConfig(process.env));
+const app = new Application(new AppConfig(process.env), new LoggerFactory().create());
 try {
   await app.migrate();
 } catch (error) {

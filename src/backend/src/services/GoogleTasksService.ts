@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { GoogleTasksRepository } from '../db/GoogleTasksRepository.ts';
 import { GoogleAccessLostError, type GoogleTasksClient } from '../google/GoogleTasksClient.ts';
@@ -32,6 +33,7 @@ export class GoogleTasksService {
   readonly #sync: TaskSync;
   readonly #tokens: TokenCipher;
   readonly #states: TokenCipher;
+  readonly #logger: Logger;
   /** The last job of each user, and the sync waiting to start. */
   readonly #jobs = new Map<string, Promise<unknown>>();
   readonly #waiting = new Map<string, Promise<boolean>>();
@@ -42,12 +44,14 @@ export class GoogleTasksService {
     sync: TaskSync,
     tokens: TokenCipher,
     states: TokenCipher,
+    logger: Logger,
   ) {
     this.#repository = repository;
     this.#client = client;
     this.#sync = sync;
     this.#tokens = tokens;
     this.#states = states;
+    this.#logger = logger;
   }
 
   async status(userId: string): Promise<GoogleTasksStatus> {
@@ -102,7 +106,8 @@ export class GoogleTasksService {
       const refreshToken = this.#tokens.open(connection.refresh_token);
       if (refreshToken) {
         // Whatever Google answers, the user gets disconnected.
-        const failed = (error: unknown) => console.error('Cleaning up Google Tasks failed:', error);
+        const failed = (error: unknown) =>
+          this.#logger.warn({ err: error, userId }, 'Cleaning up Google Tasks failed');
         await this.#client
           .open(refreshToken)
           .then((google) => this.#sync.close(connection, google))
@@ -127,13 +132,23 @@ export class GoogleTasksService {
 
   /** Something changed in recr: passes it on, without making the caller wait. */
   changed(userId: string): void {
-    this.sync(userId).catch((error) => console.error('Google Tasks sync failed:', error));
+    void this.#syncUnasked(userId);
   }
 
   /** Syncs everyone whose last sync is 6 hours old. */
   async syncDue(): Promise<void> {
     for (const userId of await this.#repository.due(SYNC_EVERY_HOURS)) {
-      await this.sync(userId).catch((error) => console.error('Google Tasks sync failed:', error));
+      await this.#syncUnasked(userId);
+    }
+  }
+
+  /** A sync nobody waits for: what goes wrong is only logged. */
+  async #syncUnasked(userId: string): Promise<void> {
+    try {
+      await this.sync(userId);
+    } catch (error) {
+      // A ServiceError is another sync still running: the next one makes up for it.
+      this.#logger[error instanceof ServiceError ? 'warn' : 'error']({ err: error, userId }, 'Google Tasks sync failed');
     }
   }
 
@@ -152,6 +167,7 @@ export class GoogleTasksService {
       return changed;
     } catch (error) {
       if (!(error instanceof GoogleAccessLostError)) throw error;
+      this.#logger.warn({ err: error, userId }, 'Google access lost: the user has to connect again');
       await this.#repository.setStatus(userId, 'lost');
       return false;
     } finally {

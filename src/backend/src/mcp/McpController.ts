@@ -33,7 +33,7 @@ export class McpController extends Controller {
     try {
       principal = await this.#principals.resolve(req.headers);
     } catch (error) {
-      console.error('MCP auth error:', error);
+      req.log.error({ err: error }, 'Could not check who the MCP caller is');
       res.status(500).json(this.#rpcError(-32603, 'Internal server error'));
       return;
     }
@@ -58,7 +58,7 @@ export class McpController extends Controller {
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     } catch (error) {
-      console.error('MCP request failed:', error);
+      req.log.error({ err: error, userId: principal.userId }, 'MCP request failed');
       if (!res.headersSent) res.status(500).json(this.#rpcError(-32603, 'Internal server error'));
     }
   }

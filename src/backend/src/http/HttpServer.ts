@@ -1,6 +1,8 @@
 import type { Server } from 'node:http';
 import express, { type ErrorRequestHandler, type Express, type RequestHandler, type Router } from 'express';
+import type { Logger } from 'pino';
 import type { CorsPolicy } from './CorsPolicy.ts';
+import { RequestLogger } from './RequestLogger.ts';
 
 export interface HttpRoutes {
   cors: CorsPolicy;
@@ -23,8 +25,9 @@ export interface HttpRoutes {
 export class HttpServer {
   readonly app: Express;
 
-  constructor(routes: HttpRoutes) {
+  constructor(routes: HttpRoutes, logger: Logger) {
     const app = express();
+    app.use(new RequestLogger(logger).handle);
     app.use('/mcp', routes.cors.open, express.json(), routes.mcp);
     app.use(routes.discovery);
     app.use('/openapi.json', routes.cors.open, routes.openApi);
@@ -32,7 +35,7 @@ export class HttpServer {
     app.use(routes.cors.byPath);
 
     if (routes.devLogin) {
-      console.warn('⚠️  DEV_AUTH_BYPASS is ON: POST /api/auth/dev-login accepts any credentials');
+      logger.warn('DEV_AUTH_BYPASS is ON: POST /api/auth/dev-login accepts any credentials');
       app.use('/api/auth', routes.devLogin); // must precede the better-auth catch-all
     }
     app.all('/api/auth/*splat', routes.betterAuth);
@@ -51,10 +54,11 @@ export class HttpServer {
   }
 
   /** What fails before a controller runs: a body that is not JSON, a refused origin. */
-  readonly #onError: ErrorRequestHandler = (error, _req, res, next) => {
-    if (res.headersSent) return next(error);
+  readonly #onError: ErrorRequestHandler = (error, req, res, _next) => {
     const status = Number(error.status) || 500;
-    if (status >= 500) console.error('Request failed:', error);
+    if (status >= 500 || res.headersSent) req.log.error({ err: error }, 'Request failed');
+    // Half an answer is out: cut it off. Express would too, but prints the error as plain text.
+    if (res.headersSent) return void res.destroy();
     const message = status >= 500 ? 'Something went wrong' : error.message;
     res.status(status).json({ data: null, error: { message } });
   };

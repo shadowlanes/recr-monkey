@@ -1,5 +1,6 @@
 import type { Server } from 'node:http';
 import { toNodeHandler } from 'better-auth/node';
+import type { Logger } from 'pino';
 import { AuthFactory, type Auth } from './auth/AuthFactory.ts';
 import { AuthMiddleware } from './auth/AuthMiddleware.ts';
 import { OAuthTokenVerifier } from './auth/OAuthTokenVerifier.ts';
@@ -60,18 +61,20 @@ export class Application {
   readonly rates: RatesService;
   readonly googleTasks: GoogleTasksService;
 
+  readonly #logger: Logger;
   #server: Server | null = null;
 
-  constructor(config: AppConfig) {
+  constructor(config: AppConfig, logger: Logger) {
     this.config = config;
-    this.database = new Database(config.database);
-    this.auth = new AuthFactory(config).create();
+    this.#logger = logger;
+    this.database = new Database(config.database, logger);
+    this.auth = new AuthFactory(config, logger).create();
 
     const pool = this.database.pool;
     const sourceRepository = new PaymentSourceRepository(pool);
     const preferencesRepository = new PreferencesRepository(pool);
     const subscriptionRepository = new SubscriptionRepository(pool);
-    this.rates = new RatesService();
+    this.rates = new RatesService(logger);
     const chargeRepository = new ChargeRepository(pool);
     const googleRepository = new GoogleTasksRepository(pool);
     this.googleTasks = new GoogleTasksService(
@@ -84,9 +87,11 @@ export class Application {
         chargeRepository,
         new BillService(chargeRepository, subscriptionRepository),
         config.webUrl,
+        logger,
       ),
       new TokenCipher(config.authSecret, 'google-refresh-token'),
       new TokenCipher(config.authSecret, 'google-consent-state'),
+      logger,
     );
     const changed = (userId: string) => this.googleTasks.changed(userId);
     this.bills = new BillService(chargeRepository, subscriptionRepository, changed);
@@ -107,7 +112,7 @@ export class Application {
   async start(): Promise<void> {
     await this.migrate();
     this.#server = await this.#httpServer().listen(this.config.port);
-    console.log(`Backend API listening on port ${this.config.port}`);
+    this.#logger.info({ port: this.config.port }, 'Backend API listening');
     this.#syncGoogleTasks();
   }
 
@@ -119,7 +124,7 @@ export class Application {
 
   /** better-auth's tables, then the app's SQL migrations. */
   migrate(): Promise<void> {
-    return new MigrationRunner(this.database.pool, this.auth.options).run();
+    return new MigrationRunner(this.database.pool, this.auth.options, this.#logger).run();
   }
 
   /** Every user is synced every 6 hours; the last time is in the database, so restarts don't matter. */
@@ -127,7 +132,7 @@ export class Application {
     const check = () => {
       this.googleTasks
         .syncDue()
-        .catch((error) => console.error('Google Tasks check failed:', error))
+        .catch((error) => this.#logger.error({ err: error }, 'Google Tasks check failed'))
         .finally(() => setTimeout(check, SYNC_CHECK_MS).unref());
     };
     check();
@@ -149,7 +154,7 @@ export class Application {
       cors,
       mcp: new McpController(
         principals,
-        new McpServerFactory(this.subscriptions, this.paymentSources, this.bills),
+        new McpServerFactory(this.subscriptions, this.paymentSources, this.bills, this.#logger),
         config.apiUrl,
       ).router,
       discovery: new DiscoveryController(auth, config.apiUrl, cors.open).router,
@@ -167,6 +172,6 @@ export class Application {
         '/api/oauth': new OAuthController(oauth, guard).router,
       },
       health: new HealthController().router,
-    });
+    }, this.#logger);
   }
 }

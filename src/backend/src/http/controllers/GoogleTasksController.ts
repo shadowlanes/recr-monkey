@@ -28,7 +28,7 @@ export class GoogleTasksController extends Controller {
           error: this.text(req.query.error),
         })
         .catch((error) => {
-          console.error('Connecting Google Tasks failed:', error);
+          req.log.error({ err: error }, 'Connecting Google Tasks failed');
           return 'failed';
         });
       res.redirect(`${webUrl}/dashboard/settings?google-tasks=${result}`);
