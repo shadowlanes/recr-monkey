@@ -29,8 +29,15 @@ export class McpController extends Controller {
   }
 
   async #handle(req: Request, res: Response): Promise<void> {
-    const principal = await this.#bearerPrincipal(req);
-    if (!principal) {
+    let principal: Principal | null;
+    try {
+      principal = await this.#principals.resolve(req.headers);
+    } catch (error) {
+      console.error('MCP auth error:', error);
+      res.status(500).json(this.#rpcError(-32603, 'Internal server error'));
+      return;
+    }
+    if (!principal || principal.via === 'session') {
       res.setHeader(
         'WWW-Authenticate',
         `Bearer resource_metadata="${this.#apiUrl}/.well-known/oauth-protected-resource"`,
@@ -44,7 +51,6 @@ export class McpController extends Controller {
     const server = this.#servers.create(principal);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on('close', () => {
-      void transport.close();
       void server.close();
     });
 
@@ -57,21 +63,11 @@ export class McpController extends Controller {
     }
   }
 
-  async #bearerPrincipal(req: Request): Promise<Principal | null> {
-    try {
-      const principal = await this.#principals.resolve(req.headers);
-      return principal && principal.via !== 'session' ? principal : null;
-    } catch (error) {
-      console.error('MCP auth error:', error);
-      return null;
-    }
-  }
-
   #methodNotAllowed(res: Response): void {
     res.status(405).set('Allow', 'POST').json(this.#rpcError(-32000, 'Method not allowed'));
   }
 
   #rpcError(code: number, message: string) {
-    return { jsonrpc: '2.0' as const, id: null, error: { code, message } };
+    return { jsonrpc: '2.0', id: null, error: { code, message } };
   }
 }

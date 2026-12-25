@@ -46,7 +46,7 @@ describe('GoogleTasksService', () => {
           calls.push('sync');
           return run();
         },
-        removeOpen: async () => void calls.push('remove open'),
+        close: async () => void calls.push('close'),
       } as unknown as TaskSync,
       tokens,
       new TokenCipher('secret', 'states'),
@@ -136,15 +136,25 @@ describe('GoogleTasksService', () => {
   it('disconnects, cleaning up first, even when Google does not answer', async () => {
     await back({});
     await service.disconnect(USER);
-    assert.deepEqual(calls, ['open refresh', 'remove open', 'revoke refresh']);
+    assert.deepEqual(calls, ['open refresh', 'close', 'revoke refresh']);
     assert.deepEqual((await service.status(USER)).connection, null);
 
     await back({});
     open = async () => {
       throw new Error('Google is down');
     };
+    calls.length = 0;
     await service.disconnect(USER);
+    // The access is still taken back.
+    assert.deepEqual(calls, ['revoke refresh']);
     assert.equal(repository.connection, null);
+  });
+
+  it('says so when another process is syncing', async () => {
+    await back({});
+    repository.locked = true;
+    await assert.rejects(service.sync(USER), /already running/);
+    assert.deepEqual(calls, []);
   });
 
   it('the timed check goes on after a failure', async () => {

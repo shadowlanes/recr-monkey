@@ -15,6 +15,7 @@ services:
     ports:
       - "3001:3001"
     environment:
+      - NODE_ENV=development
       - PORT=3001
       - DATABASE_URL=postgresql://user:password@host.docker.internal:5432/recr_monkey_db
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-your-secret-key-change-in-production}

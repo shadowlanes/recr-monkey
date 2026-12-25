@@ -26,7 +26,7 @@ export class OAuthRepository {
     return rows.length > 0;
   }
 
-  /** Assistants the user has allowed, oldest consent first per client. */
+  /** Assistants the user has allowed, newest first; connected_at is the first consent. */
   async listConnections(userId: string): Promise<OAuthConnection[]> {
     const { rows } = await this.#pool.query<OAuthConnection>(
       `SELECT c."clientId" AS client_id, a.name, MIN(c."createdAt") AS connected_at

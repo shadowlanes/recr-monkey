@@ -4,9 +4,8 @@
   // (enums, parameter properties, namespaces with values).
   "compilerOptions": {
     "target": "ES2023",
-    "lib": ["ES2023"],
+    "lib": ["ES2024"],
     "module": "nodenext",
-    "moduleResolution": "nodenext",
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
@@ -14,8 +13,6 @@
     "strict": true,
     "noImplicitOverride": true,
     "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true,
     "types": ["node"]
   },
   "include": ["src/**/*", "scripts/**/*"]

@@ -1,3 +1,4 @@
+import { isAPIError } from 'better-auth/api';
 import express from 'express';
 import type { Auth } from '../../auth/AuthFactory.ts';
 import { Controller } from '../Controller.ts';
@@ -38,10 +39,7 @@ export class DevLoginController extends Controller {
         res.status(response.status).json(await response.json());
       } catch (error) {
         console.error('dev-login failed:', error);
-        res.status(500).json({
-          message:
-            'Dev login failed (a user created with a real password via normal sign-up cannot use dev login)',
-        });
+        res.status(500).json({ message: 'Dev login failed' });
       }
     });
   }
@@ -49,8 +47,10 @@ export class DevLoginController extends Controller {
   async #ensureUser(email: string, name: string): Promise<void> {
     try {
       await this.#auth.api.signUpEmail({ body: { email, password: DEV_PASSWORD, name } });
-    } catch {
-      // Already exists.
+    } catch (error) {
+      // Usually it already exists; if not, signing in fails next.
+      const code = isAPIError(error) ? String(error.body?.code) : '';
+      if (!code.startsWith('USER_ALREADY_EXISTS')) console.error('dev-login could not create the user:', error);
     }
   }
 }

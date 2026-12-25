@@ -54,8 +54,9 @@ export class AuthMiddleware {
       req.principal = principal;
       return principal;
     } catch (error) {
+      // Not a refusal: the caller may well be signed in.
       console.error('Auth middleware error:', error);
-      this.#deny(res, 401, 'Unauthorized - Invalid session');
+      this.#deny(res, 500, 'Could not check who you are. Try again.');
       return null;
     }
   }

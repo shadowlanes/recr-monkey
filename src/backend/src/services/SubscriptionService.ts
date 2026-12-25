@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { PaymentSourceRepository } from '../db/PaymentSourceRepository.ts';
 import type { PreferencesRepository } from '../db/PreferencesRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
-import type { Charge, CreatedVia, Subscription, SubscriptionFields } from '../domain/types.ts';
+import type { CreatedVia, Subscription, SubscriptionFields } from '../domain/types.ts';
 import { dueCharges, isPaidByHand, isSpending, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills.ts';
 import type { AmountType, PaymentKind } from '../lib/bills.ts';
 import { convert } from '../lib/money.ts';
@@ -42,7 +42,7 @@ const subscriptionFields = z.object({
   // A subscription is always 'fixed'.
   amount_type: z.enum(['fixed', 'variable']).default('fixed'),
   // true: it charges itself. false: the user pays it and marks it paid.
-  // Left out when adding: true for a subscription, false for the rest.
+  // Left out when adding: false.
   autopay: z.boolean().optional(),
 });
 
@@ -114,7 +114,8 @@ export interface SummaryResult {
   /** Transfers still running, and what they move per month: in no other number here. */
   transfers: { count: number; monthly_total: number };
   by_category: Array<{ category: string; monthly_total: number; count: number }>;
-  rates_fetched_at: string;
+  /** null: rough built-in rates, as none could be fetched. */
+  rates_fetched_at: string | null;
 }
 
 /**
@@ -167,6 +168,7 @@ export class SubscriptionService {
       pay_since: formatDateOnly(now),
     });
     await this.#assertOwnsSource(userId, fields.payment_source_id);
+    await this.#rates.assertKnown('currency', fields.currency);
     const created = await this.#subscriptions.create(userId, fields, via);
     await this.#bills.recordAmount(userId, created);
     await this.#bills.recordCharges(userId);
@@ -184,34 +186,16 @@ export class SubscriptionService {
     return this.#save(userId, existing, fields);
   }
 
-  /** Partial update: only the supplied fields change. */
+  /** Partial update (REST PATCH, MCP): only the supplied fields change. */
   async update(userId: string, id: string, rawPatch: unknown): Promise<Subscription> {
     const existing = await this.#find(userId, id);
-    const supplied = Object.fromEntries(
-      Object.entries((rawPatch ?? {}) as Record<string, unknown>).filter(
-        ([, value]) => value !== undefined,
-      ),
-    );
+    const supplied = rawPatch as Record<string, unknown>;
     const patch = subscriptionPatch.parse(supplied);
     const changes = Object.fromEntries(
       Object.entries(patch).filter(([key]) => key in supplied),
     ) as Partial<SubscriptionFields>;
 
-    const merged: SubscriptionFields = {
-      name: existing.name,
-      amount: existing.amount,
-      currency: existing.currency,
-      frequency: existing.frequency,
-      start_date: existing.start_date,
-      end_date: existing.end_date,
-      payment_source_id: existing.payment_source_id,
-      category: existing.category,
-      kind: existing.kind,
-      amount_type: existing.amount_type,
-      autopay: existing.autopay,
-      pay_since: existing.pay_since,
-      ...changes,
-    };
+    const merged: SubscriptionFields = { ...existing, ...changes };
     this.#normalize(merged);
     if ('payment_source_id' in changes) {
       await this.#assertOwnsSource(userId, merged.payment_source_id);
@@ -233,16 +217,14 @@ export class SubscriptionService {
   async upcoming(userId: string, days: number = DEFAULT_WINDOW_DAYS): Promise<UpcomingResult> {
     const window = Math.min(
       MAX_WINDOW_DAYS,
-      Math.max(1, Math.floor(Number(days)) || DEFAULT_WINDOW_DAYS),
+      Math.max(1, Math.floor(days) || DEFAULT_WINDOW_DAYS),
     );
     const { subscriptions, display, rates } = await this.#portfolio(userId);
     await this.#bills.recordCharges(userId);
     const from = startOfDay(new Date());
     const to = new Date(from);
     to.setDate(to.getDate() + window);
-    const bills = this.#byPayment(
-      await this.#billsAround(userId, from.getFullYear(), to.getFullYear()),
-    );
+    const bills = await this.#bills.byPayment(userId);
 
     const due = dueCharges(subscriptions, (payment) => bills.get(payment.id) ?? [], window, from);
     const charges = due.map(({ payment, date, amount, estimated, late }) => {
@@ -285,7 +267,7 @@ export class SubscriptionService {
     const today = new Date();
     const year = today.getFullYear();
     await this.#bills.recordCharges(userId);
-    const bills = this.#byPayment(await this.#billsAround(userId, year, year));
+    const bills = await this.#bills.byPayment(userId);
 
     let monthly = 0;
     let charged = 0;
@@ -360,19 +342,6 @@ export class SubscriptionService {
     return { subscriptions, display: preferences.display_currency, rates };
   }
 
-  /** Bills of these years and the ones either side: a bill can settle a charge across New Year. */
-  #billsAround(userId: string, first: number, last: number): Promise<Charge[]> {
-    return this.#bills.between(userId, `${first - 1}-01-01`, `${last + 1}-12-31`);
-  }
-
-  #byPayment(bills: Charge[]): Map<string, Charge[]> {
-    const grouped = new Map<string, Charge[]>();
-    for (const bill of bills) {
-      grouped.set(bill.payment_id, [...(grouped.get(bill.payment_id) ?? []), bill]);
-    }
-    return grouped;
-  }
-
   /** A subscription is always fixed, a transfer has no category. Nothing ends before it starts. */
   #normalize(fields: SubscriptionFields): SubscriptionFields {
     if (fields.kind === 'subscription') fields.amount_type = 'fixed';
@@ -390,16 +359,16 @@ export class SubscriptionService {
   }
 
   async #save(userId: string, existing: Subscription, fields: SubscriptionFields): Promise<Subscription> {
-    const before = { ...existing };
+    if (fields.currency !== existing.currency) await this.#rates.assertKnown('currency', fields.currency);
     // Charges already made keep the price and schedule they were made on.
     await this.#bills.recordCharges(userId);
     // Off autopay: the user pays from today, nothing older is asked about.
     if (existing.autopay && !fields.autopay) fields.pay_since = formatDateOnly(new Date());
     const updated = await this.#subscriptions.update(userId, existing.id, fields);
     if (!updated) throw new ServiceError(404, 'Subscription not found');
-    await this.#bills.applyEdit(userId, before, updated);
+    const saved = await this.#bills.applyEdit(userId, existing, updated);
     this.#onChange(userId);
-    return updated;
+    return saved;
   }
 
   async #assertOwnsSource(userId: string, sourceId: string | null): Promise<void> {

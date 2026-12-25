@@ -10,7 +10,7 @@ describe('RatesService', () => {
     t.after(() => mock.timers.reset());
     mock.timers.enable({ apis: ['Date'], now: 0 });
     const fetcher = mock.fn(async () => payload({ USD: 1, INR: 80 }));
-    const service = new RatesService(fetcher as unknown as typeof fetch);
+    const service = new RatesService(fetcher);
 
     assert.deepEqual((await service.current()).rates, { USD: 1, INR: 80 });
     await service.current();
@@ -26,10 +26,10 @@ describe('RatesService', () => {
     t.mock.method(console, 'error', () => {});
     mock.timers.enable({ apis: ['Date'], now: 0 });
     let fail = false;
-    const service = new RatesService((async () => {
+    const service = new RatesService(async () => {
       if (fail) throw new Error('offline');
       return payload({ USD: 1, INR: 81 });
-    }) as unknown as typeof fetch);
+    });
 
     await service.current();
     fail = true;
@@ -39,16 +39,41 @@ describe('RatesService', () => {
 
   it('falls back to built-in rates with nothing cached', async (t) => {
     t.mock.method(console, 'error', () => {});
-    const service = new RatesService((async () => new Response('nope', { status: 503 })) as unknown as typeof fetch);
+    const service = new RatesService(async () => new Response('nope', { status: 503 }));
     const rates = await service.current();
     assert.equal(rates.base, 'USD');
     assert.equal(rates.rates.USD, 1);
-    assert.equal(rates.fetched_at, new Date(0).toISOString());
+    assert.equal(rates.fetched_at, null);
+  });
+
+  it('waits before asking a provider that failed again', async (t) => {
+    t.after(() => mock.timers.reset());
+    t.mock.method(console, 'error', () => {});
+    mock.timers.enable({ apis: ['Date'], now: 0 });
+    const fetcher = mock.fn(async () => new Response('nope', { status: 503 }));
+    const service = new RatesService(fetcher);
+    await service.current();
+    await service.current();
+    assert.equal(fetcher.mock.callCount(), 1);
+    mock.timers.tick(10 * 60 * 1000 + 1);
+    await service.current();
+    assert.equal(fetcher.mock.callCount(), 2);
+  });
+
+  it('knows which currencies can be in a total', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const live = new RatesService(async () => payload({ USD: 1, INR: 80 }));
+    await live.assertKnown('currency', 'INR');
+    await assert.rejects(live.assertKnown('currency', 'XYZ'), /^ServiceError: currency: XYZ/);
+    // With only the built-in rates, any real currency will do.
+    const offline = new RatesService(async () => new Response('nope', { status: 503 }));
+    await offline.assertKnown('currency', 'THB');
+    await assert.rejects(offline.assertKnown('currency', 'XYZ'), /XYZ/);
   });
 
   it('rejects a payload without USD', async (t) => {
     t.mock.method(console, 'error', () => {});
-    const service = new RatesService((async () => payload({ INR: 80 })) as unknown as typeof fetch);
-    assert.equal((await service.current()).fetched_at, new Date(0).toISOString());
+    const service = new RatesService(async () => payload({ INR: 80 }));
+    assert.equal((await service.current()).fetched_at, null);
   });
 });

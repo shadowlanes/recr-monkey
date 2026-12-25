@@ -16,12 +16,10 @@ const MIGRATIONS_DIR = path.join(import.meta.dirname, '..', '..', 'migrations');
 export class MigrationRunner {
   readonly #pool: pg.Pool;
   readonly #authOptions: BetterAuthOptions;
-  readonly #directory: string;
 
-  constructor(pool: pg.Pool, authOptions: BetterAuthOptions, directory: string = MIGRATIONS_DIR) {
+  constructor(pool: pg.Pool, authOptions: BetterAuthOptions) {
     this.#pool = pool;
     this.#authOptions = authOptions;
-    this.#directory = directory;
   }
 
   async run(): Promise<void> {
@@ -56,7 +54,7 @@ export class MigrationRunner {
       for (const file of await this.#files()) {
         if (applied.has(file)) continue;
         console.log(`Running migration: ${file}`);
-        await client.query(await readFile(path.join(this.#directory, file), 'utf8'));
+        await client.query(await readFile(path.join(MIGRATIONS_DIR, file), 'utf8'));
         await client.query('INSERT INTO migrations (name) VALUES ($1)', [file]);
         console.log(`✓ Migration ${file} completed`);
       }
@@ -83,6 +81,6 @@ export class MigrationRunner {
   }
 
   async #files(): Promise<string[]> {
-    return (await readdir(this.#directory)).filter((file) => file.endsWith('.sql')).sort();
+    return (await readdir(MIGRATIONS_DIR)).filter((file) => file.endsWith('.sql')).sort();
   }
 }

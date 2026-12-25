@@ -52,7 +52,6 @@ export class ApiKeyService {
 
   /** The key's owner and scope, or null if it is not a live key. */
   async verify(key: string): Promise<{ userId: string; scope: KeyScope } | null> {
-    if (!key.startsWith(KEY_PREFIX)) return null;
     return this.#keys.touch(this.#hash(key));
   }
 

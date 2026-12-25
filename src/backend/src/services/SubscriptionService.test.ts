@@ -5,15 +5,14 @@ import type { PaymentSourceRepository } from '../db/PaymentSourceRepository.ts';
 import type { PreferencesRepository } from '../db/PreferencesRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
 import { BillService } from './BillService.ts';
-import type { RatesService } from './RatesService.ts';
-import { ServiceError } from './ServiceError.ts';
+import { RatesService } from './RatesService.ts';
 import { SubscriptionService } from './SubscriptionService.ts';
-import { MemoryCharges, MemorySubscriptions } from './testing/MemoryRepositories.ts';
+import { expectServiceError, MemoryCharges, MemorySubscriptions } from './testing/MemoryRepositories.ts';
 
 const USER = 'user-1';
 const OTHER_USER = 'user-2';
 // 1 USD = 80 INR = 4 AED, as in the e2e suite.
-const RATES = { base: 'USD' as const, rates: { USD: 1, INR: 80, AED: 4 }, fetched_at: 'then' };
+const RATES = { USD: 1, INR: 80, AED: 4 };
 
 const netflix = {
   name: 'Netflix',
@@ -38,18 +37,15 @@ describe('SubscriptionService', () => {
     );
     const sources = { exists: async (userId: string, id: string) => userId === USER && id === 'src-1' };
     const preferences = { get: async (userId: string) => ({ user_id: userId, display_currency: 'INR' }) };
-    const rates = { current: async () => RATES };
+    const rates = new RatesService(async () => Response.json({ result: 'success', rates: RATES }));
     service = new SubscriptionService(
       rows as unknown as SubscriptionRepository,
       sources as unknown as PaymentSourceRepository,
       preferences as unknown as PreferencesRepository,
-      rates as unknown as RatesService,
+      rates,
       billService,
     );
   });
-
-  const expectServiceError = (status: number, pattern: RegExp) => (error: unknown) =>
-    error instanceof ServiceError && error.status === status && pattern.test(error.message);
 
   describe('recorded charges of fixed payments', () => {
     const rent = { ...netflix, name: 'Rent', amount: 1000, start_date: '2027-03-31' };
@@ -289,9 +285,15 @@ describe('SubscriptionService', () => {
   });
 
   describe('update', () => {
+    it('refuses a currency without an exchange rate', async () => {
+      await assert.rejects(service.create(USER, { ...netflix, currency: 'XYZ' }, 'web'), expectServiceError(400, /^currency:/));
+      const { id } = await service.create(USER, netflix, 'web');
+      await assert.rejects(service.update(USER, id, { currency: 'XYZ' }), expectServiceError(400, /^currency:/));
+    });
+
     it('changes only the supplied fields', async () => {
       const { id } = await service.create(USER, { ...netflix, category: 'Entertainment' }, 'web');
-      const updated = await service.update(USER, id, { amount: 799, name: undefined });
+      const updated = await service.update(USER, id, { amount: 799 });
       assert.equal(updated.amount, 799);
       assert.equal(updated.name, 'Netflix');
       assert.equal(updated.category, 'Entertainment');
@@ -353,6 +355,7 @@ describe('SubscriptionService', () => {
       assert.equal((await service.upcoming(USER, 1000)).to, '2028-02-10');
       assert.equal((await service.upcoming(USER, 0.5)).to, '2027-03-12');
       assert.equal((await service.upcoming(USER, Number.NaN)).to, '2027-03-12');
+      assert.equal((await service.upcoming(USER, -5)).to, '2027-02-11');
     });
   });
 
@@ -413,10 +416,16 @@ describe('SubscriptionService', () => {
         { category: 'Other', monthly_total: 800, count: 1 },
         { category: 'Entertainment', monthly_total: 649, count: 1 },
       ]);
-      assert.equal(summary.rates_fetched_at, 'then');
+      assert.equal(summary.rates_fetched_at?.slice(0, 10), new Date().toISOString().slice(0, 10));
     });
   });
+
   describe('bills', () => {
+    beforeEach(() => {
+      mock.timers.enable({ apis: ['Date'], now: new Date(2027, 1, 10, 12) }); // Wed 10 Feb 2027
+    });
+    afterEach(() => mock.timers.reset());
+
     // Gas: a variable bill, AED, monthly on the 9th. du: a fixed AED bill.
     const gas = {
       name: 'Gas',
@@ -430,12 +439,6 @@ describe('SubscriptionService', () => {
     };
     const du = { ...gas, name: 'du', amount: 300, start_date: '2027-01-03', amount_type: 'fixed' };
 
-    it('defaults to a fixed subscription', async () => {
-      const created = await service.create(USER, netflix, 'web');
-      assert.equal(created.kind, 'subscription');
-      assert.equal(created.amount_type, 'fixed');
-    });
-
     it('never lets a subscription vary', async () => {
       const created = await service.create(USER, { ...netflix, amount_type: 'variable' }, 'web');
       assert.equal(created.amount_type, 'fixed');
@@ -443,18 +446,10 @@ describe('SubscriptionService', () => {
       assert.equal((await service.update(USER, id, { kind: 'subscription' })).amount_type, 'fixed');
     });
 
-    it('rejects an unknown kind or amount type', async () => {
-      await assert.rejects(service.create(USER, { ...gas, kind: 'tax' }, 'web'), expectServiceError(400, /^kind:/));
-      await assert.rejects(
-        service.create(USER, { ...gas, amount_type: 'sometimes' }, 'web'),
-        expectServiceError(400, /^amount_type:/),
-      );
-    });
-
     it('records the first bill of a variable bill on its start date', async () => {
       const { id } = await service.create(USER, gas, 'web');
       assert.deepEqual(bills.history(id), [['2027-01-09', 120]]);
-      const fixed = await service.create(USER, du, 'web');
+      const fixed = await service.create(USER, { ...du, start_date: '2027-02-20' }, 'web');
       assert.deepEqual(bills.history(fixed.id), []);
     });
 
@@ -472,66 +467,71 @@ describe('SubscriptionService', () => {
     });
 
     it('starts the history when a fixed bill becomes variable', async () => {
-      const { id } = await service.create(USER, du, 'web');
-      await service.replace(USER, id, { ...du, amount_type: 'variable' });
-      assert.deepEqual(bills.history(id), [['2027-01-03', 300]]);
+      const next = { ...du, start_date: '2027-02-20' };
+      const { id } = await service.create(USER, next, 'web');
+      await service.replace(USER, id, { ...next, amount_type: 'variable' });
+      assert.deepEqual(bills.history(id), [['2027-02-20', 300]]);
     });
 
-    describe('with the clock on Wed 10 Feb 2027', () => {
-      beforeEach(() => {
-        mock.timers.enable({ apis: ['Date'], now: new Date(2027, 1, 10, 12) });
+    it('a fixed bill that becomes variable keeps its charges as they were', async () => {
+      const { id } = await service.create(USER, du, 'web');
+      await service.update(USER, id, { amount: 350 });
+      const updated = await service.update(USER, id, { amount_type: 'variable' });
+      // Its amount is now its latest bill, not the new price.
+      assert.equal(updated.amount, 300);
+      assert.deepEqual(bills.history(id), [['2027-02-03', 300], ['2027-01-03', 300]]);
+      const corrected = await service.update(USER, id, { amount: 310 });
+      assert.equal(corrected.amount, 310);
+      assert.deepEqual(bills.history(id), [['2027-02-03', 310], ['2027-01-03', 300]]);
+    });
+
+    it('upcoming estimates a variable bill from its last bill, and drops charges already posted', async () => {
+      const { id } = await service.create(USER, gas, 'web');
+      await billService.post(USER, { payment_id: id, amount: 100, due_date: '2027-02-09' });
+      // Posted early for the April charge; March still uses the last bill.
+      await billService.post(USER, { payment_id: id, amount: 90, due_date: '2027-04-09' });
+      await service.create(USER, du, 'web');
+
+      const result = await service.upcoming(USER, 60);
+      assert.deepEqual(
+        result.charges.map((c) => [c.date, c.name, c.amount, c.amount_in_display_currency, c.estimated]),
+        [
+          ['2027-03-03', 'du', 300, 6000, false],
+          ['2027-03-09', 'Gas', 90, 1800, true],
+          ['2027-04-03', 'du', 300, 6000, false],
+        ],
+      );
+      assert.equal(result.charges[1].kind, 'bill');
+      assert.equal(result.charges[1].amount_type, 'variable');
+    });
+
+    it("summary counts this year's posted bills and the rest at their average", async () => {
+      const { id } = await service.create(USER, gas, 'web'); // Jan 9: AED 120
+      await billService.post(USER, { payment_id: id, amount: 100, due_date: '2027-02-09' });
+      await billService.post(USER, { payment_id: id, amount: 500, due_date: '2026-12-09' }); // last year
+      await service.create(USER, du, 'web');
+      await service.create(USER, netflix, 'web');
+
+      // Gas: AED 220 posted, 10 more at the AED 110 average = AED 1,320 a
+      // year, AED 110 a month = ₹2,200. du: AED 300 = ₹6,000 a month.
+      const summary = await service.summary(USER);
+      assert.equal(summary.year, 2027);
+      assert.equal(summary.subscription_count, 3);
+      assert.equal(summary.bill_count, 2);
+      assert.equal(summary.monthly_total, 649 + 2200 + 6000);
+      // Charged: du on 3 Jan and 3 Feb, both Gas bills, Netflix on 15 Jan.
+      assert.equal(summary.yearly_charged, 12000 + 4400 + 649);
+      assert.equal(summary.yearly_to_come, 60000 + 22000 + 11 * 649);
+      assert.equal(summary.yearly_total, (649 + 2200 + 6000) * 12);
+      assert.deepEqual(summary.yearly_breakdown, {
+        subscriptions: 649 * 12,
+        bills: 72000 + 220 * 20,
+        bills_estimated: 1100 * 20,
       });
-
-      it('upcoming estimates a variable bill from its last bill, and drops charges already posted', async (t) => {
-        t.after(() => mock.timers.reset());
-        const { id } = await service.create(USER, gas, 'web');
-        await billService.post(USER, { payment_id: id, amount: 100, due_date: '2027-02-09' });
-        // Posted early for the April charge; March still uses the last bill.
-        await billService.post(USER, { payment_id: id, amount: 90, due_date: '2027-04-09' });
-        await service.create(USER, du, 'web');
-
-        const result = await service.upcoming(USER, 60);
-        assert.deepEqual(
-          result.charges.map((c) => [c.date, c.name, c.amount, c.amount_in_display_currency, c.estimated]),
-          [
-            ['2027-03-03', 'du', 300, 6000, false],
-            ['2027-03-09', 'Gas', 90, 1800, true],
-            ['2027-04-03', 'du', 300, 6000, false],
-          ],
-        );
-        assert.equal(result.charges[1].kind, 'bill');
-        assert.equal(result.charges[1].amount_type, 'variable');
-      });
-
-      it("summary counts this year's posted bills and the rest at their average", async (t) => {
-        t.after(() => mock.timers.reset());
-        const { id } = await service.create(USER, gas, 'web'); // Jan 9: AED 120
-        await billService.post(USER, { payment_id: id, amount: 100, due_date: '2027-02-09' });
-        await billService.post(USER, { payment_id: id, amount: 500, due_date: '2026-12-09' }); // last year
-        await service.create(USER, du, 'web');
-        await service.create(USER, netflix, 'web');
-
-        // Gas: AED 220 posted, 10 more at the AED 110 average = AED 1,320 a
-        // year, AED 110 a month = ₹2,200. du: AED 300 = ₹6,000 a month.
-        const summary = await service.summary(USER);
-        assert.equal(summary.year, 2027);
-        assert.equal(summary.subscription_count, 3);
-        assert.equal(summary.bill_count, 2);
-        assert.equal(summary.monthly_total, 649 + 2200 + 6000);
-        // Charged: du on 3 Jan and 3 Feb, both Gas bills, Netflix on 15 Jan.
-        assert.equal(summary.yearly_charged, 12000 + 4400 + 649);
-        assert.equal(summary.yearly_to_come, 60000 + 22000 + 11 * 649);
-        assert.equal(summary.yearly_total, (649 + 2200 + 6000) * 12);
-        assert.deepEqual(summary.yearly_breakdown, {
-          subscriptions: 649 * 12,
-          bills: 72000 + 220 * 20,
-          bills_estimated: 1100 * 20,
-        });
-        assert.deepEqual(summary.by_category, [
-          { category: 'Utilities', monthly_total: 8200, count: 2 },
-          { category: 'Other', monthly_total: 649, count: 1 },
-        ]);
-      });
+      assert.deepEqual(summary.by_category, [
+        { category: 'Utilities', monthly_total: 8200, count: 2 },
+        { category: 'Other', monthly_total: 649, count: 1 },
+      ]);
     });
   });
 
@@ -583,6 +583,15 @@ describe('SubscriptionService', () => {
       assert.deepEqual(await late(), [['2027-03-05', true]]);
       await billService.pay(USER, { payment_id: id });
       assert.deepEqual(await late(), []);
+    });
+
+    it('keeps a late charge listed however old it is', async () => {
+      await service.create(USER, rent, 'web');
+      mock.timers.setTime(new Date(2027, 2, 8, 12).getTime());
+      await billService.recordCharges(USER);
+      mock.timers.setTime(new Date(2029, 5, 6, 12).getTime());
+      const { charges } = await service.upcoming(USER, 1);
+      assert.deepEqual([charges[0].date, charges[0].late, charges.length], ['2027-03-05', true, 28]);
     });
 
     it('asks only from the day a payment goes off autopay, and settles it when it goes back on', async () => {

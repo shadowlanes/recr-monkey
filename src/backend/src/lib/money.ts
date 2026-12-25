@@ -8,7 +8,7 @@ export type Frequency = 'weekly' | 'monthly' | '4weeks' | 'quarterly' | 'yearly'
 export interface Rates {
   base: 'USD';
   rates: Record<string, number>;
-  fetched_at: string;
+  fetched_at: string | null; // null: built-in rough rates, as none could be fetched
 }
 
 export function convert(amount: number, from: string, to: string, rates: Rates): number {

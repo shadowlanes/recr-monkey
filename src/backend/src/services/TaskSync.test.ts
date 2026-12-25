@@ -30,7 +30,7 @@ describe('TaskSync', () => {
   const add = (fields: object) =>
     subscriptions.create(USER, { currency: 'AED', frequency: 'monthly', kind: 'bill', category: 'Utilities', ...fields }, 'web');
   const addRent = () => add({ name: 'Rent', amount: 5500, start_date: '2027-01-20' });
-  // Its first bill, of 20 January, counts as paid.
+  // Its first bill, of 17 January, counts as paid.
   const addDewa = () => add({ name: 'DEWA', amount: 412, start_date: '2027-01-17', amount_type: 'variable' });
 
   beforeEach(async () => {
@@ -44,7 +44,7 @@ describe('TaskSync', () => {
       payments,
       { exists: async () => true } as unknown as PaymentSourceRepository,
       {} as PreferencesRepository,
-      {} as RatesService,
+      { assertKnown: async () => {} } as unknown as RatesService,
       bills,
     );
     syncer = new TaskSync(
@@ -275,6 +275,38 @@ describe('TaskSync', () => {
       assert.deepEqual(last(), ['2027-02-17', 500, true, true]);
     });
 
+    it('also when its own is the same as the last bill', async () => {
+      await bills.post(USER, { payment_id: dewa.id, amount: 412, due_date: '2027-02-17', paid: false });
+      type('430');
+      await sync();
+      assert.deepEqual(last(), ['2027-02-17', 412, false, true]);
+    });
+
+    it('unreadable on a bill already posted: it keeps its amount, also once unticked', async () => {
+      await bills.post(USER, { payment_id: dewa.id, amount: 450, due_date: '2027-02-17', paid: false });
+      await sync();
+      Object.assign(google.task('Pay DEWA'), { notes: '', status: 'completed' });
+      await sync();
+      assert.deepEqual(last(), ['2027-02-17', 450, true, true]);
+      google.task('Pay DEWA').status = 'needsAction';
+      await sync();
+      assert.deepEqual(last(), ['2027-02-17', 450, false, true]);
+    });
+
+    it('what a sync that stopped half way wrote is not taken for the user', async () => {
+      // January's bill is corrected, so February's guess changes; saving that fails.
+      await bills.setAmount(USER, charges.rows[0].id, { amount: 430 });
+      const save = repository.saveTask;
+      repository.saveTask = async () => {
+        throw new Error('the database went away');
+      };
+      await assert.rejects(sync(), /went away/);
+      repository.saveTask = save;
+      assert.match(google.task('Pay DEWA').notes!, /^Amount \(AED\): 430\nLast bill/);
+      assert.equal(await sync(), false);
+      assert.equal(charges.rows.length, 1);
+    });
+
     it('a bill removed in recr after the tick takes the typed amount with it', async () => {
       type('430', { status: 'completed' });
       await sync();
@@ -389,14 +421,20 @@ describe('TaskSync', () => {
     });
   });
 
-  it('disconnecting removes open tasks and keeps ticked ones', async () => {
-    await addRent();
+  it('disconnecting removes open tasks and keeps ticked ones, ticked just now too', async () => {
+    const rent = await addRent();
+    await add({ name: 'Gym', amount: 90, frequency: 'yearly', start_date: '2027-02-18' });
     const dewa = await addDewa();
     await sync();
     await bills.pay(USER, { payment_id: dewa.id, amount: 400 });
     await sync();
-    await syncer.removeOpen((await repository.find(USER))!, google);
-    assert.deepEqual(google.shown, [['Pay DEWA, due 17 Feb', '2027-02-15', true]]);
+    google.task('Pay Rent').status = 'completed';
+    await syncer.close((await repository.find(USER))!, google);
+    assert.deepEqual(google.shown, [
+      ['Pay DEWA, due 17 Feb', '2027-02-15', true],
+      ['Pay Rent, due 20 Feb', '2027-02-18', true],
+    ]);
+    assert.deepEqual(charges.history(rent.id)[0], ['2027-02-20', 5500]);
   });
 
   it('forgets a ticked task after three months, but leaves it in Google', async () => {

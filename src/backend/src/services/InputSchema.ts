@@ -19,8 +19,4 @@ export class InputSchema<S extends z.ZodType> {
     const field = issue.path.join('.');
     throw new ServiceError(400, field ? `${field}: ${issue.message}` : issue.message);
   }
-
-  accepts(raw: unknown): boolean {
-    return this.zod.safeParse(raw ?? {}).success;
-  }
 }

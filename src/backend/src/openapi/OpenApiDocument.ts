@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { amountInput, billInput, paidInput, payInput } from '../services/BillService.ts';
 import { paymentSourceInput } from '../services/PaymentSourceService.ts';
-import { subscriptionCreate, subscriptionInput } from '../services/SubscriptionService.ts';
+import { preferencesInput } from '../services/PreferencesService.ts';
+import { subscriptionCreate, subscriptionInput, subscriptionPatch } from '../services/SubscriptionService.ts';
 
 const ID_PARAM = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
 const ERRORS = {
@@ -10,6 +11,9 @@ const ERRORS = {
   '403': { description: 'Read-only key used for a write' },
   '404': { description: 'Not found, or not owned by the caller' },
 };
+// A new row has no id to miss, and deleting takes no body.
+const CREATE_ERRORS = { '400': ERRORS['400'], '401': ERRORS['401'], '403': ERRORS['403'] };
+const DELETE_ERRORS = { '401': ERRORS['401'], '403': ERRORS['403'], '404': ERRORS['404'] };
 
 /**
  * The REST API's OpenAPI 3 description. Request bodies come straight from
@@ -31,7 +35,7 @@ export class OpenApiDocument {
         title: 'recr API',
         version: '1.0.0',
         description:
-          'Personal subscription tracker. Authenticate with `Authorization: Bearer recr_...` (API key from Settings -> AI access) or an OAuth access token. Every response is `{ data, error }`; on success `error` is null. Each subscription keeps its own billing currency; totals are converted to the user display currency. Read-only keys get 403 on POST/PUT/DELETE. Assistants should prefer the MCP endpoint (POST /mcp), which describes its own tools.',
+          'Personal subscription tracker. Authenticate with `Authorization: Bearer recr_...` (API key from Settings -> AI access) or an OAuth access token. Every response is `{ data, error }`; on success `error` is null. Each subscription keeps its own billing currency; totals are converted to the user display currency. Read-only keys get 403 on POST/PUT/PATCH/DELETE. Assistants should prefer the MCP endpoint (POST /mcp), which describes its own tools.',
       },
       servers: [{ url: this.#baseUrl }],
       security: [{ bearer: [] }],
@@ -165,7 +169,7 @@ export class OpenApiDocument {
                   },
                 },
               },
-              rates_fetched_at: { type: 'string' },
+              rates_fetched_at: { type: 'string', nullable: true, description: 'null: rough built-in rates' },
             },
           },
         },
@@ -179,7 +183,7 @@ export class OpenApiDocument {
           post: {
             summary: 'Add a subscription (start_date defaults to 1 January this year, today for a variable bill; autopay to false)',
             requestBody: this.#jsonBody({ $ref: '#/components/schemas/SubscriptionCreate' }),
-            responses: { '200': this.#ok('Created, as a one-item array', this.#arrayOf('Subscription')), ...ERRORS },
+            responses: { '200': this.#ok('Created, as a one-item array', this.#arrayOf('Subscription')), ...CREATE_ERRORS },
           },
         },
         '/api/recurring-payments/upcoming': {
@@ -204,10 +208,16 @@ export class OpenApiDocument {
             requestBody: this.#jsonBody({ $ref: '#/components/schemas/SubscriptionInput' }),
             responses: { '200': this.#ok('Updated, as a one-item array', this.#arrayOf('Subscription')), ...ERRORS },
           },
+          patch: {
+            summary: 'Change only the fields sent',
+            parameters: [ID_PARAM],
+            requestBody: this.#jsonBody(this.#schema(subscriptionPatch.zod)),
+            responses: { '200': this.#ok('Updated, as a one-item array', this.#arrayOf('Subscription')), ...ERRORS },
+          },
           delete: {
             summary: 'Permanently delete a subscription and its past charges. To cancel one, set end_date instead',
             parameters: [ID_PARAM],
-            responses: { '200': this.#ok('Deleted', { nullable: true }), ...ERRORS },
+            responses: { '200': this.#ok('Deleted', { nullable: true }), ...DELETE_ERRORS },
           },
         },
         '/api/bills': {
@@ -240,7 +250,7 @@ export class OpenApiDocument {
             summary: "Mark a recorded charge paid or not (a fixed payment's charge still to come is unrecorded again: bill is null)",
             parameters: [ID_PARAM],
             requestBody: this.#jsonBody({ $ref: '#/components/schemas/PaidInput' }),
-            responses: { '200': this.#ok('The charge and its payment', this.#billAndPayment()), ...ERRORS },
+            responses: { '200': this.#ok('The charge and its payment', this.#billAndPayment(true)), ...ERRORS },
           },
           delete: {
             summary: "Delete a posted bill or recorded charge; a variable bill's amount falls back to its latest remaining bill",
@@ -250,7 +260,7 @@ export class OpenApiDocument {
                 type: 'object',
                 properties: { subscription: { $ref: '#/components/schemas/Subscription' } },
               }),
-              ...ERRORS,
+              ...DELETE_ERRORS,
             },
           },
         },
@@ -270,7 +280,7 @@ export class OpenApiDocument {
           post: {
             summary: 'Add a payment source',
             requestBody: this.#jsonBody({ $ref: '#/components/schemas/PaymentSourceInput' }),
-            responses: { '200': this.#ok('Created, as a one-item array', this.#arrayOf('PaymentSource')), ...ERRORS },
+            responses: { '200': this.#ok('Created, as a one-item array', this.#arrayOf('PaymentSource')), ...CREATE_ERRORS },
           },
         },
         '/api/payment-sources/{id}': {
@@ -283,7 +293,7 @@ export class OpenApiDocument {
           delete: {
             summary: 'Delete a payment source; its subscriptions are detached, not deleted',
             parameters: [ID_PARAM],
-            responses: { '200': this.#ok('Deleted', { nullable: true }), ...ERRORS },
+            responses: { '200': this.#ok('Deleted', { nullable: true }), ...DELETE_ERRORS },
           },
         },
         '/api/preferences': {
@@ -296,31 +306,23 @@ export class OpenApiDocument {
           },
           put: {
             summary: 'Set the display currency',
-            requestBody: this.#jsonBody({
-              type: 'object',
-              required: ['display_currency'],
-              properties: { display_currency: { type: 'string', pattern: '^[A-Z]{3}$' } },
-            }),
-            responses: { '200': this.#ok('Updated', { type: 'object' }), ...ERRORS },
+            requestBody: this.#jsonBody(this.#schema(preferencesInput.zod)),
+            responses: { '200': this.#ok('Updated', { type: 'object', properties: { display_currency: { type: 'string' } } }), ...CREATE_ERRORS },
           },
         },
         '/api/rates': {
           get: {
-            summary: 'USD-based exchange rates (cached 24h)',
-            responses: { '200': this.#ok('Rates', { type: 'object' }), '401': ERRORS['401'] },
+            summary: 'USD-based exchange rates (cached 24h). Public',
+            security: [],
+            responses: { '200': this.#ok('Rates; fetched_at is null for rough built-in ones', { type: 'object' }) },
           },
         },
       },
     };
   }
 
-  #schema(schema: z.ZodType): Record<string, unknown> {
-    const { $schema: _ignored, ...json } = z.toJSONSchema(schema, {
-      io: 'input',
-      target: 'openapi-3.0',
-      unrepresentable: 'any',
-    }) as Record<string, unknown>;
-    return json;
+  #schema(schema: z.ZodType) {
+    return z.toJSONSchema(schema, { io: 'input', target: 'openapi-3.0' });
   }
 
   #envelope(data: unknown) {
@@ -341,11 +343,12 @@ export class OpenApiDocument {
     return { required: true, content: { 'application/json': { schema } } };
   }
 
-  #billAndPayment() {
+  #billAndPayment(nullable = false) {
+    const bill = { $ref: '#/components/schemas/Bill' };
     return {
       type: 'object',
       properties: {
-        bill: { $ref: '#/components/schemas/Bill' },
+        bill: nullable ? { nullable: true, allOf: [bill] } : bill,
         subscription: { $ref: '#/components/schemas/Subscription' },
       },
     };

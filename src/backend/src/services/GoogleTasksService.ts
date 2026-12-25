@@ -86,17 +86,12 @@ export class GoogleTasksService {
     const state = opened === null ? null : consentState.parse(JSON.parse(opened));
     if (!state || state.userId !== userId || state.expires < Date.now()) return 'failed';
     if (query.error) return 'cancelled';
-    try {
-      const grant = await this.#client.exchange(query.code, state.verifier);
-      if (!grant) return 'missing';
-      await this.#enqueue(userId, () =>
-        this.#repository.connect(userId, grant.accountId, grant.email, this.#tokens.seal(grant.refreshToken)),
-      );
-      return 'connected';
-    } catch (error) {
-      console.error('Connecting Google Tasks failed:', error);
-      return 'failed';
-    }
+    const grant = await this.#client.exchange(query.code, state.verifier);
+    if (!grant) return 'missing';
+    await this.#enqueue(userId, () =>
+      this.#repository.connect(userId, grant.accountId, grant.email, this.#tokens.seal(grant.refreshToken)),
+    );
+    return 'connected';
   }
 
   /** Removes the open tasks and the access. recr's own data stays. */
@@ -107,12 +102,12 @@ export class GoogleTasksService {
       const refreshToken = this.#tokens.open(connection.refresh_token);
       if (refreshToken) {
         // Whatever Google answers, the user gets disconnected.
-        try {
-          await this.#sync.removeOpen(connection, await this.#client.open(refreshToken));
-          await this.#client.revoke(refreshToken);
-        } catch (error) {
-          console.error('Cleaning up Google Tasks failed:', error);
-        }
+        const failed = (error: unknown) => console.error('Cleaning up Google Tasks failed:', error);
+        await this.#client
+          .open(refreshToken)
+          .then((google) => this.#sync.close(connection, google))
+          .catch(failed);
+        await this.#client.revoke(refreshToken).catch(failed);
       }
       await this.#repository.disconnect(userId);
     });
@@ -144,7 +139,10 @@ export class GoogleTasksService {
 
   async #run(userId: string): Promise<boolean> {
     const connection = await this.#repository.lock(userId);
-    if (!connection) return false;
+    if (!connection) {
+      if ((await this.#repository.find(userId))?.status !== 'connected') return false;
+      throw new ServiceError(409, 'A sync is already running. Try again in a few minutes.');
+    }
     let synced = false;
     try {
       const refreshToken = this.#tokens.open(connection.refresh_token);
@@ -157,7 +155,7 @@ export class GoogleTasksService {
       await this.#repository.setStatus(userId, 'lost');
       return false;
     } finally {
-      await this.#repository.unlock(userId, synced);
+      await this.#repository.unlock(userId, connection.lock, synced);
     }
   }
 

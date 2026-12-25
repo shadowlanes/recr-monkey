@@ -21,7 +21,9 @@ COPY src ./src
 COPY scripts ./scripts
 COPY migrations ./migrations
 USER node
+# No development defaults, no dev login; local compose turns them back on.
+ENV NODE_ENV=production
 EXPOSE 3001
-# Node directly (not npm) so SIGTERM reaches the app on redeploy. Applies
-# better-auth's schema and the SQL migrations, then serves.
+# Node directly (not npm) so SIGTERM reaches the app on redeploy (main.ts
+# handles it). Applies better-auth's schema and the SQL migrations, then serves.
 CMD ["node", "src/main.ts"]

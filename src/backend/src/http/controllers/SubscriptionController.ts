@@ -19,15 +19,11 @@ export class SubscriptionController extends Controller {
       ),
     );
 
-    // Fixed paths must stay above the '/:id' routes.
     // Charges due in the next ?days= (default 30), with display-currency totals.
     router.get(
       '/upcoming',
       this.respond('Failed to get upcoming charges', (req) =>
-        this.#subscriptions.upcoming(
-          this.userId(req),
-          req.query.days === undefined ? 30 : Number(req.query.days),
-        ),
+        this.#subscriptions.upcoming(this.userId(req), Number(req.query.days)),
       ),
     );
 
@@ -52,6 +48,14 @@ export class SubscriptionController extends Controller {
       '/:id',
       this.respond('Failed to update recurring payment', async (req) => [
         await this.#subscriptions.replace(this.userId(req), this.param(req, 'id'), req.body),
+      ]),
+    );
+
+    // Only the fields sent change; PUT replaces them all.
+    router.patch(
+      '/:id',
+      this.respond('Failed to update recurring payment', async (req) => [
+        await this.#subscriptions.update(this.userId(req), this.param(req, 'id'), req.body ?? {}),
       ]),
     );
 

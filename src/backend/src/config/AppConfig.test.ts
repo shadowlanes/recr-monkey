@@ -37,7 +37,7 @@ describe('AppConfig', () => {
   it('never enables dev login in production', () => {
     assert.equal(new AppConfig({ DEV_AUTH_BYPASS: 'true' }).devAuthEnabled, true);
     assert.equal(
-      new AppConfig({ DEV_AUTH_BYPASS: 'true', NODE_ENV: 'production' }).devAuthEnabled,
+      new AppConfig({ DEV_AUTH_BYPASS: 'true', NODE_ENV: 'production', BETTER_AUTH_SECRET: 's' }).devAuthEnabled,
       false,
     );
   });
@@ -53,9 +53,13 @@ describe('AppConfig', () => {
   it('never talks to a fake Google in production', () => {
     const FAKE_GOOGLE_URL = 'http://127.0.0.1:5998';
     assert.equal(new AppConfig({ FAKE_GOOGLE_URL }).google.origins.tasks, FAKE_GOOGLE_URL);
-    const config = new AppConfig({ FAKE_GOOGLE_URL, NODE_ENV: 'production' });
+    const config = new AppConfig({ FAKE_GOOGLE_URL, NODE_ENV: 'production', BETTER_AUTH_SECRET: 's' });
     assert.equal(config.google.origins.tasks, 'https://tasks.googleapis.com');
-    // Nor does it make up a secret to seal tokens with.
-    assert.equal(config.authSecret, null);
+  });
+
+  it('refuses to run in production without a secret', () => {
+    for (const BETTER_AUTH_SECRET of [undefined, '']) {
+      assert.throws(() => new AppConfig({ NODE_ENV: 'production', BETTER_AUTH_SECRET }), /BETTER_AUTH_SECRET/);
+    }
   });
 });
