@@ -1,5 +1,5 @@
 // DUPLICATED between src/web/app/lib and src/backend/src/lib.
-// Change both copies together; both have unit tests.
+// Change both copies together: copies.test.ts in the backend checks the shared part.
 // Pure money utilities: conversion, normalization, formatting.
 // Rates are USD-based: rates[CUR] = units of CUR per 1 USD.
 
@@ -51,7 +51,6 @@ export function monthlyAmount(amount: number, frequency: Frequency): number {
     case 'yearly':
       return amount / 12;
     case 'monthly':
-    default:
       return amount;
   }
 }
@@ -69,11 +68,12 @@ const CURRENCY_LOCALE: Record<string, string> = {
 
 export function formatMoney(amount: number, currency: string): string {
   const digits = Math.abs(amount) >= 100 ? 0 : 2;
+  const whole = Number.isInteger(Math.round(amount * 100) / 100);
   try {
     return new Intl.NumberFormat(CURRENCY_LOCALE[currency] || 'en-US', {
       style: 'currency',
       currency,
-      minimumFractionDigits: 0,
+      minimumFractionDigits: whole ? 0 : digits,
       maximumFractionDigits: digits,
     }).format(amount);
   } catch {

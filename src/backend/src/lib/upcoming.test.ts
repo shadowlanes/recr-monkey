@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { hasEnded, nextCharge, nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly } from './upcoming.ts';
 import type { Frequency } from './money.ts';
@@ -114,7 +114,7 @@ describe('upcomingCharges', () => {
 
   it('includes a weekly payment multiple times in a 30-day window', () => {
     const charges = upcomingCharges([payment('2026-11-02', 'weekly')], 30, from);
-    assert.ok(charges.length >= 4);
+    assert.deepEqual(charges.map((charge) => formatDateOnly(charge.date)), ['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07']);
   });
 
   it('excludes payments whose next charge is beyond the window', () => {
@@ -126,6 +126,26 @@ describe('upcomingCharges', () => {
     const charges = upcomingCharges([payment('2026-12-13', 'monthly')], 30, from);
     assert.equal(charges.length, 1);
   });
+});
+
+describe('where the clocks change', () => {
+  const zone = process.env.TZ;
+  after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  // A day of 23 hours once made the schedule repeat a date for ever.
+  for (const place of ['America/New_York', 'Europe/London', 'Australia/Sydney']) {
+    it(`keeps weekly charges a week apart in ${place}`, () => {
+      process.env.TZ = place;
+      const charges = upcomingCharges([payment('2026-12-28', 'weekly')], 365, new Date(2027, 0, 1));
+      const dates = charges.map(({ date }) => formatDateOnly(date));
+      assert.equal(dates.length, 52);
+      assert.equal(new Set(dates).size, 52);
+      assert.deepEqual([dates[0], dates[11], dates.at(-1)], ['2027-01-04', '2027-03-22', '2027-12-27']);
+    });
+  }
 });
 
 describe('formatDateOnly', () => {

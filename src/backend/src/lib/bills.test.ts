@@ -154,6 +154,16 @@ describe('monthlyEquivalent', () => {
     assert.equal(monthlyEquivalent(gas, bills, 2027), 110);
   });
 
+  it('counts a bill that came in before New Year in the year of its charge', () => {
+    const insurance = payment('2026-01-05', 'yearly', 1200);
+    const bills = [
+      { due_date: '2026-01-05', amount: 1200 },
+      { due_date: '2026-12-28', amount: 1200 },
+    ];
+    assert.equal(monthlyEquivalent(insurance, bills, 2026), 100);
+    assert.equal(monthlyEquivalent(insurance, bills, 2027), 100);
+  });
+
   it('normalizes anything fixed by its frequency', () => {
     assert.equal(monthlyEquivalent(payment('2027-01-01', 'yearly', 1200, 'fixed'), [], 2027), 100);
   });
