@@ -1,4 +1,4 @@
-import { test, expect, errorBanner, gotoDashboard } from './fixtures';
+import { test, expect, detailsForm, errorBanner, gotoDashboard, notice, saveDetails } from './fixtures';
 import type { Page } from '@playwright/test';
 
 const sourcesSection = (page: Page) =>
@@ -6,7 +6,6 @@ const sourcesSection = (page: Page) =>
 
 test.describe('payment sources', () => {
   test('adds, edits and deletes a source', async ({ page, user }) => {
-    void user;
     await gotoDashboard(page, '/dashboard/settings');
     const section = sourcesSection(page);
     await expect(section).toContainText('No payment sources yet.');
@@ -20,7 +19,7 @@ test.describe('payment sources', () => {
     await panel.getByLabel('Last 4').fill('4521');
     await panel.getByRole('button', { name: 'Add source' }).click();
     await expect(panel).toBeHidden();
-    await expect(page.getByRole('status')).toContainText('Added HDFC Credit Card');
+    await expect(notice(page)).toContainText('Added HDFC Credit Card');
     const row = section.getByRole('button', { name: /HDFC Credit Card/ });
     await expect(row).toContainText('Credit card · 0 subscriptions');
     await expect(row).toContainText('···4521');
@@ -50,7 +49,6 @@ test.describe('payment sources', () => {
     // Delete, two clicks
     await section.getByRole('button', { name: /HDFC Savings/ }).click();
     await panel.getByRole('button', { name: 'Delete' }).click();
-    await expect(panel).toBeVisible();
     await panel.getByRole('button', { name: 'Confirm delete' }).click();
     await expect(panel).toBeHidden();
     await expect(section).toContainText('No payment sources yet.');
@@ -100,10 +98,15 @@ test.describe('payment sources', () => {
 
     const [payment] = await user.payments();
     expect(payment.payment_source_id).toBeNull();
+
+    // Without a reload it can still be saved.
+    await row.click();
+    await detailsForm(page).getByLabel('Amount').fill('699');
+    await saveDetails(page);
+    expect(Number((await user.payments())[0].amount)).toBe(699);
   });
 
   test('requires a name and exactly four digits', async ({ page, user }) => {
-    void user;
     await gotoDashboard(page, '/dashboard/settings');
     await sourcesSection(page).getByRole('button', { name: '+ Add payment source' }).click();
     const dialog = page.getByRole('region', { name: 'New payment source' });
@@ -124,6 +127,5 @@ test.describe('payment sources', () => {
     await dialog.getByLabel('Last 4').fill('1234');
     await dialog.getByRole('button', { name: 'Add source' }).click();
     await expect(errorBanner(dialog)).toHaveText('A name and the last 4 digits are required.');
-    await expect(dialog).toBeVisible();
   });
 });

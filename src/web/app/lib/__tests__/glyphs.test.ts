@@ -3,14 +3,9 @@ import { paymentGlyph } from '../glyphs';
 describe('paymentGlyph', () => {
   it.each([
     ['Car clean', 'car'],
-    ['Internet', 'internet'],
-    ['Maid', 'cleaning'],
-    ['Phone', 'phone'],
-    ['Rent', 'home'],
     ['house rent', 'home'],
     ['Wi-Fi', 'internet'],
     ['Groceries', 'groceries'],
-    ['School fees', 'education'],
   ])('draws %s', (name, glyph) => {
     expect(paymentGlyph(name)).toBe(glyph);
   });

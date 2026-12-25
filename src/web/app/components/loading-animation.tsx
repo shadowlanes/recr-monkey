@@ -1,15 +1,12 @@
-interface LoadingAnimationProps {
-  size?: 'small' | 'medium' | 'large';
-}
+type Size = 'small' | 'large';
 
-const SPINNER_SIZE: Record<NonNullable<LoadingAnimationProps['size']>, string> = {
+const SPINNER_SIZE: Record<Size, string> = {
   small: 'w-4 h-4 border-2',
-  medium: 'w-6 h-6 border-2',
   large: 'w-8 h-8 border-[3px]',
 };
 
 // A ring in the current text color, with one quarter visible.
-function Spinner({ size }: { size: NonNullable<LoadingAnimationProps['size']> }) {
+function Spinner({ size }: { size: Size }) {
   return (
     <span
       aria-hidden
@@ -18,7 +15,7 @@ function Spinner({ size }: { size: NonNullable<LoadingAnimationProps['size']> })
   );
 }
 
-export default function LoadingAnimation({ size = 'medium' }: LoadingAnimationProps) {
+export default function LoadingAnimation({ size }: { size: Size }) {
   if (size === 'small') {
     return (
       <span className="inline-flex" role="status" aria-label="Loading">
@@ -29,7 +26,7 @@ export default function LoadingAnimation({ size = 'medium' }: LoadingAnimationPr
 
   return (
     <div
-      className="flex flex-col items-center justify-center gap-3 py-10 text-accent"
+      className="flex flex-col items-center justify-center gap-3 py-26 text-accent"
       role="status"
       aria-label="Loading"
     >

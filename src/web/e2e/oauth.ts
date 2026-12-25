@@ -95,13 +95,13 @@ export async function exchangeCode(
   return response.json();
 }
 
-/** Calls the MCP endpoint's tools/list with a bearer token. */
-export async function listMcpTools(request: APIRequestContext, token: string) {
+/** Calls the MCP endpoint with a bearer token: tools/list, or another method. */
+export async function callMcp(request: APIRequestContext, token: string, method = 'tools/list', params?: object) {
   return request.post(MCP_RESOURCE, {
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/json, text/event-stream',
     },
-    data: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    data: { jsonrpc: '2.0', id: 1, method, params },
   });
 }

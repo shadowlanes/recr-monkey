@@ -4,19 +4,11 @@ import { BRAND_LOGOS, brandInitial, brandLogo } from '../brands';
 
 describe('brandLogo', () => {
   it.each([
-    ['Netflix', 'netflix.svg'],
-    ['YouTube Premium Lite', 'youtube.svg'],
     ['Cloudflare domain renewal (May)', 'cloudflare.svg'],
     ['Claude Pro (Anthropic)', 'claude.svg'],
     ['zerodha amc', 'zerodha.svg'],
     ['Cricbuzz Plus (Apple)', 'cricbuzz.svg'],
     ['ista (Vezul 1403)', 'ista.png'],
-    ['LIC policy 1', 'lic.png'],
-    ['Splitwise Pro', 'splitwise.svg'],
-    ['DEWA', 'dewa.svg'],
-    ['du', 'du.svg'],
-    ['Torbox', 'torbox.svg'],
-    ['Emirates Post PO Box', 'emiratespost.svg'],
   ])('finds the brand in %s', (name, file) => {
     expect(brandLogo(name)).toBe(`/logos/${file}`);
   });

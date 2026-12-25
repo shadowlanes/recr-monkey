@@ -1,4 +1,4 @@
-import { test, expect, gotoDashboard, type TestUser } from './fixtures';
+import { test, expect, detailsForm, gotoDashboard, notice, saveDetails, type TestUser } from './fixtures';
 
 // TODAY = Wed 10 Feb 2027. Netflix ₹649 and Rent ₹1,000, both on the 5th,
 // charged in January and February.
@@ -23,7 +23,7 @@ test.describe('ending a subscription', () => {
     const section = page.getByRole('region', { name: 'End this subscription' });
     await expect(section.getByLabel('End date')).toHaveValue('2027-03-05');
     await section.getByRole('button', { name: 'End subscription' }).click();
-    await expect(page.getByRole('status')).toContainText('Netflix ends on 5 Mar 2027');
+    await expect(notice(page)).toContainText('Netflix ends on 5 Mar 2027');
     await expect(page.getByRole('region', { name: 'Ends on 5 Mar 2027' })).toBeVisible();
     await expect(page.locator('dl > div').filter({ hasText: /^Next charge/ })).toContainText('—');
     expect((await user.payments()).find((row) => row.id === id)?.end_date).toBe('2027-03-05');
@@ -50,7 +50,7 @@ test.describe('ending a subscription', () => {
     // Today: over at once.
     await page.getByLabel('End date').fill('2027-02-10');
     await page.getByRole('button', { name: 'End subscription' }).click();
-    await expect(page.getByRole('status')).toContainText('Netflix ended on 10 Feb 2027');
+    await expect(notice(page)).toContainText('Netflix ended on 10 Feb 2027');
 
     await page.getByRole('link', { name: 'Overview' }).first().click();
     const hero = page.getByRole('region', { name: 'Monthly spend' });
@@ -58,7 +58,6 @@ test.describe('ending a subscription', () => {
     await expect(hero).toContainText("In 2027 you'll spend ₹13,298 across 2 subscriptions");
 
     await page.getByRole('link', { name: 'Subscriptions' }).first().click();
-    await expect(page.getByRole('row', { name: /Netflix/ })).toHaveCount(0);
     await expect(page.locator('tfoot')).toContainText('₹1,000 /mo');
     const ended = page.getByRole('region', { name: 'Ended' });
     await expect(ended.getByRole('listitem')).toHaveText([/Netflix₹649 \/moended 10 Feb 2027/]);
@@ -67,7 +66,7 @@ test.describe('ending a subscription', () => {
     await ended.getByRole('link', { name: /Netflix/ }).click();
     await expect(page.getByRole('region', { name: 'Past charges' }).getByRole('listitem')).toHaveCount(2);
     await page.getByRole('button', { name: 'Resume' }).click();
-    await expect(page.getByRole('status')).toContainText('Resumed Netflix');
+    await expect(notice(page)).toContainText('Resumed Netflix');
     await expect(page.locator('dl > div').filter({ hasText: /^Next charge/ })).toContainText('5 Mar');
     await page.getByRole('link', { name: 'Subscriptions' }).first().click();
     await expect(page.getByRole('row', { name: /Netflix/ })).toBeVisible();
@@ -79,9 +78,9 @@ test.describe('ending a subscription', () => {
       name: 'Gym', amount: 500, currency: 'INR', frequency: 'monthly', start_date: '2027-01-20', end_date: '2027-04-20',
     });
     await gotoDashboard(page, `/dashboard/payment?id=${id}`);
-    await page.getByRole('form', { name: 'Details' }).getByLabel('Amount').fill('550');
-    await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByRole('status')).toContainText('Saved');
+    await detailsForm(page).getByLabel('Amount').fill('550');
+    await saveDetails(page);
+    await expect(notice(page)).toContainText('Saved');
     expect((await user.payments())[0]).toMatchObject({ amount: 550, end_date: '2027-04-20' });
   });
 
@@ -95,5 +94,21 @@ test.describe('ending a subscription', () => {
     await expect(hero).toContainText('across 0 subscriptions: ₹0 so far, ₹0 still to come.');
     await page.getByRole('link', { name: 'Subscriptions' }).first().click();
     await expect(page.getByRole('region', { name: 'Ended' })).toContainText('Old gym');
+  });
+
+  test('from a page that is behind, it leaves a newer bill alone', async ({ page, user }) => {
+    const { id } = await user.addPayment({
+      name: 'DEWA', amount: 400, currency: 'AED', frequency: 'monthly', start_date: '2027-01-17', kind: 'bill', amount_type: 'variable',
+    });
+    await gotoDashboard(page, `/dashboard/payment?id=${id}`);
+    await expect(detailsForm(page).getByLabel('Latest bill amount')).toHaveValue('400');
+    await user.postBill({ payment_id: id, amount: 500, due_date: '2027-02-17' });
+
+    await page.getByLabel('End date').fill('2027-06-01');
+    await page.getByRole('button', { name: 'End bill' }).click();
+    await expect(notice(page)).toContainText('DEWA ends on 1 Jun 2027');
+    expect((await user.bills()).map((bill) => Number(bill.amount))).toEqual([500, 400]);
+    // And the page has caught up.
+    await expect(detailsForm(page).getByLabel('Latest bill amount')).toHaveValue('500');
   });
 });

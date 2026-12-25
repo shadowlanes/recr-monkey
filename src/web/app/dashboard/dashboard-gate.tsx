@@ -4,42 +4,34 @@ import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '../components/auth/auth-provider';
-import { DataProvider } from '../contexts/data-context';
+import { DataProvider, useData } from '../contexts/data-context';
 import { GoogleTasksProvider } from '../contexts/google-tasks-context';
 import { SettingsProvider, useSettings } from '../contexts/settings-context';
 import { DISPLAY_CURRENCIES } from '../lib/money';
-import { buttonClass } from '../components/ui/button';
-import { NoticeProvider } from '../components/ui/notice';
-import { newPaymentHref } from './routes';
+import Button, { buttonClass } from '../components/ui/button';
+import { RadioPill } from '../components/ui/chip-group';
+import EmptyState from '../components/ui/empty-state';
+import ErrorBanner from '../components/ui/error-banner';
+import { NoticeProvider, useNotice } from '../components/ui/notice';
+import { NAV_ITEMS, newPaymentHref } from './routes';
 import Logo from '../components/ui/logo';
-
-const NAV_ITEMS = [
-  { href: '/dashboard', label: 'Overview' },
-  { href: '/dashboard/subscriptions', label: 'Subscriptions' },
-  { href: '/dashboard/settings', label: 'Settings' },
-];
 
 function CurrencySwitch() {
   const { displayCurrency, setDisplayCurrency } = useSettings();
   return (
-    <div
-      className="flex rounded-full bg-surface shadow-card p-1"
-      role="radiogroup"
-      aria-label="Display currency"
-    >
+    <div className="flex rounded-full bg-surface shadow-card p-1" role="radiogroup" aria-label="Display currency">
       {DISPLAY_CURRENCIES.map((currency) => (
-        <button
+        <RadioPill
           key={currency}
-          type="button"
-          role="radio"
-          aria-checked={displayCurrency === currency}
-          onClick={() => setDisplayCurrency(currency)}
-          className={`rounded-full px-3.5 py-2 font-mono text-[13px] font-medium cursor-pointer transition-colors ${
+          name="currency-switch"
+          checked={displayCurrency === currency}
+          onSelect={() => setDisplayCurrency(currency)}
+          className={`rounded-full px-3.5 py-2 font-mono text-[13px] font-medium ${
             displayCurrency === currency ? 'bg-accent-soft text-ink' : 'text-muted hover:text-ink'
           }`}
         >
           {currency}
-        </button>
+        </RadioPill>
       ))}
     </div>
   );
@@ -47,27 +39,42 @@ function CurrencySwitch() {
 
 function AccountMenu() {
   const { user, signOut } = useAuth();
+  const { notify } = useNotice();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const onClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false);
     };
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
     document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('mousedown', onClickOutside);
+      document.removeEventListener('keydown', onEscape);
+    };
   }, [open]);
 
   if (!user) return null;
   const initial = (user.name || user.email || '?').charAt(0).toUpperCase();
 
+  // Signed out, the gate goes to the landing page.
+  const handleSignOut = () =>
+    signOut().catch(() => notify('Signing out failed. You are still signed in; try again.', 'problem'));
+
   return (
     <div className="relative" ref={menuRef}>
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setOpen(!open)}
-        aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Account"
         className="w-11 h-11 rounded-full bg-cat-entertainment-soft text-cat-entertainment-ink font-bold text-[15px] cursor-pointer hover:opacity-85 transition-opacity"
@@ -75,14 +82,11 @@ function AccountMenu() {
         {initial}
       </button>
       {open && (
-        <div
-          role="menu"
-          className="absolute right-0 top-13 z-40 min-w-56 bg-surface rounded-[20px] shadow-float p-2"
-        >
+        <div className="absolute right-0 top-13 z-40 min-w-56 bg-surface rounded-[20px] shadow-float p-2">
           <p className="px-3 py-2 text-xs text-muted truncate">{user.email}</p>
           <button
-            role="menuitem"
-            onClick={signOut}
+            type="button"
+            onClick={handleSignOut}
             className="w-full text-left px-3 py-2 rounded-xl text-sm font-semibold text-ink hover:bg-hover cursor-pointer"
           >
             Sign out
@@ -93,8 +97,33 @@ function AccountMenu() {
   );
 }
 
+/** Nothing could be loaded: say so, or empty lists would read as "nothing tracked". */
+function LoadFailed() {
+  const { reloadData } = useData();
+  const [busy, setBusy] = useState(false);
+  const retry = async () => {
+    setBusy(true);
+    await reloadData();
+    setBusy(false);
+  };
+  return (
+    <EmptyState
+      title="Couldn’t load your payments"
+      message="They are safe, but recr could not be reached. Check your connection and try again."
+      action={
+        <Button onClick={retry} disabled={busy}>
+          Try again
+        </Button>
+      }
+    />
+  );
+}
+
 function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { isLoading, loaded, error } = useData();
+  const { ratesFailed } = useSettings();
+  const page = NAV_ITEMS.find(({ href }) => href === pathname);
 
   return (
     <div className="max-w-[1120px] mx-auto px-4 sm:px-6 pb-16">
@@ -107,16 +136,16 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           aria-label="Main"
           className="flex gap-1 bg-surface shadow-card p-[5px] rounded-full order-3 sm:order-none max-sm:w-full max-sm:justify-between"
         >
-          {NAV_ITEMS.map((item) => (
+          {NAV_ITEMS.map(({ href, label }) => (
             <Link
-              key={item.href}
-              href={item.href}
-              aria-current={pathname === item.href ? 'page' : undefined}
+              key={href}
+              href={href}
+              aria-current={pathname === href ? 'page' : undefined}
               className={`rounded-full px-4.5 py-2 text-sm font-semibold transition-colors max-sm:flex-1 max-sm:text-center max-sm:px-2 ${
-                pathname === item.href ? 'bg-ink text-bg' : 'text-muted hover:text-ink'
+                pathname === href ? 'bg-ink text-bg' : 'text-muted hover:text-ink'
               }`}
             >
-              {item.label}
+              {label}
             </Link>
           ))}
         </nav>
@@ -133,7 +162,19 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      {children}
+      {/* The pages with a tab show no title of their own. */}
+      {page && <h1 className="sr-only">{page.label}</h1>}
+      {!isLoading && !loaded ? (
+        <LoadFailed />
+      ) : (
+        <>
+          <ErrorBanner message={error} />
+          <ErrorBanner
+            message={ratesFailed ? 'Exchange rates could not be loaded, so totals are missing. Trying again…' : null}
+          />
+          {children}
+        </>
+      )}
     </div>
   );
 }
@@ -144,7 +185,7 @@ export default function DashboardGate({ children }: { children: React.ReactNode 
 
   useEffect(() => {
     if (!loading && !user) {
-      router.push('/');
+      router.replace('/');
     }
   }, [user, loading, router]);
 
@@ -153,14 +194,14 @@ export default function DashboardGate({ children }: { children: React.ReactNode 
   }
 
   return (
-    <DataProvider>
-      <SettingsProvider>
-        <GoogleTasksProvider>
-          <NoticeProvider>
+    <NoticeProvider>
+      <DataProvider>
+        <SettingsProvider>
+          <GoogleTasksProvider>
             <DashboardShell>{children}</DashboardShell>
-          </NoticeProvider>
-        </GoogleTasksProvider>
-      </SettingsProvider>
-    </DataProvider>
+          </GoogleTasksProvider>
+        </SettingsProvider>
+      </DataProvider>
+    </NoticeProvider>
   );
 }

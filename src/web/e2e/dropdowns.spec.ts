@@ -4,7 +4,6 @@ import { test, expect, gotoDashboard, newPaymentForm } from './fixtures';
 // and type in it instead of using selectOption().
 test.describe('dropdowns', () => {
   test('picks with the mouse and the keyboard', async ({ page, user }) => {
-    void user;
     await gotoDashboard(page, '/dashboard/payment/new');
     const category = newPaymentForm(page).getByLabel('Category');
 
@@ -20,7 +19,6 @@ test.describe('dropdowns', () => {
   });
 
   test('Esc closes the list, not the form around it', async ({ page, user }) => {
-    void user;
     await gotoDashboard(page, '/dashboard/settings');
     await page.getByRole('button', { name: '+ Add payment source' }).click();
     const panel = page.getByRole('region', { name: 'New payment source' });

@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 // Says what the app really does: update it when that changes, and the date.
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="19 December 2026">
+    <LegalPage title="Privacy policy" updated="25 December 2026">
       <LegalSection title="In short">
         <p>
           recr is a personal subscription tracker, run as a side project by shadowlanes. It stores what you type into it
@@ -42,7 +42,7 @@ export default function Privacy() {
       <LegalSection title="Google user data">
         <p>
           <b>Signing in with Google</b> gives recr your name, email address and profile picture. They identify your
-          account and nothing else.
+          account and nothing else. recr does not keep the access tokens Google issues for this.
         </p>
         <p>
           <b>Google Tasks</b> is optional, and separate from signing in. If you connect it, Google lets recr see, create,

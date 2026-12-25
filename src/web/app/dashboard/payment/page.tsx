@@ -1,10 +1,11 @@
 'use client';
 
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useData } from '../../contexts/data-context';
 import { RecurringPayment } from '../../types';
+import { formatNearDay } from '../../lib/dates';
 import { formatMoney, FREQUENCY_LABEL } from '../../lib/money';
 import { isPaidByHand, isVariable, nextDue } from '../../lib/bills';
 import BrandIcon from '../../components/ui/brand-icon';
@@ -19,21 +20,14 @@ import PostBillForm from './post-bill-form';
 import DueSection from './due-section';
 import { backLabel, safeFrom } from '../routes';
 import PaymentForm from './payment-form';
-import { BillHistory, BillStats } from './bill-sections';
+import { BillHistory, BillStats, cardHeading } from './bill-sections';
 import EndSection from './end-section';
 import BackLink from './back-link';
+import ErrorBanner from '../../components/ui/error-banner';
 
-const cardHeading = 'font-display font-extrabold text-xl tracking-tight';
 const dateLabel = 'text-[13px] font-semibold text-muted';
 
-const formatDay = (date: Date) =>
-  date.toLocaleDateString('en-IN', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    // A yearly bill paid ahead can be years away.
-    year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
-  });
+const formatDay = (date: Date) => formatNearDay(date, { weekday: 'short' });
 
 function PaymentPage() {
   const params = useSearchParams();
@@ -45,14 +39,10 @@ function PaymentPage() {
   const [leaving, setLeaving] = useState(false);
 
   const payment = recurringPayments.find((row) => row.id === id) ?? null;
-  const history = useMemo(() => bills.filter((bill) => bill.payment_id === id), [bills, id]);
+  const history = bills.filter((bill) => bill.payment_id === id);
 
   if (isLoading || leaving) {
-    return (
-      <div className="text-center py-16">
-        <LoadingAnimation size="large" />
-      </div>
-    );
+    return <LoadingAnimation size="large" />;
   }
 
   if (!payment) {
@@ -76,8 +66,13 @@ function PaymentPage() {
   const today = startOfDay(new Date());
   const next = nextDue(payment, history, today);
   const ended = hasEnded(payment, today);
-  // Newest first; one due today still counts as the next charge.
-  const last = history.find((bill) => bill.due_date.slice(0, 10) < formatDateOnly(today));
+  // Newest first; one due today is still the next charge until it is paid.
+  const todayDate = formatDateOnly(today);
+  const last = history.find((bill) => bill.due_date < todayDate || (bill.due_date === todayDate && bill.paid));
+  // Its suggested date follows the schedule.
+  const endSection = (
+    <EndSection key={`${payment.end_date}-${payment.start_date}-${payment.frequency}`} payment={payment} />
+  );
 
   const details = (
     <section aria-labelledby="details-heading" className="card px-6 py-5.5">
@@ -163,7 +158,7 @@ function PaymentPage() {
                 <p className="text-sm text-ink-soft mt-1 mb-4">
                   Got the bill? Once posted, that charge is off your upcoming list.
                 </p>
-                <PostBillForm key={history.length} payment={payment} />
+                <PostBillForm key={history.length} payment={payment} history={history} />
               </section>
             )}
             <BillStats payment={payment} history={history} />
@@ -171,7 +166,7 @@ function PaymentPage() {
           </div>
           <div className="flex-[1_1_320px] min-w-0 flex flex-col gap-6">
             {details}
-            <EndSection key={payment.end_date ?? 'running'} payment={payment} />
+            {endSection}
             <DeleteSection payment={payment} billCount={history.length} from={from} onLeaving={() => setLeaving(true)} />
           </div>
         </div>
@@ -180,7 +175,7 @@ function PaymentPage() {
           {byHand && <DueSection payment={payment} due={next} />}
           {details}
           <BillHistory payment={payment} history={history} />
-          <EndSection key={payment.end_date ?? 'running'} payment={payment} />
+          {endSection}
           <DeleteSection payment={payment} billCount={history.length} from={from} onLeaving={() => setLeaving(true)} />
         </div>
       )}
@@ -240,11 +235,7 @@ function DeleteSection({
             }${billCount === 1 ? '' : 's'}` : ''}. This
         can&apos;t be undone. Cancelled it? End it instead, so what you paid still counts.
       </p>
-      {error && (
-        <p role="alert" className="mb-3 px-3 py-2 rounded-lg bg-danger-soft text-danger text-sm font-medium">
-          {error}
-        </p>
-      )}
+      <ErrorBanner message={error} className="mb-3" />
       <Button variant="danger" onClick={handleDelete} disabled={deleting}>
         {confirming ? 'Confirm delete' : 'Delete'}
       </Button>

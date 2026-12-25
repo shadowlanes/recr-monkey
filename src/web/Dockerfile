@@ -14,8 +14,6 @@ COPY . .
 # NEXT_PUBLIC_* values are baked into the static files at build time.
 ARG NEXT_PUBLIC_API_URL=http://localhost:3001
 ARG NEXT_PUBLIC_DEV_AUTH=true
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_DEV_AUTH=$NEXT_PUBLIC_DEV_AUTH
 
 RUN npm run build
 

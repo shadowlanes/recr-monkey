@@ -7,12 +7,11 @@ const LOOP_PATHS = [
   'M5.04 18.88 5.94 15.5 9.32 16.4',
 ];
 
-/** Loop badge + wordmark. Used by the dashboard header, landing and consent pages. */
-function LoopMark({ className = '' }: { className?: string }) {
+function LoopMark() {
   return (
     <span
       aria-hidden
-      className={`w-[38px] h-[38px] rounded-[14px] bg-accent-soft text-accent-deep flex items-center justify-center shrink-0 ${className}`}
+      className="w-[38px] h-[38px] rounded-[14px] bg-accent-soft text-accent-deep flex items-center justify-center shrink-0"
     >
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
         {LOOP_PATHS.map((d) => (

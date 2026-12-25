@@ -1,14 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { test as base, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { API_URL, WEB_URL } from './env';
+import { API_URL, TODAY, WEB_URL } from './env';
 
 // Fixed USD-based rates so every converted number is predictable.
 // 1 USD = 80 INR = 4 AED.
 const RATES = { USD: 1, INR: 80, AED: 4, EUR: 0.9, GBP: 0.8, JPY: 150, CAD: 1.4, AUD: 1.5 };
-
-// The browser's "now" for every test: Wed 10 Feb 2027, mid-morning IST.
-// The 30-day window therefore runs 10 Feb – 12 Mar 2027.
-const TODAY = new Date('2027-02-10T10:00:00+05:30');
 
 type Frequency = 'weekly' | 'monthly' | '4weeks' | 'quarterly' | 'yearly';
 
@@ -151,7 +147,7 @@ export function uniqueEmail() {
   return `e2e-${randomUUID()}@test.local`;
 }
 
-async function signIn(request: APIRequestContext, email: string) {
+export async function signIn(request: APIRequestContext, email: string) {
   const response = await request.post(`${API_URL}/api/auth/dev-login`, {
     data: { email, password: 'irrelevant-dev-login' },
     headers: { Origin: WEB_URL },
@@ -175,7 +171,7 @@ export const test = base.extend<Fixtures>({
   page: async ({ page }, use) => {
     await page.route(`${API_URL}/api/rates`, (route) =>
       route.fulfill({
-        json: { data: { base: 'USD', rates: RATES, fetched_at: TODAY.toISOString() }, error: null },
+        json: { data: { base: 'USD', rates: RATES, fetched_at: TODAY }, error: null },
       }),
     );
     await page.clock.setFixedTime(TODAY);
@@ -204,6 +200,16 @@ export const test = base.extend<Fixtures>({
 export { expect };
 
 // ---- Page helpers ---------------------------------------------------------
+
+/** The date (YYYY-MM-DD) this many days from the suite's today. */
+export function inDays(days: number): string {
+  return new Date(Date.parse(TODAY) + days * 24 * 60 * 60 * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+/** The app's own notice ("Saved"): Next's dev badge is a role="status" too. */
+export function notice(page: Page) {
+  return page.locator('main [role="status"][aria-live="polite"]');
+}
 
 /** The add page's form, named after its heading (such as "New bill"). */
 export function newPaymentForm(page: Page, kind: NonNullable<PaymentInput['kind']> = 'subscription') {

@@ -6,7 +6,7 @@
  * one pastel family per category (soft fill / ink text / bar).
  * Light only: the app always renders this palette, whatever the OS setting.
  * Components use Tailwind utilities mapped below (bg-surface, text-ink,
- * bg-cat-housing-soft, …) and never hardcode hex values.
+ * bg-cat-health-soft, …) and never hardcode hex values.
  */
 :root {
   --bg: #f5f2fa;
@@ -102,36 +102,11 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
 
-  --color-cat-housing: var(--cat-housing);
-  --color-cat-housing-soft: var(--cat-housing-soft);
-  --color-cat-housing-ink: var(--cat-housing-ink);
-  --color-cat-entertainment: var(--cat-entertainment);
   --color-cat-entertainment-soft: var(--cat-entertainment-soft);
   --color-cat-entertainment-ink: var(--cat-entertainment-ink);
-  --color-cat-subscription: var(--cat-subscription);
-  --color-cat-subscription-soft: var(--cat-subscription-soft);
-  --color-cat-subscription-ink: var(--cat-subscription-ink);
-  --color-cat-tech: var(--cat-tech);
-  --color-cat-tech-soft: var(--cat-tech-soft);
-  --color-cat-tech-ink: var(--cat-tech-ink);
-  --color-cat-utilities: var(--cat-utilities);
-  --color-cat-utilities-soft: var(--cat-utilities-soft);
-  --color-cat-utilities-ink: var(--cat-utilities-ink);
   --color-cat-health: var(--cat-health);
   --color-cat-health-soft: var(--cat-health-soft);
   --color-cat-health-ink: var(--cat-health-ink);
-  --color-cat-insurance: var(--cat-insurance);
-  --color-cat-insurance-soft: var(--cat-insurance-soft);
-  --color-cat-insurance-ink: var(--cat-insurance-ink);
-  --color-cat-finance: var(--cat-finance);
-  --color-cat-finance-soft: var(--cat-finance-soft);
-  --color-cat-finance-ink: var(--cat-finance-ink);
-  --color-cat-transport: var(--cat-transport);
-  --color-cat-transport-soft: var(--cat-transport-soft);
-  --color-cat-transport-ink: var(--cat-transport-ink);
-  --color-cat-other: var(--cat-other);
-  --color-cat-other-soft: var(--cat-other-soft);
-  --color-cat-other-ink: var(--cat-other-ink);
 
   --shadow-card: var(--shadow-card);
   --shadow-float: var(--shadow-float);

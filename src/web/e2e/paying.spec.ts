@@ -7,11 +7,12 @@ import {
   errorBanner,
   gotoDashboard,
   headerAdd,
+  inDays,
   newPaymentForm,
   saveDetails,
   type TestUser,
 } from './fixtures';
-import { API_URL } from './env';
+import { callMcp } from './oauth';
 
 // Who makes the payment, and transfers, on TODAY = Wed 10 Feb 2027 with
 // 1 USD = 80 INR = 4 AED (AED 1 = ₹20).
@@ -71,6 +72,7 @@ test.describe('overview', () => {
       await expect(rows.nth(index).getByRole('img', { name: label })).toBeVisible();
     }
 
+    await expect(rows.getByRole('button')).toHaveCount(0);
     const comingUp = page.getByRole('region', { name: 'Coming up' });
     await expect(comingUp).toContainText('Februaryyou pay ₹48,000 · autopay ₹800');
     await expect(comingUp).toContainText('Marchyou pay ₹20,000');
@@ -185,6 +187,23 @@ test.describe("a payment's page", () => {
     expect((await user.bills()).filter((bill) => bill.payment_id === dewa.id)).toHaveLength(2);
   });
 
+  test('a bill that came in at the last amount can still be marked paid', async ({ page, user }) => {
+    const { dewa } = await seedPaying(page, user);
+    await gotoDashboard(page, `/dashboard/payment?id=${dewa.id}`);
+    const due = dueSection(page);
+    await due.getByRole('button', { name: 'Not paid yet, save amount' }).click();
+    await expect(due).toContainText('The bill is in.');
+    await due.getByRole('button', { name: 'Mark paid' }).click();
+    await expect(due.getByRole('heading')).toHaveText(/^Paid: AED\s400/);
+
+    // Removed below, it is no longer "Paid" up here.
+    const bills = page.getByRole('region', { name: 'All bills' });
+    await bills.getByRole('button', { name: 'Remove the 17 Feb 2027 bill' }).click();
+    await bills.getByRole('button', { name: 'Confirm removing the 17 Feb 2027 bill' }).dblclick();
+    await expect(due.getByRole('heading')).toHaveText('Due Wednesday, 17 February');
+    await expect(errorBanner(bills)).toHaveCount(0);
+  });
+
   test('a bill that never came in is late until it is dealt with', async ({ page, user }) => {
     const { dewa } = await seedPaying(page, user);
     await page.clock.setFixedTime(new Date('2027-02-19T10:00:00+05:30'));
@@ -276,6 +295,7 @@ test.describe('adding', () => {
     await headerAdd(page).click();
     const subscription = newPaymentForm(page);
     await expect(subscription.getByRole('radio', { name: /^I pay it/ })).toBeChecked();
+    await expect(subscription.getByRole('radio', { name: /^Varies/ })).toHaveCount(0);
     await subscription.getByRole('radio', { name: 'Bill' }).click();
     const bill = newPaymentForm(page, 'bill');
     await expect(bill.getByRole('radio', { name: /^I pay it/ })).toBeChecked();
@@ -311,10 +331,7 @@ test.describe('over MCP', () => {
   test('an assistant adds a transfer, marks it paid and sees the split', async ({ user, request }) => {
     const write = await user.createApiKey('e2e assistant', 'write');
     const rpc = async (key: string, method: string, params: object = {}) => {
-      const response = await request.post(`${API_URL}/mcp`, {
-        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json, text/event-stream' },
-        data: { jsonrpc: '2.0', id: 1, method, params },
-      });
+      const response = await callMcp(request, key, method, params);
       expect(response.status()).toBe(200);
       const text = await response.text();
       return JSON.parse(text.startsWith('{') ? text : text.split('data: ')[1]).result;
@@ -325,8 +342,6 @@ test.describe('over MCP', () => {
       return result.isError ? text : JSON.parse(text);
     };
 
-    // Dates follow the backend's real clock.
-    const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA');
     const due = inDays(5);
     await call('add_subscription', {
       name: 'Visa card', amount: 3000, currency: 'INR', frequency: 'monthly', start_date: due, kind: 'transfer',

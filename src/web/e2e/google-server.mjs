@@ -4,7 +4,7 @@
 // playwright.config.ts (webServer).
 import { createServer } from 'node:http';
 
-const port = Number(process.env.GOOGLE_PORT || 5998);
+const port = 5998;
 const TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks';
 const accounts = new Map(); // email -> { blocked, lists: [{ id, title, tasks }] }
 let nextId = 1;

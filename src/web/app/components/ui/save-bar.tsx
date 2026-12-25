@@ -1,30 +1,50 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Button from './button';
 
 interface SaveBarProps {
   /** The form the Save button submits. */
   formId: string;
-  dirty: boolean;
   saving: boolean;
   onDiscard: () => void;
 }
 
+/** A plain click on a link that would leave this page in this tab. */
+function leavesPage(e: MouseEvent): boolean {
+  const link = e.target instanceof Element ? e.target.closest('a') : null;
+  if (!link || link.target === '_blank' || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+    return false;
+  }
+  return link.href !== window.location.href;
+}
+
 /**
- * Floats at the bottom of the viewport once a form has unsaved changes, so
- * Save is always in reach however long the page is. Leaving the page with
- * changes asks the browser to confirm.
+ * Floats at the bottom of the viewport while a form has unsaved changes, so
+ * Save is always in reach however long the page is. The first click on a link
+ * that would lose them only warns here; the second goes. Closing or reloading
+ * the tab asks the browser to confirm.
  */
-export default function SaveBar({ formId, dirty, saving, onDiscard }: SaveBarProps) {
+export default function SaveBar({ formId, saving, onDiscard }: SaveBarProps) {
+  const [warned, setWarned] = useState(false);
+
   useEffect(() => {
-    if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, []);
 
-  if (!dirty) return null;
+  useEffect(() => {
+    if (warned) return;
+    const holdBack = (e: MouseEvent) => {
+      if (!leavesPage(e)) return;
+      e.preventDefault();
+      setWarned(true);
+    };
+    // Before the link's own handler, which leaves a prevented click alone.
+    document.addEventListener('click', holdBack, true);
+    return () => document.removeEventListener('click', holdBack, true);
+  }, [warned]);
 
   return (
     <div
@@ -33,7 +53,9 @@ export default function SaveBar({ formId, dirty, saving, onDiscard }: SaveBarPro
       className="fixed z-30 inset-x-4 mx-auto max-w-[640px] flex items-center gap-2 bg-ink text-bg rounded-full pl-6 pr-2 py-2 shadow-float motion-safe:animate-[notice-in_.16s_ease-out] max-sm:pl-4"
       style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
     >
-      <span className="flex-1 text-sm font-semibold">Unsaved changes</span>
+      <span aria-live="polite" className="flex-1 text-sm font-semibold">
+        {warned ? 'Not saved yet. Click again to leave without saving.' : 'Unsaved changes'}
+      </span>
       <button
         type="button"
         onClick={onDiscard}

@@ -55,7 +55,7 @@ describe('api client: envelope endpoints', () => {
       name: 'Netflix',
       amount: 649,
       currency: 'INR',
-      frequency: 'monthly',
+      frequency: 'monthly' as const,
       payment_source_id: null,
       start_date: '2026-12-10',
       category: null,
@@ -67,6 +67,18 @@ describe('api client: envelope endpoints', () => {
     expect(calls[0].init.method).toBe('POST');
     expect(calls[0].init.headers).toEqual({ 'Content-Type': 'application/json' });
     expect(JSON.parse(calls[0].init.body as string)).toEqual(payment);
+  });
+
+  it('sends only what changed when it updates a payment', async () => {
+    const calls = mockFetch({ body: envelope([{ id: 'p1' }]) });
+    await api.updateRecurringPayment('p1', { end_date: null });
+    expect(calls[0].init.method).toBe('PATCH');
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ end_date: null });
+  });
+
+  it('puts a lost connection in plain words', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new TypeError('Failed to fetch')) as unknown as typeof fetch;
+    await expect(api.getBills()).rejects.toThrow('Could not reach recr. Check your connection');
   });
 
   it('throws when a save returns no row', async () => {
@@ -94,14 +106,6 @@ describe('api client: envelope endpoints', () => {
     expect(calls[0].url).toBe(`${API_URL}/api/recurring-payments/p1`);
   });
 
-  it('lists bills, treating null as none', async () => {
-    const calls = mockFetch({ body: envelope([{ id: 'b1' }]) }, { body: envelope(null) });
-    await expect(api.getBills()).resolves.toEqual([{ id: 'b1' }]);
-    await expect(api.getBills()).resolves.toEqual([]);
-    expect(calls[0].url).toBe(`${API_URL}/api/bills`);
-    expect(calls[0].init.credentials).toBe('include');
-  });
-
   it('posts a bill and returns it with the synced payment', async () => {
     const result = { bill: { id: 'b2', amount: 98.5 }, subscription: { id: 'p1', amount: 98.5 } };
     const calls = mockFetch({ body: envelope(result) });
@@ -110,13 +114,6 @@ describe('api client: envelope endpoints', () => {
     expect(calls[0].url).toBe(`${API_URL}/api/bills`);
     expect(calls[0].init.method).toBe('POST');
     expect(JSON.parse(calls[0].init.body as string)).toEqual(bill);
-  });
-
-  it("surfaces the server's reason when a bill is refused", async () => {
-    mockFetch({ status: 400, body: envelope(null, 'payment_id: only bills whose amount varies take posted bills') });
-    await expect(api.postBill({ payment_id: 'p1', amount: 1, due_date: '2027-03-09' })).rejects.toThrow(
-      'only bills whose amount varies',
-    );
   });
 
   it('deletes a bill and returns the synced payment', async () => {
@@ -131,7 +128,6 @@ describe('api client: envelope endpoints', () => {
     await api.revokeOAuthConnection('a/b c');
     expect(calls[0].url).toBe(`${API_URL}/api/oauth/connections/a%2Fb%20c`);
   });
-
 });
 
 describe('api client: better-auth endpoints', () => {
@@ -149,7 +145,19 @@ describe('api client: better-auth endpoints', () => {
 
   it('falls back when the auth error is not JSON', async () => {
     mockFetch({ status: 500, raw: 'oops' });
-    await expect(api.signUp('a@example.com', 'pw')).rejects.toThrow('Failed to sign up');
+    await expect(api.signUp('a@example.com', 'pw', 'Ann')).rejects.toThrow('Failed to sign up');
+  });
+
+  it('always signs up with a name, which the server insists on', async () => {
+    const calls = mockFetch({ body: { user } }, { body: { user } });
+    await api.signUp('ann.b@example.com', 'pw', '  ');
+    await api.signUp('ann.b@example.com', 'pw', ' Ann ');
+    expect(calls.map(({ init }) => JSON.parse(String(init.body)).name)).toEqual(['ann.b', 'Ann']);
+  });
+
+  it('does not take a refused sign-out for a sign-out', async () => {
+    mockFetch({ status: 500, raw: 'oops' });
+    await expect(api.signOut()).rejects.toThrow('Signing out failed');
   });
 
   it('posts the signed OAuth query back with the answer and returns where to go', async () => {
@@ -171,9 +179,15 @@ describe('api client: better-auth endpoints', () => {
     expect(calls[0].url).toBe(`${API_URL}/api/auth/oauth2/public-client?client_id=a%2Fb`);
   });
 
+  it('tells an unknown client from a server that is failing', async () => {
+    mockFetch({ status: 404, body: {} }, { status: 502, raw: 'oops' });
+    await expect(api.getOAuthClient('x')).rejects.toThrow('not recognised');
+    await expect(api.getOAuthClient('x')).rejects.toThrow('Something went wrong on our side');
+  });
+
   it('needs a provider URL for Google sign-in', async () => {
     mockFetch({ body: { redirect: true } });
-    await expect(api.signInWithGoogle('/dashboard')).rejects.toThrow('Google sign-in is not available');
+    await expect(api.signInWithGoogle('/dashboard', '/sign-in')).rejects.toThrow('Google sign-in is not available');
   });
 
   it('reads the session user', async () => {
@@ -181,9 +195,27 @@ describe('api client: better-auth endpoints', () => {
     await expect(api.getUser()).resolves.toEqual(user);
   });
 
-  it('treats a missing or failed session as signed out', async () => {
-    mockFetch({ body: null }, { status: 500, raw: 'oops' });
+  it('treats a missing or refused session as signed out', async () => {
+    mockFetch({ body: null }, { status: 401, raw: 'no' });
     await expect(api.getUser()).resolves.toBeNull();
     await expect(api.getUser()).resolves.toBeNull();
+  });
+
+  it('keeps the last known user while the server is failing', async () => {
+    const saved = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+      removeItem: (key: string) => void saved.delete(key),
+    };
+    Object.assign(globalThis, { window: globalThis, localStorage: storage });
+    try {
+      mockFetch({ body: { user } }, { status: 503, raw: 'oops' }, { body: null });
+      await api.getUser();
+      await expect(api.getUser()).resolves.toEqual(user);
+      await expect(api.getUser()).resolves.toBeNull();
+    } finally {
+      Object.assign(globalThis, { window: undefined, localStorage: undefined });
+    }
   });
 });

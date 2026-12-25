@@ -4,7 +4,7 @@
 // playwright.config.ts (webServer).
 import { createServer } from 'node:http';
 
-const port = Number(process.env.CALLBACK_PORT || 5999);
+const port = 5999;
 
 createServer((_req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/html' });

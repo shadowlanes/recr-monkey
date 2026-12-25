@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 import { API_URL, CALLBACK_ORIGIN, GOOGLE_URL, WEB_URL } from './e2e/env';
 
@@ -9,13 +11,9 @@ export default defineConfig({
   testDir: './e2e',
   globalTeardown: './e2e/global-teardown.ts',
   fullyParallel: true,
-  forbidOnly: !!process.env.CI,
-  retries: 0,
   workers: 4,
-  timeout: 30_000,
   expect: { timeout: 7_000 },
-  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
-  outputDir: 'test-results',
+  reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: WEB_URL,
     // Dates on screen are local: pin the zone so the agenda math is stable.
@@ -25,18 +23,20 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  // Reuses servers that are already running (your usual `npm run dev`s);
-  // otherwise starts both with dev login on.
+  // Starts its own backend, on the suite's date, so stop yours on :3001 first.
+  // A web app already running on :3000 is reused.
   webServer: [
     {
       command: 'npm run dev',
       cwd: '../backend',
       url: `${API_URL}/`,
-      // Google Tasks tests need a backend that talks to the fake Google below:
-      // stop your own on :3001 first.
-      env: { DEV_AUTH_BYPASS: 'true', FAKE_GOOGLE_URL: GOOGLE_URL },
-      reuseExistingServer: true,
-      timeout: 60_000,
+      env: {
+        DEV_AUTH_BYPASS: 'true',
+        FAKE_GOOGLE_URL: GOOGLE_URL,
+        TZ: 'Asia/Kolkata',
+        NODE_OPTIONS: `--import=${pathToFileURL(path.resolve('e2e/clock.mjs'))}`,
+      },
+      reuseExistingServer: false,
     },
     {
       command: 'npm run dev',

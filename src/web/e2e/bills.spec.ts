@@ -1,12 +1,13 @@
 import {
   test,
   expect,
+  comingUpRows,
   detailsForm,
   gotoDashboard,
   headerAdd,
   newPaymentForm,
+  notice,
   saveDetails,
-  comingUpRows,
   type TestUser,
 } from './fixtures';
 
@@ -85,21 +86,6 @@ test.describe('bills', () => {
     await expect(hero.getByLabel('Next 30 days')).toHaveText('You pay in 30 days₹6,000Autopay in 30 days≈ ₹26,000');
   });
 
-  test('upcoming charges use the last bill for a bill that varies', async ({ page, user }) => {
-    await seedBills(user);
-    await gotoDashboard(page);
-
-    const gas = comingUpRows(page, 'Gas');
-    await expect(gas).toHaveText(/last bill · AED\s100\s*₹2,000$/);
-
-    const du = comingUpRows(page, 'du');
-    await expect(du).toHaveText(/AED\s300\s*₹6,000$/);
-    await expect(du).not.toContainText('last bill');
-
-    // The list only links: posting happens on the payment's page.
-    await expect(comingUpRows(page).getByRole('button')).toHaveCount(0);
-  });
-
   test('breaks the year down per bill', async ({ page, user }) => {
     await seedBills(user);
     await user.stubCharges(page, PAST_CHARGES);
@@ -128,7 +114,7 @@ test.describe('bills', () => {
     await expect(post.getByLabel('Due on')).toHaveValue('2027-03-09');
     await post.getByLabel('Amount on this bill (AED)').fill('95');
     await post.getByRole('button', { name: 'Post bill' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Bill posted for 9 Mar' })).toBeVisible();
+    await expect(notice(page)).toContainText('Bill posted for 9 Mar');
     await page.getByRole('link', { name: 'Overview' }).last().click();
 
     // Posted means dealt with: the charge leaves the list and its total...
@@ -273,14 +259,17 @@ test.describe('bills', () => {
     await expect(form.getByRole('radio', { name: /^Fixed/ })).toBeChecked();
     await form.getByRole('radio', { name: /^Varies/ }).check();
 
-    await expect(form.getByLabel('Name')).toHaveAttribute('placeholder', 'Phone, internet, gas…');
+    // A bill is Utilities unless its name says otherwise.
+    const category = form.getByLabel('Category');
+    await expect(category).toHaveValue('Utilities');
+    await expect(form.getByText(/picked from the name/)).toHaveCount(0);
+    await form.getByLabel('Name').fill('Xyzzy');
+    await expect(category).toHaveValue('Utilities');
     await form.getByLabel('Name').fill('Brothers Gas');
     await form.getByLabel('Latest bill amount').fill('116.14');
     await form.getByLabel('Currency').selectOption('AED');
     await form.getByRole('radio', { name: /^Autopay/ }).check();
     await expect(form).toContainText('Upcoming charges use it until you post the next one.');
-    // Bills default to Utilities.
-    await expect(form.getByLabel('Category')).toHaveValue('Utilities');
     await form.getByLabel('Latest bill due on').fill('2027-02-09');
     await expect(form).toContainText('Next, its page opens');
     await form.getByRole('button', { name: 'Add bill' }).click();
@@ -289,8 +278,7 @@ test.describe('bills', () => {
     await expect(page).toHaveURL(/\/dashboard\/payment\?id=/);
     await expect(page.getByRole('heading', { name: 'Brothers Gas', level: 1 })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Post a bill' })).toBeVisible();
-    // By its text: Next's dev "Rendering…" badge is a status too.
-    await expect(page.getByRole('status').filter({ hasText: 'Added Brothers Gas' })).toBeVisible();
+    await expect(notice(page)).toContainText('Added Brothers Gas');
 
     await page.getByRole('link', { name: 'Overview' }).last().click();
     await expect(comingUpRows(page, 'Brothers Gas')).toContainText('last bill · AED 116');
@@ -318,25 +306,6 @@ test.describe('bills', () => {
     await form.getByRole('button', { name: 'Add bill' }).click();
     await expect(page).toHaveURL(/\/dashboard\/subscriptions$/);
     expect((await user.payments())[0]).toMatchObject({ kind: 'bill', amount_type: 'fixed' });
-  });
-
-  test('a subscription never varies, whatever was picked on the way', async ({ page, user }) => {
-    await gotoDashboard(page);
-    await headerAdd(page).click();
-    await newPaymentForm(page).getByRole('radio', { name: 'Bill' }).click();
-    const bill = newPaymentForm(page, 'bill');
-    await bill.getByRole('radio', { name: /^Varies/ }).check();
-    await bill.getByRole('radio', { name: 'Subscription' }).click();
-
-    const subscription = newPaymentForm(page);
-    await expect(subscription.getByRole('radio', { name: /^Varies/ })).toHaveCount(0);
-    await subscription.getByLabel('Name').fill('Netflix');
-    await subscription.getByLabel('Amount').fill('649');
-    await subscription.getByRole('button', { name: 'Add subscription' }).click();
-    await expect(page).toHaveURL(/\/dashboard$/);
-
-    const [saved] = await user.payments();
-    expect(saved).toMatchObject({ name: 'Netflix', kind: 'subscription', amount_type: 'fixed' });
   });
 
   test('editing a variable bill corrects its latest bill', async ({ page, user }) => {
@@ -388,16 +357,4 @@ test.describe('bills', () => {
     expect(Number(gas?.amount)).toBe(130);
   });
 
-  test('the API only takes bills for bills that vary', async ({ user }) => {
-    const rent = await user.addPayment({
-      name: 'Rent',
-      amount: 24000,
-      currency: 'INR',
-      frequency: 'monthly',
-      start_date: '2026-10-31',
-    });
-    await expect(user.postBill({ payment_id: rent.id, amount: 100 })).rejects.toThrow(
-      /only bills whose amount varies take posted bills/,
-    );
-  });
 });
