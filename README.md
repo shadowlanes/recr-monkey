@@ -36,9 +36,11 @@ This project uses [better-auth](https://www.better-auth.com/) for authentication
 
 Better-auth manages its own tables (`user`, `session`, `account`, `verification`,
 plus `jwks` and the `oauth*` tables for assistant access). App tables
-(`payment_sources`, `recurring_payments`, `user_preferences`, `api_keys`) come
-from the custom migrations. Both run automatically on backend start, better-auth's
-first; `npm run migrate` does the same without starting the server.
+(`payment_sources`, `recurring_payments`, `charges`, `user_preferences`, `api_keys`,
+`google_connections`, `charge_tasks`) come from the custom migrations. Both run
+automatically on backend start, better-auth's first; `npm run migrate` does the
+same without starting the server. Never edit an applied migration; add a new
+numbered file.
 
 ## Development Setup
 
@@ -71,6 +73,25 @@ cd src/web && npm install && npm run dev                          # :3000
 With `DEV_AUTH_BYPASS=true` (backend) and `NEXT_PUBLIC_DEV_AUTH=true` (web), any
 email/password signs in (the user is auto-created). Ignored when
 `NODE_ENV=production`.
+
+### Environment variables
+
+Without Docker, copy `src/backend/.env.example` to `src/backend/.env` and
+`src/web/.env.example` to `src/web/.env.local`. With Docker, copy
+`src/.env.example` to `src/.env`. The files say what each variable is for;
+`BETTER_AUTH_URL` is the public origin of the API.
+
+In production (the backend image's default) the backend does not start without
+`BETTER_AUTH_SECRET`; generate one with `openssl rand -base64 32`.
+
+For Google Tasks, enable the Tasks API in Google Cloud, add the `auth/tasks`
+scope and the redirect URI `<BETTER_AUTH_URL>/api/google-tasks/callback`.
+
+### Sample data
+
+```bash
+cd src/backend && npm run setup
+```
 
 ## AI access (MCP and API keys)
 
@@ -107,7 +128,7 @@ Gemini CLI (`~/.gemini/settings.json`):
 REST with the same key:
 
 ```bash
-curl -H "Authorization: Bearer recr_..." http://localhost:3001/api/recurring-payments/upcoming?days=14
+curl -H "Authorization: Bearer recr_..." "http://localhost:3001/api/recurring-payments/upcoming?days=14"
 ```
 
 ### MCP tools
@@ -174,71 +195,30 @@ that with a Cloudflare tunnel:
 Custom MCP servers in the consumer Gemini app are not confirmed to work;
 Gemini CLI works with an API key as shown above.
 
-### Environment Variables
-
-Copy `.env.example` to `.env` and configure:
-
-```bash
-# Database (one URL: user, password, host, port, database)
-DATABASE_URL=postgresql://user:password@localhost:5432/recr_monkey_db
-
-# Google OAuth (optional)
-GOOGLE_CLIENT_ID=your-google-client-id
-GOOGLE_CLIENT_SECRET=your-google-client-secret
-# For Google Tasks: enable the Tasks API, add the auth/tasks scope, and the
-# redirect URI <BETTER_AUTH_URL>/api/google-tasks/callback
-
-# Better Auth
-BETTER_AUTH_SECRET=your-random-secret-key
-BETTER_AUTH_URL=http://localhost:3001   # public origin of the API
-FRONTEND_URL=http://localhost:3000      # public origin of the web app (CORS, consent page)
-TZ=Asia/Kolkata                         # what "today" means for upcoming charges
-```
-
 ## API Endpoints
 
 ### Authentication
 - `POST /api/auth/sign-up/email` - Email/password signup
 - `POST /api/auth/sign-in/email` - Email/password sign-in
 - `POST /api/auth/sign-out` - Sign out
-- `GET /api/auth/session` - Get current session
+- `GET /api/auth/get-session` - Get current session
 
 Protected endpoints accept a browser session, an API key
 (`Authorization: Bearer recr_...`) or an OAuth access token. Read-only keys
 are limited to `GET`.
 
-### Payment Sources (Protected)
-- `GET /api/payment-sources` - List user's payment sources
-- `POST /api/payment-sources` - Create payment source
-- `PUT /api/payment-sources/:id` - Update payment source
-- `DELETE /api/payment-sources/:id` - Delete payment source
+### Payments, bills, sources, rates and preferences
 
-### Recurring Payments (Protected)
-- `GET /api/recurring-payments` - List user's recurring payments
-- `GET /api/recurring-payments/upcoming?days=30` - Charges due in the window, with display-currency totals
-- `GET /api/recurring-payments/summary` - Monthly rate by category and this year's spend (charged + to come), in the display currency
-- `POST /api/recurring-payments` - Create recurring payment
-- `PUT /api/recurring-payments/:id` - Update recurring payment (set `end_date` to end it, `null` to resume)
-- `DELETE /api/recurring-payments/:id` - Delete recurring payment and its past charges
-
+`GET /openapi.json` on a running backend describes them all. For a payment,
 `payment_source_id`, `category` and `end_date` are optional (nullable).
 `start_date` is the first charge date; when creating, it defaults to 1 January
 this year (today for a bill whose amount varies).
-
-### Bills and charges (Protected)
-- `GET /api/bills?payment_id=&year=` - Posted bills and recorded past charges, newest first
-- `POST /api/bills` - Post a bill for a bill whose amount varies (fixed payments are recorded automatically)
-- `DELETE /api/bills/:id` - Remove a posted bill or recorded charge
-
-### Rates & Preferences
-- `GET /api/rates` - USD-based exchange rates (fetched from open.er-api.com, cached server-side for 24h)
-- `GET /api/preferences` - Current user's preferences (Protected)
-- `PUT /api/preferences` - Update preferences, e.g. `{ "display_currency": "INR" }` (Protected)
 
 ### AI access
 - `POST /mcp` - MCP server (Streamable HTTP, bearer auth only)
 - `GET|POST /api/api-keys`, `DELETE /api/api-keys/:id` - Manage API keys (browser session only)
 - `GET /api/oauth/connections`, `DELETE /api/oauth/connections/:clientId` - Connected assistants (browser session only)
+- `/api/google-tasks` - The Google Tasks connection (browser session only)
 - `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-authorization-server` - OAuth discovery
 
 ## Tech Stack
@@ -249,13 +229,7 @@ this year (today for a bill whose amount varies).
 - **Authentication:** better-auth
 - **Containerization:** Docker, Docker Compose
 
-## Migrations
-
-The backend applies better-auth's schema and then the app migrations
-(`src/backend/migrations/`) every time it starts. Never edit an applied
-migration; add a new numbered file.
-
-### CORS Configuration
+## CORS Configuration
 
 The web app's API accepts credentialed requests from `FRONTEND_URL` and
 `http://localhost:3000`. `/mcp` and the OAuth discovery, token and

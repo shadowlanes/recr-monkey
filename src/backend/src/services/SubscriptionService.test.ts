@@ -446,6 +446,14 @@ describe('SubscriptionService', () => {
       assert.equal((await service.update(USER, id, { kind: 'subscription' })).amount_type, 'fixed');
     });
 
+    it('rejects an unknown kind or amount type', async () => {
+      await assert.rejects(service.create(USER, { ...gas, kind: 'tax' }, 'web'), expectServiceError(400, /^kind:/));
+      await assert.rejects(
+        service.create(USER, { ...gas, amount_type: 'sometimes' }, 'web'),
+        expectServiceError(400, /^amount_type:/),
+      );
+    });
+
     it('records the first bill of a variable bill on its start date', async () => {
       const { id } = await service.create(USER, gas, 'web');
       assert.deepEqual(bills.history(id), [['2027-01-09', 120]]);

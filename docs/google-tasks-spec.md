@@ -1,6 +1,6 @@
 # Google Tasks reminders: product spec
 
-Status: approved and built, both steps of "Delivery".
+Status: built.
 
 ## Goal
 
@@ -114,14 +114,3 @@ people connecting see an "unverified app" warning.
 - Reminder emails, or alerts at a set time.
 - Adding a new payment from Google Tasks.
 - Choosing which payments become tasks, other than You pay / Autopay.
-
-## Delivery
-
-1. Connect, create tasks, and sync ticks both ways. Ticking uses the last
-   bill's amount, labelled "not confirmed".
-2. Read amounts typed in the task.
-
-## Decided
-
-- "Next month" is the next 30 days, to match Coming up.
-- The task is dated 2 days before the due date, all day.
