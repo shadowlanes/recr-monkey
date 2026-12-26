@@ -8,6 +8,9 @@ describe('brandLogo', () => {
     ['Claude Pro (Anthropic)', 'claude.svg'],
     ['zerodha amc', 'zerodha.svg'],
     ['Cricbuzz Plus (Apple)', 'cricbuzz.svg'],
+    ['Careem Plus', 'careem.svg'],
+    ['Etisalat home internet', 'etisalat.svg'],
+    ['e& mobile', 'etisalat.svg'],
     ['ista (Vezul 1403)', 'ista.png'],
   ])('finds the brand in %s', (name, file) => {
     expect(brandLogo(name)).toBe(`/logos/${file}`);

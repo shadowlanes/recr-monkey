@@ -2,8 +2,9 @@
 //
 // To add a logo: drop a square file in `public/logos/` and add a line here.
 // - SVG (preferred): shown with a margin on a white tile. Most are from Simple
-//   Icons (CC0), filled with each brand's color; Cricbuzz, DEWA, du,
-//   Emirates Post, Splitwise and TorBox are made from the brands' own logos.
+//   Icons (CC0), filled with each brand's color; Careem, Cricbuzz,
+//   DEWA, du, Emirates Post, Etisalat, Splitwise and TorBox are made from the
+//   brands' own logos.
 // - PNG: fills the whole tile, so it needs its own background (128px is
 //   plenty). LIC, whose emblem (licindia.in) is too small to trace, ista,
 //   whose wordmark would be unreadable inside a margin, Brothers Gas,
@@ -27,6 +28,7 @@ export const BRAND_LOGOS: Record<string, string[]> = {
   'appletv.svg': ['Apple TV'],
   'audible.svg': ['Audible'],
   'brothersgas.png': ['Brothers Gas', 'Brother Gas'],
+  'careem.svg': ['Careem'],
   'claude.svg': ['Claude', 'Anthropic'],
   'cloudflare.svg': ['Cloudflare'],
   'cricbuzz.svg': ['Cricbuzz'],
@@ -38,6 +40,7 @@ export const BRAND_LOGOS: Record<string, string[]> = {
   'du.svg': ['du'],
   'duolingo.svg': ['Duolingo'],
   'emiratespost.svg': ['Emirates Post'],
+  'etisalat.svg': ['Etisalat', 'e&', 'eand'],
   'expressvpn.svg': ['ExpressVPN', 'Express VPN'],
   'figma.svg': ['Figma'],
   'github.svg': ['GitHub'],
