@@ -6,7 +6,7 @@ import type { CreatedVia, Subscription, SubscriptionFields } from '../domain/typ
 import { dueCharges, isPaidByHand, isSpending, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills.ts';
 import type { AmountType, PaymentKind } from '../lib/bills.ts';
 import { convert } from '../lib/money.ts';
-import { formatDateOnly, hasEnded, startOfDay } from '../lib/upcoming.ts';
+import { formatDateOnly, hasEnded, isFree, startOfDay, trialCycles, trialState } from '../lib/upcoming.ts';
 import type { BillService } from './BillService.ts';
 import { dateOnly } from './dateOnly.ts';
 import { InputSchema } from './InputSchema.ts';
@@ -44,9 +44,14 @@ const subscriptionFields = z.object({
   // true: it charges itself. false: the user pays it and marks it paid.
   // Left out when adding: false.
   autopay: z.boolean().optional(),
+  // The day a free trial began (subscriptions only). start_date is then its
+  // first charge, a whole number of billing cycles later. null: no trial.
+  trial_start: dateOnly.nullable().optional(),
+  // The user keeps it after the trial. Cancelled instead: end_date = start_date.
+  trial_kept: z.boolean().optional(),
 });
 
-/** Every field, for a full replace (REST PUT). An absent end_date or autopay is kept. */
+/** Every field, for a full replace (REST PUT). An absent end_date, autopay or trial is kept. */
 export const subscriptionInput = new InputSchema(subscriptionFields);
 
 /** For create (REST POST, MCP): the first charge date can be left out, see `create`. */
@@ -68,6 +73,7 @@ export interface UpcomingResult {
   to: string;
   display_currency: string;
   /** to_pay + autopay. Money leaving, so transfers are in it. */
+  /** Without trials the user has not decided to keep. */
   total_in_display_currency: number;
   /** The part the user has to pay by hand, late charges included. */
   to_pay_in_display_currency: number;
@@ -89,6 +95,8 @@ export interface UpcomingResult {
     estimated: boolean;
     /** To pay by hand, and its date has passed. */
     late: boolean;
+    /** Charged only if the user keeps it after its free trial: in no total here. */
+    trial: boolean;
   }>;
 }
 
@@ -113,6 +121,8 @@ export interface SummaryResult {
   yearly_breakdown: { subscriptions: number; bills: number; bills_estimated: number };
   /** Transfers still running, and what they move per month: in no other number here. */
   transfers: { count: number; monthly_total: number };
+  /** Free trials not decided on, and what keeping them all would add per month: in no other number here. */
+  trials: { count: number; monthly_total_if_kept: number };
   by_category: Array<{ category: string; monthly_total: number; count: number }>;
   /** null: rough built-in rates, as none could be fetched. */
   rates_fetched_at: string | null;
@@ -158,6 +168,9 @@ export class SubscriptionService {
   async create(userId: string, raw: unknown, via: CreatedVia): Promise<Subscription> {
     const input = subscriptionCreate.parse(raw);
     const now = new Date();
+    if (input.trial_start && !input.start_date) {
+      throw new ServiceError(400, 'start_date: is required with trial_start, it is the first charge after the trial');
+    }
     const varies = input.kind !== 'subscription' && isVariable(input);
     const start_date = input.start_date ?? (varies ? formatDateOnly(now) : `${now.getFullYear()}-01-01`);
     const fields = this.#normalize({
@@ -165,6 +178,8 @@ export class SubscriptionService {
       start_date,
       end_date: input.end_date ?? null,
       autopay: input.autopay ?? false,
+      trial_start: input.trial_start ?? null,
+      trial_kept: input.trial_kept ?? false,
       pay_since: formatDateOnly(now),
     });
     await this.#assertOwnsSource(userId, fields.payment_source_id);
@@ -180,8 +195,16 @@ export class SubscriptionService {
   async replace(userId: string, id: string, raw: unknown): Promise<Subscription> {
     const input = subscriptionInput.parse(raw);
     const existing = await this.#find(userId, id);
-    const { end_date = existing.end_date, autopay = existing.autopay } = input;
-    const fields = this.#normalize({ ...input, end_date, autopay, pay_since: existing.pay_since });
+    const {
+      end_date = existing.end_date,
+      autopay = existing.autopay,
+      trial_start = existing.trial_start,
+      trial_kept = existing.trial_kept,
+    } = input;
+    const fields = this.#normalize(
+      { ...input, end_date, autopay, trial_start, trial_kept, pay_since: existing.pay_since },
+      existing,
+    );
     await this.#assertOwnsSource(userId, fields.payment_source_id);
     return this.#save(userId, existing, fields);
   }
@@ -196,7 +219,7 @@ export class SubscriptionService {
     ) as Partial<SubscriptionFields>;
 
     const merged: SubscriptionFields = { ...existing, ...changes };
-    this.#normalize(merged);
+    this.#normalize(merged, existing);
     if ('payment_source_id' in changes) {
       await this.#assertOwnsSource(userId, merged.payment_source_id);
     }
@@ -241,11 +264,12 @@ export class SubscriptionService {
         autopay: payment.autopay,
         estimated,
         late,
+        trial: isFree(payment, from),
       };
     });
 
     const sum = (rows: typeof charges) =>
-      this.#round(rows.reduce((total, charge) => total + charge.amount_in_display_currency, 0));
+      this.#round(rows.reduce((total, charge) => total + (charge.trial ? 0 : charge.amount_in_display_currency), 0));
     return {
       from: formatDateOnly(from),
       to: formatDateOnly(to),
@@ -273,6 +297,7 @@ export class SubscriptionService {
     let charged = 0;
     let toCome = 0;
     const transfers = { count: 0, monthly_total: 0 };
+    const trials = { count: 0, monthly_total: 0 };
     const breakdown = { subscriptions: 0, bills: 0, bills_estimated: 0 };
     const categories = new Map<string, { monthly_total: number; count: number }>();
     for (const subscription of subscriptions) {
@@ -283,6 +308,12 @@ export class SubscriptionService {
         if (hasEnded(subscription, today)) continue;
         transfers.count += 1;
         transfers.monthly_total += value;
+        continue;
+      }
+      if (isFree(subscription, today)) {
+        if (trialState(subscription, today) === 'cancelled') continue;
+        trials.count += 1;
+        trials.monthly_total += value;
         continue;
       }
       const spend = paymentYear(subscription, own, today);
@@ -304,7 +335,7 @@ export class SubscriptionService {
       categories.set(key, entry);
     }
 
-    const spending = subscriptions.filter(isSpending);
+    const spending = subscriptions.filter((row) => isSpending(row) && !isFree(row, today));
     const running = spending.filter((subscription) => !hasEnded(subscription, today));
     return {
       display_currency: display,
@@ -322,6 +353,7 @@ export class SubscriptionService {
         bills_estimated: this.#round(breakdown.bills_estimated),
       },
       transfers: { count: transfers.count, monthly_total: this.#round(transfers.monthly_total) },
+      trials: { count: trials.count, monthly_total_if_kept: this.#round(trials.monthly_total) },
       by_category: [...categories.entries()]
         .map(([category, entry]) => ({
           category,
@@ -342,14 +374,52 @@ export class SubscriptionService {
     return { subscriptions, display: preferences.display_currency, rates };
   }
 
-  /** A subscription is always fixed, a transfer has no category. Nothing ends before it starts. */
-  #normalize(fields: SubscriptionFields): SubscriptionFields {
+  /**
+   * A subscription is always fixed and only it has a trial, a transfer has no
+   * category. Nothing ends before it starts. `existing` is the row being edited.
+   */
+  #normalize(fields: SubscriptionFields, existing?: Subscription): SubscriptionFields {
     if (fields.kind === 'subscription') fields.amount_type = 'fixed';
     if (fields.kind === 'transfer') fields.category = null;
+    this.#normalizeTrial(fields, existing);
     if (fields.end_date && fields.end_date < fields.start_date) {
       throw new ServiceError(400, 'end_date: must not be before start_date');
     }
     return fields;
+  }
+
+  #normalizeTrial(fields: SubscriptionFields, existing?: Subscription): void {
+    if (fields.kind !== 'subscription') fields.trial_start = null;
+    if (!fields.trial_start) {
+      fields.trial_start = null;
+      fields.trial_kept = false;
+      return;
+    }
+    const today = new Date();
+    if (fields.start_date <= formatDateOnly(today)) {
+      // Over: its first charge can be corrected freely, even to before the trial.
+      if (fields.start_date <= fields.trial_start) {
+        fields.trial_start = null;
+        fields.trial_kept = false;
+        return;
+      }
+    } else {
+      if (fields.start_date <= fields.trial_start) {
+        throw new ServiceError(400, 'trial_start: must be before start_date, the first charge');
+      }
+      if (trialCycles(fields) === null) {
+        throw new ServiceError(
+          400,
+          'start_date: must be a whole number of billing cycles after trial_start (such as 1, 2 or 3 months when monthly)',
+        );
+      }
+      const moved = existing && trialState(existing, today) === 'cancelled' && fields.end_date === existing.end_date;
+      // Cancelled part-way, it is still free until the first charge date; a
+      // cancelled one whose length is corrected stays cancelled.
+      if (fields.end_date && (moved || fields.end_date < fields.start_date)) fields.end_date = fields.start_date;
+    }
+    // Resumed after it ended: they have it again, so there is nothing to ask.
+    if (existing && hasEnded(existing, today) && !fields.end_date) fields.trial_kept = true;
   }
 
   async #find(userId: string, id: string): Promise<Subscription> {

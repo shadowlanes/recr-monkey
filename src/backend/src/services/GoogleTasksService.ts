@@ -65,7 +65,7 @@ export class GoogleTasksService {
         last_synced_at: connection.last_synced_at,
       },
       tasks: tasks
-        .filter((task) => task.state === 'open')
+        .filter((task) => task.state === 'open' && task.kind === 'charge')
         .map(({ payment_id, due_date, url }) => ({ payment_id, due_date, url })),
     };
   }

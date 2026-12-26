@@ -82,6 +82,51 @@ export function hasEnded(payment: RecurringLike, today: Date): boolean {
   return !chargesOn(payment, today);
 }
 
+// A subscription can begin with a free trial: start_date is its first charge.
+export interface TrialLike extends RecurringLike {
+  trial_start?: string | null; // the day the trial began; absent or null: none
+  trial_kept?: boolean; // the user decided to keep it
+}
+
+// The first charge after a trial of `cycles` billing cycles.
+export function trialEnd(trialStart: string, frequency: Frequency, cycles: number): Date {
+  const start = parseDateOnly(trialStart);
+  const stepDays = { weekly: 7, '4weeks': 28, monthly: 0, quarterly: 0, yearly: 0 }[frequency];
+  if (stepDays) return new Date(start.getFullYear(), start.getMonth(), start.getDate() + cycles * stepDays);
+  const stepMonths = { weekly: 0, '4weeks': 0, monthly: 1, quarterly: 3, yearly: 12 }[frequency];
+  return addMonthsClamped(start, cycles * stepMonths);
+}
+
+// How many billing cycles a trial lasts, or null when there is none or its
+// first charge is not a whole number of cycles after it began.
+export function trialCycles(payment: TrialLike): number | null {
+  if (!payment.trial_start) return null;
+  for (let cycles = 1; ; cycles++) {
+    const end = formatDateOnly(trialEnd(payment.trial_start, payment.frequency, cycles));
+    if (end >= payment.start_date) return end === payment.start_date ? cycles : null;
+  }
+}
+
+// undecided: still free, and the user has not said whether they keep it.
+// kept: they keep it, and it has not charged yet.
+// cancelled: it ends without a charge, once the trial is over.
+// unanswered: the first charge date came and they never said.
+export type TrialState = 'undecided' | 'kept' | 'cancelled' | 'unanswered';
+
+// Where a trial stands, or null when there is none or it is behind the user.
+export function trialState(payment: TrialLike, today: Date): TrialState | null {
+  if (!payment.trial_start || hasEnded(payment, today)) return null;
+  if (payment.end_date && payment.end_date <= payment.start_date) return 'cancelled';
+  if (formatDateOnly(today) < payment.start_date) return payment.trial_kept ? 'kept' : 'undecided';
+  return payment.trial_kept ? null : 'unanswered';
+}
+
+// On a trial the user has not chosen to keep: it counts in no spend number.
+export function isFree(payment: TrialLike, today: Date): boolean {
+  const state = trialState(payment, today);
+  return state === 'undecided' || state === 'cancelled';
+}
+
 export interface UpcomingCharge<T extends RecurringLike> {
   payment: T;
   date: Date;

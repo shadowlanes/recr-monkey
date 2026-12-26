@@ -39,6 +39,13 @@ const fields = {
     .describe(
       "Bills and transfers only: fixed if the amount is the same every time, variable if it changes with usage. For a variable bill, amount is the latest bill; post each new one with post_bill",
     ),
+  trial_start: z
+    .string()
+    .nullable()
+    .describe(
+      'YYYY-MM-DD. Subscriptions only: the day a free trial began. start_date is then the first charge after it, and must be a whole number of billing cycles later (3 months free from 2027-01-10, monthly: 2027-04-10). null: no trial',
+    ),
+  trial_kept: z.boolean().describe('true once the user decided to keep it after its free trial'),
   autopay: z
     .boolean()
     .describe('true if it charges itself; false if the user has to pay it, so each charge stays due until mark_paid'),
@@ -78,7 +85,7 @@ export class McpServerFactory {
       {
         title: 'List subscriptions',
         description:
-          "List all of the user's recurring payments (subscriptions, bills and transfers) with their native billing amount, currency, frequency, start date, end date, and whether they are on autopay. One whose end_date is today or earlier has ended. Use this to find a subscription's id before updating or deleting it.",
+          "List all of the user's recurring payments (subscriptions, bills and transfers) with their native billing amount, currency, frequency, start date, end date, and whether they are on autopay. One with a trial_start and a start_date still to come is on a free trial. One whose end_date is today or earlier has ended. Use this to find a subscription's id before updating or deleting it.",
         inputSchema: {},
         annotations: { readOnlyHint: true },
       },
@@ -90,7 +97,7 @@ export class McpServerFactory {
       {
         title: 'Upcoming charges',
         description:
-          "List every charge due in the next N days (default 30), in date order, with the amount in its billing currency and converted to the user's display currency. Use this for 'what is due next' or 'what do I pay this week'. autopay: false means the user has to pay it themselves: it is listed until marked paid, with late: true once its date passes (late ones come first, whatever the window). autopay: true charges itself, nothing to do. For 'what do I need to pay' use only autopay: false charges and to_pay_in_display_currency. Transfers are listed too, so these totals are money leaving, not spending. estimated: true marks a variable bill not posted yet; its amount is the last bill. Charges already dealt with are in list_bills.",
+          "List every charge due in the next N days (default 30), in date order, with the amount in its billing currency and converted to the user's display currency. Use this for 'what is due next' or 'what do I pay this week'. autopay: false means the user has to pay it themselves: it is listed until marked paid, with late: true once its date passes (late ones come first, whatever the window). autopay: true charges itself, nothing to do. For 'what do I need to pay' use only autopay: false charges and to_pay_in_display_currency. Transfers are listed too, so these totals are money leaving, not spending. estimated: true marks a variable bill not posted yet; its amount is the last bill. trial: true is charged only if the user keeps it after its free trial (its first one falls on the day the trial ends), so it is in no total. Charges already dealt with are in list_bills.",
         inputSchema: {
           days: z.number().int().min(1).max(365).optional().describe('Window in days, default 30'),
         },
@@ -104,7 +111,7 @@ export class McpServerFactory {
       {
         title: 'Spend summary',
         description:
-          "Spend across all subscriptions and bills, converted to the user's display currency. monthly_total (and by_category) is the current monthly rate. yearly_total is this calendar year: yearly_charged (charges so far) plus yearly_to_come (charges still due by 31 December); it is not monthly_total x 12. Variable bills without a bill for a date count at this year's average. yearly_breakdown splits the year into subscriptions, bills, and the estimated part of variable bills. Transfers (card repayments, savings) are not spending: they are only in transfers.",
+          "Spend across all subscriptions and bills, converted to the user's display currency. monthly_total (and by_category) is the current monthly rate. yearly_total is this calendar year: yearly_charged (charges so far) plus yearly_to_come (charges still due by 31 December); it is not monthly_total x 12. Variable bills without a bill for a date count at this year's average. yearly_breakdown splits the year into subscriptions, bills, and the estimated part of variable bills. Transfers (card repayments, savings) are not spending: they are only in transfers. Free trials the user has not decided on are only in trials.",
         inputSchema: {},
         annotations: { readOnlyHint: true },
       },
@@ -145,7 +152,7 @@ export class McpServerFactory {
       {
         title: 'Add subscription',
         description:
-          'Add a recurring payment: a subscription, a bill or a transfer (which has no category). autopay defaults to false (the user pays it); set it to true only when the user says it charges itself. Past charges this year are recorded from start_date; left out, it is 1 January this year (today for a variable bill). For a variable bill, give its latest bill as amount and its due date as start_date.',
+          'Add a recurring payment: a subscription, a bill or a transfer (which has no category). autopay defaults to false (the user pays it); set it to true only when the user says it charges itself. Past charges this year are recorded from start_date; left out, it is 1 January this year (today for a variable bill). For a variable bill, give its latest bill as amount and its due date as start_date. For a free trial, give trial_start and start_date (the first charge); a trial usually charges the card by itself, so ask whether it is on autopay.',
         inputSchema: {
           name: fields.name,
           amount: fields.amount,
@@ -158,6 +165,8 @@ export class McpServerFactory {
           kind: fields.kind.optional(),
           amount_type: fields.amount_type.optional(),
           autopay: fields.autopay.optional(),
+          trial_start: fields.trial_start.optional(),
+          trial_kept: fields.trial_kept.optional(),
         },
         annotations: { readOnlyHint: false, destructiveHint: false },
       },
@@ -169,7 +178,7 @@ export class McpServerFactory {
       {
         title: 'Update subscription',
         description:
-          "Change fields on an existing subscription, bill or transfer. Only pass the fields to change. Get the id from list_subscriptions. When the user cancelled or ends one, set end_date (usually its next charge date) rather than deleting it; its past charges stay in the year's spend. To record a variable bill's new amount, use post_bill instead; changing amount here corrects its latest bill. Setting autopay to true also marks everything still due as paid.",
+          "Change fields on an existing subscription, bill or transfer. Only pass the fields to change. Get the id from list_subscriptions. When the user cancelled or ends one, set end_date (usually its next charge date) rather than deleting it; its past charges stay in the year's spend. For a free trial: trial_kept true when they decide to keep it; when they cancelled it, end_date = its start_date, so nothing is charged. To record a variable bill's new amount, use post_bill instead; changing amount here corrects its latest bill. Setting autopay to true also marks everything still due as paid.",
         inputSchema: {
           id: fields.id,
           name: fields.name.optional(),
@@ -183,6 +192,8 @@ export class McpServerFactory {
           kind: fields.kind.optional(),
           amount_type: fields.amount_type.optional(),
           autopay: fields.autopay.optional(),
+          trial_start: fields.trial_start.optional(),
+          trial_kept: fields.trial_kept.optional(),
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       },

@@ -22,6 +22,8 @@ export interface PaymentInput {
   // Left out: here a subscription is on autopay, the rest is paid by hand (the
   // app itself defaults to by hand for all).
   autopay?: boolean;
+  trial_start?: string | null;
+  trial_kept?: boolean;
 }
 
 export interface BillInput {
