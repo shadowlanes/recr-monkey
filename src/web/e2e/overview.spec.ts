@@ -10,15 +10,19 @@ test.describe('overview', () => {
 
     const hero = page.getByRole('region', { name: 'Monthly spend' });
     await expect(hero).toContainText('₹31,093a month');
-    await expect(hero).toContainText(
-      "In 2027 you'll spend ₹3,68,120 across 5 subscriptions: ₹24,800 so far, ₹3,43,320 still to come.",
-    );
-    await expect(hero).toContainText('billed as₹25,000/moAED 217/mo$22/mo');
+    await expect(hero).toContainText('₹3,68,120 in 2027, with ₹3,43,320 still to come');
 
-    // Next charge and the 30-day sum
+    // The details stay closed until asked for, with only the groups that apply
+    const currencies = hero.getByRole('region', { name: 'Billed each month in' });
+    await expect(currencies).toBeHidden();
+    await hero.getByText("What's in this number").click();
+    await expect(currencies).toBeVisible();
+    await expect(currencies).toContainText('Indian Rupee₹25,000United Arab Emirates DirhamAED 217US Dollar$22');
+    await expect(hero.getByRole('region')).toHaveCount(1);
+
+    // Next charge
     await expect(hero.getByRole('link', { name: /Next up/ })).toContainText('Gym');
     await expect(hero.getByRole('link', { name: /Next up/ })).toContainText('₹1,000');
-    await expect(hero.getByLabel('Next 30 days')).toHaveText('Autopay in 30 days₹41,320');
 
     await hero.getByRole('link', { name: /Next up/ }).click();
     await expect(detailsForm(page).getByLabel('Name')).toHaveValue('Gym');
@@ -95,7 +99,9 @@ test.describe('overview', () => {
     );
     const hero = page.getByRole('region', { name: 'Monthly spend' });
     await expect(hero).toContainText('₹1,000a month');
-    await expect(hero.getByLabel('Next 30 days')).toHaveCount(0);
+    await expect(hero.getByRole('link')).toHaveCount(0);
+    // One currency, no bills, transfers or trials: nothing to explain.
+    await expect(hero.getByText("What's in this number")).toHaveCount(0);
   });
 
   test('breaks the monthly total down by category', async ({ page, user }) => {

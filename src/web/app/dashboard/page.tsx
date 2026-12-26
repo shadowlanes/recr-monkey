@@ -20,9 +20,12 @@ import { buttonClass } from '../components/ui/button';
 import PayIcon from '../components/ui/pay-icon';
 import { FLASH_CLASS, useNotice } from '../components/ui/notice';
 import LoadingAnimation from '../components/loading-animation';
+import SpendBreakdown, { BreakdownGroup } from './spend-breakdown';
 import TrialSection from './payment/trial-section';
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+const currencyNames = new Intl.DisplayNames('en', { type: 'currency' });
 
 type Charge = DueCharge & { payment: RecurringPayment };
 
@@ -126,12 +129,11 @@ export default function Overview() {
         .sort((a, b) => b.total - a.total);
   const yearCharged = yearRows.reduce((sum, row) => sum + row.soFar, 0);
   const yearToCome = yearRows.reduce((sum, row) => sum + row.toCome, 0);
+  const yearTotal = yearCharged + yearToCome;
   const billRows = yearRows.filter((row) => row.payment.kind === 'bill');
   const billsTotal = billRows.reduce((sum, row) => sum + row.total, 0);
   const billsEstimated = billRows.reduce((sum, row) => sum + row.estimated, 0);
-  const counted = rates ? yearRows.map((row) => row.payment) : running;
-  const billCount = counted.filter((payment) => payment.kind === 'bill').length;
-  const subscriptionCount = counted.length - billCount;
+  const subscriptionCount = yearRows.length - billRows.length;
 
   // The biggest yearly or quarterly renewal in the window: easy to forget, worth a heads-up
   const coming = rates
@@ -175,7 +177,6 @@ export default function Overview() {
   };
 
   const sumOf = (list: Charge[]) => money(rates ? list.reduce((sum, charge) => sum + (inDisplay(charge) ?? 0), 0) : null);
-  const roughly = (list: Charge[]) => (list.some((charge) => charge.estimated) ? '≈ ' : '');
   // The next thing to do, or failing that the next charge.
   const nextUp = toPay[0] ?? certain[0];
   // Amounts share one width, so the icons before them line up.
@@ -183,6 +184,50 @@ export default function Overview() {
 
   // Outside the agenda, nothing else marks an estimate.
   const roughAmount = (charge: Charge) => `${charge.estimated ? '≈ ' : ''}${chargeAmount(charge)}`;
+
+  // What the hero's number is made of. Each group is only there for those who
+  // have it: bills, a second currency, transfers or free trials.
+  const breakdown: BreakdownGroup[] = [
+    {
+      title: `In ${year}`,
+      rows:
+        billRows.length === 0
+          ? []
+          : [
+              ...(subscriptionCount > 0
+                ? [{ label: plural(subscriptionCount, 'subscription'), amount: money(yearTotal - billsTotal) }]
+                : []),
+              { label: plural(billRows.length, 'bill'), amount: money(billsTotal - billsEstimated) },
+              ...(billsEstimated > 0 ? [{ label: 'Bills still to come, est.', amount: money(billsEstimated) }] : []),
+            ],
+    },
+    {
+      title: 'Billed each month in',
+      rows:
+        perCurrency.length < 2
+          ? []
+          : perCurrency.map(([currency, amount]) => ({
+              label: currencyNames.of(currency) ?? currency,
+              amount: formatMoney(amount, currency),
+            })),
+    },
+    {
+      title: 'Not counted, a month',
+      rows: [
+        ...(transfers.length > 0
+          ? [{ label: plural(transfers.length, 'transfer'), amount: money(monthlyTransfers) }]
+          : []),
+        ...(trials.length > 0
+          ? [
+              {
+                label: `${plural(trials.length, 'free trial')}, if you keep ${trials.length === 1 ? 'it' : 'them'}`,
+                amount: money(monthlyTrials),
+              },
+            ]
+          : []),
+      ],
+    },
+  ];
 
   return (
     <div>
@@ -201,72 +246,30 @@ export default function Overview() {
             </span>
           </p>
           <p className="text-[15px] text-ink-soft mt-4">
-            In {year} you&apos;ll spend{' '}
-            <b className="font-mono font-medium tnum text-ink">{money(rates ? yearCharged + yearToCome : null)}</b> across{' '}
-            {[
-              subscriptionCount > 0 || billCount === 0 ? plural(subscriptionCount, 'subscription') : null,
-              billCount > 0 ? plural(billCount, 'bill') : null,
-            ]
-              .filter(Boolean)
-              .join(' and ')}
-            : <b className="font-mono font-medium tnum text-ink">{money(rates ? yearCharged : null)}</b> so far,{' '}
-            <b className="font-mono font-medium tnum text-ink">{money(rates ? yearToCome : null)}</b> still to come.
+            {rates && yearTotal === 0 ? (
+              `No spending in ${year}`
+            ) : (
+              <>
+                <b className="font-mono font-medium tnum text-ink">{money(rates ? yearTotal : null)}</b> in {year}
+                {rates && yearToCome === 0 ? (
+                  ', all of it charged'
+                ) : (
+                  <>
+                    , with{' '}
+                    <b className="font-mono font-medium tnum text-ink">
+                      {billsEstimated > 0 && '≈ '}
+                      {money(rates ? yearToCome : null)}
+                    </b>{' '}
+                    still to come
+                  </>
+                )}
+              </>
+            )}
           </p>
-          {billCount > 0 && rates && (
-            <div className="flex flex-wrap gap-2 mt-4.5 text-[13px]">
-              {subscriptionCount > 0 && (
-                <span className="rounded-full bg-hero-chip px-3.5 py-1.5">
-                  Subscriptions{' '}
-                  <b className="font-mono font-medium tnum">
-                    {money(yearCharged + yearToCome - billsTotal)}
-                  </b>
-                </span>
-              )}
-              <span className="rounded-full bg-hero-chip px-3.5 py-1.5">
-                Bills <b className="font-mono font-medium tnum">{money(billsTotal - billsEstimated)}</b>
-              </span>
-              {billsEstimated > 0 && (
-                <span className="rounded-full border-[1.5px] border-dashed border-accent px-3.5 py-1">
-                  Bills still to come, est.{' '}
-                  <b className="font-mono font-medium tnum">{money(billsEstimated)}</b>
-                </span>
-              )}
-            </div>
-          )}
-          {transfers.length > 0 && (
-            <p className="mt-4.5">
-              <span className="inline-block rounded-2xl border-[1.5px] border-dashed border-accent px-3.5 py-1 text-[13px] text-ink-soft">
-                Not counted: <b className="font-mono font-medium tnum text-ink">{money(monthlyTransfers)}</b> a month in
-                transfers
-              </span>
-            </p>
-          )}
-          {trials.length > 0 && (
-            <p className="mt-2.5">
-              <span className="inline-block rounded-2xl border-[1.5px] border-dashed border-accent px-3.5 py-1 text-[13px] text-ink-soft">
-                Not counted: {plural(trials.length, 'free trial')},{' '}
-                <b className="font-mono font-medium tnum text-ink">{money(monthlyTrials)}</b> a month if you keep{' '}
-                {trials.length === 1 ? 'it' : 'them'}
-              </span>
-            </p>
-          )}
-          {perCurrency.length > 1 && (
-            <div className="flex flex-wrap items-center gap-2 mt-5">
-              <span className="text-[13px] text-ink-soft font-medium">billed as</span>
-              {perCurrency.map(([currency, amount]) => (
-                <span
-                  key={currency}
-                  className="rounded-full bg-hero-chip px-3.5 py-1.5 font-mono tnum text-[13px]"
-                >
-                  {formatMoney(amount, currency)}/mo
-                </span>
-              ))}
-            </div>
-          )}
         </div>
 
         {certain.length > 0 && (
-          <div className="relative flex-[1_1_240px] flex flex-col gap-2.5">
+          <div className="relative flex-[1_1_345px] min-w-0">
             <Link
               href={paymentHref(nextUp.payment.id, '/dashboard')}
               className="bg-surface rounded-[22px] px-4.5 py-4 flex items-center gap-3.5 shadow-float text-left"
@@ -287,26 +290,10 @@ export default function Overview() {
               </span>
               <span className="font-mono tnum font-medium">{roughAmount(nextUp)}</span>
             </Link>
-            <dl aria-label="Next 30 days" className="bg-hero-chip rounded-[22px] px-4.5 py-3.5 flex flex-col gap-1 text-[13.5px] text-ink-soft">
-              {(
-                [
-                  ['You pay in 30 days', toPay],
-                  ['Autopay in 30 days', onAutopay],
-                ] as const
-              )
-                .filter(([, list]) => list.length > 0)
-                .map(([label, list]) => (
-                  <div key={label} className="flex justify-between gap-3 whitespace-nowrap">
-                    <dt>{label}</dt>
-                    <dd className="font-mono font-medium tnum text-ink">
-                      {roughly(list)}
-                      {sumOf(list)}
-                    </dd>
-                  </div>
-                ))}
-            </dl>
           </div>
         )}
+
+        <SpendBreakdown groups={breakdown} />
       </section>
 
       {toDecide.length > 0 && (
