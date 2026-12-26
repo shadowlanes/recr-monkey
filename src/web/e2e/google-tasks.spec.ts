@@ -258,3 +258,17 @@ test("a consent link only works for who asked for it, and keys can't touch the c
   }
   expect((await request.get(callback)).status()).toBe(401);
 });
+
+test('a free trial on autopay has a task to decide, ticked by the answer in recr', async ({ page, user }) => {
+  await user.addPayment({
+    name: 'Audible', amount: 199, currency: 'INR', frequency: 'monthly', trial_start: '2026-11-15', start_date: '2027-02-15',
+  });
+  const google = await connect(page);
+  await expect.poll(google.titles).toEqual(['Keep or cancel Audible? Trial ends 15 Feb']);
+  expect((await google.tasks())[0].due.slice(0, 10)).toBe(inDays(3));
+
+  const [{ id }] = await user.payments();
+  await gotoDashboard(page, `/dashboard/payment?id=${id}`);
+  await page.getByRole('button', { name: 'Keep it' }).click();
+  await expect.poll(google.titles).toEqual(['✓ Keep or cancel Audible? Trial ends 15 Feb']);
+});

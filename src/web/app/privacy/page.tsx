@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 // Says what the app really does: update it when that changes, and the date.
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="25 December 2026">
+    <LegalPage title="Privacy policy" updated="26 December 2026">
       <LegalSection title="In short">
         <p>
           recr is a personal subscription tracker, run as a side project by shadowlanes. It stores what you type into it
@@ -28,7 +28,7 @@ export default function Privacy() {
             <b>Your sign-ins:</b> when you signed in, with the IP address and browser used.
           </li>
           <li>
-            <b>What you track:</b> payment names, amounts, dates and categories, and any payment source you add: its
+            <b>What you track:</b> payment names, amounts, dates (free trials included) and categories, and any payment source you add: its
             name, type and last 4 digits. recr never asks for a full card or account number, and cannot charge you or
             see your bank.
           </li>
@@ -51,7 +51,7 @@ export default function Privacy() {
         <p>
           <b>Google Tasks</b> is optional, and separate from signing in. If you connect it, Google lets recr see, create,
           edit and delete your tasks. recr uses this only to keep its own “recr” task list: it adds a task for each
-          payment you have to make, updates or removes it when the payment changes, and checks whether you ticked it or typed
+          payment you have to make and each free trial about to end, updates or removes it when the payment changes, and checks whether you ticked it or typed
           an amount in it. It looks up the names of your lists to find its own, and does not read or change the tasks in any other.
         </p>
         <p>

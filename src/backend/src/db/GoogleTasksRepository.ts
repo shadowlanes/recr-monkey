@@ -2,7 +2,7 @@ import type pg from 'pg';
 import type { ChargeTask, ChargeTaskFields, GoogleConnection } from '../domain/types.ts';
 
 const CONNECTION = 'user_id, account_id, email, refresh_token, list_id, status, last_synced_at';
-const TASK = 'id, user_id, payment_id, charge_date, due_date, task_id, title, notes, url, state';
+const TASK = 'id, user_id, payment_id, charge_date, kind, due_date, task_id, title, notes, url, state';
 
 /** `lock` names whose lock it is. */
 type LockedConnection = GoogleConnection & { lock: string };
@@ -98,12 +98,13 @@ export class GoogleTasksRepository {
   async addTask(userId: string, task: ChargeTaskFields): Promise<void> {
     await this.#pool.query(
       `INSERT INTO charge_tasks
-         (user_id, payment_id, charge_date, due_date, task_id, title, notes, url, state)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+         (user_id, payment_id, charge_date, kind, due_date, task_id, title, notes, url, state)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         userId,
         task.payment_id,
         task.charge_date,
+        task.kind,
         task.due_date,
         task.task_id,
         task.title,

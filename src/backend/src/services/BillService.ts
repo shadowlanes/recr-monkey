@@ -3,7 +3,7 @@ import type { ChargeRepository, NewCharge } from '../db/ChargeRepository.ts';
 import type { SubscriptionRepository } from '../db/SubscriptionRepository.ts';
 import type { Charge, Subscription } from '../domain/types.ts';
 import { chargeDatesBetween, isPaidByHand, isVariable, nextDue, nextUnposted } from '../lib/bills.ts';
-import { formatDateOnly, parseDateOnly, startOfDay } from '../lib/upcoming.ts';
+import { formatDateOnly, isFree, parseDateOnly, startOfDay } from '../lib/upcoming.ts';
 import { dateOnly } from './dateOnly.ts';
 import { InputSchema } from './InputSchema.ts';
 import { ServiceError } from './ServiceError.ts';
@@ -138,6 +138,9 @@ export class BillService {
     if (!subscription) throw new ServiceError(404, 'Subscription not found');
     if (!isPaidByHand(subscription)) {
       throw new ServiceError(400, 'payment_id: it is on autopay, so there is nothing to mark paid');
+    }
+    if (isFree(subscription, new Date())) {
+      throw new ServiceError(400, 'payment_id: it is on a free trial, so there is nothing to pay yet');
     }
     await this.recordCharges(userId);
     const charges = await this.#bills.list(userId, { paymentId: subscription.id });

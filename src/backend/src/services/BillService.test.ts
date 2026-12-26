@@ -22,6 +22,8 @@ const gas: SubscriptionFields = {
   amount_type: 'variable',
   autopay: true,
   pay_since: '2027-01-01',
+  trial_start: null,
+  trial_kept: false,
 };
 
 describe('BillService', () => {

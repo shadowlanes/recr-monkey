@@ -2,7 +2,7 @@ import type pg from 'pg';
 import type { CreatedVia, Subscription, SubscriptionFields } from '../domain/types.ts';
 
 const COLUMNS =
-  'id, user_id, name, amount, currency, frequency, payment_source_id, start_date, end_date, category, kind, amount_type, autopay, pay_since, created_via, created_at';
+  'id, user_id, name, amount, currency, frequency, payment_source_id, start_date, end_date, category, kind, amount_type, autopay, trial_start, trial_kept, pay_since, created_via, created_at';
 
 /** A fixed payment and the last day its charges are recorded for (null: none yet). */
 export type BehindSubscription = Subscription & { charges_through: string | null };
@@ -35,8 +35,8 @@ export class SubscriptionRepository {
     const { rows } = await this.#pool.query<Subscription>(
       `INSERT INTO recurring_payments
          (user_id, name, amount, currency, frequency, payment_source_id, start_date, category,
-          kind, amount_type, end_date, autopay, pay_since, created_via)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+          kind, amount_type, end_date, autopay, pay_since, trial_start, trial_kept, created_via)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
        RETURNING ${COLUMNS}`,
       [userId, ...this.#values(fields), via],
     );
@@ -49,8 +49,8 @@ export class SubscriptionRepository {
        SET name = $1, amount = $2, currency = $3, frequency = $4,
            payment_source_id = $5, start_date = $6, category = $7,
            kind = $8, amount_type = $9, end_date = $10,
-           autopay = $11, pay_since = $12
-       WHERE id = $13 AND user_id = $14
+           autopay = $11, pay_since = $12, trial_start = $13, trial_kept = $14
+       WHERE id = $15 AND user_id = $16
        RETURNING ${COLUMNS}`,
       [...this.#values(fields), id, userId],
     );
@@ -108,6 +108,8 @@ export class SubscriptionRepository {
       fields.end_date,
       fields.autopay,
       fields.pay_since,
+      fields.trial_start,
+      fields.trial_kept,
     ];
   }
 }

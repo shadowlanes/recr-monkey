@@ -11,9 +11,11 @@ the task marks the charge paid in recr.
 ## What becomes a task
 
 - Only charges that **you pay**: bills, transfers, and any subscription set to
-  "I pay it". Autopay never creates a task.
+  "I pay it". Autopay never creates one of these.
 - Only charges due in the **next 30 days**, the same ones as "You pay" in
   Coming up. Later charges get a task once they come within 30 days.
+- A **free trial** you have not decided on, autopay or not: one task, dated 2 days
+  before it ends (see below).
 - One task per charge, so a weekly payment has four or five.
 - A charge that is already late when you connect gets a task dated today.
 
@@ -34,6 +36,18 @@ other lists.
 - A fixed payment shows its amount as plain text: there is nothing to edit.
 - Google lets apps set a task's date, but not a time or an alert. Whether your
   phone alerts you depends on your Google settings.
+
+A free trial's task asks instead:
+
+> **Keep or cancel Audible? Trial ends 15 Feb**
+> 13 February, all day
+>
+> First charge: AED 199 on 15 Feb, then every month.
+> Don't want it? Cancel it with Audible by 14 Feb.
+> Then tell recr: (link)
+
+Deciding in recr ticks it. Ticking it in Google only puts the reminder away: a
+tick can't say whether you kept it or cancelled it.
 
 ## From Google Tasks to recr
 

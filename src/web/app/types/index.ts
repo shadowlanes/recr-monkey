@@ -27,6 +27,10 @@ export interface RecurringPayment {
   amount_type: AmountType;
   // It charges itself; false: the user pays it and marks each charge paid.
   autopay: boolean;
+  // The day its free trial began; start_date is then the first charge.
+  trial_start?: string | null;
+  // The user keeps it after the trial.
+  trial_kept?: boolean;
   // Charges before this day are not asked about. Set by the backend.
   pay_since?: string;
 }

@@ -123,6 +123,71 @@ describe('TaskSync', () => {
     });
   });
 
+  describe('free trials', () => {
+    const addTrial = (fields: object = {}) =>
+      add({ name: 'Audible', amount: 199, kind: 'subscription', autopay: true, trial_start: '2026-11-15', start_date: '2027-02-15', ...fields });
+
+    it('asks two days before the end, on autopay too, once', async () => {
+      const { id } = await addTrial({ frequency: 'weekly', trial_start: '2027-02-08' });
+      await sync();
+      await sync();
+      assert.deepEqual(google.shown, [['Keep or cancel Audible? Trial ends 15 Feb', '2027-02-13', false]]);
+      assert.equal(
+        google.task('Keep').notes,
+        `First charge: AED 199 on 15 Feb, then every week.\nDon't want it? Cancel it with Audible by 14 Feb.\n\nThen tell recr: https://recr.test/dashboard/payment?id=${id}&trial=2027-02-15`,
+      );
+    });
+
+    it('ticking only puts the reminder away', async () => {
+      await addTrial({ autopay: false });
+      await sync();
+      google.task('Keep').status = 'completed';
+      assert.equal(await sync(), false);
+      await sync();
+      assert.equal(google.task('Keep').status, 'completed');
+      assert.equal(google.shown.length, 1);
+      assert.equal(charges.rows.length, 0);
+    });
+
+    it('is ticked by the decision in recr, and back when that is undone', async () => {
+      const { id } = await addTrial();
+      await sync();
+      for (const [decision, undo] of [[{ trial_kept: true }, { trial_kept: false }], [{ end_date: '2027-02-15' }, { end_date: null }]]) {
+        await subscriptions.update(USER, id, decision);
+        await sync();
+        assert.equal(google.task('Keep').status, 'completed');
+        await subscriptions.update(USER, id, undo);
+        await sync();
+        assert.equal(google.task('Keep').status, 'needsAction');
+      }
+    });
+
+    it('kept and paid by hand, its first charge gets a task of its own', async () => {
+      const { id } = await addTrial({ autopay: false });
+      await sync();
+      await subscriptions.update(USER, id, { trial_kept: true });
+      await sync();
+      assert.deepEqual(google.shown.map(([title, , ticked]) => [title, ticked]).sort(), [
+        ['Keep or cancel Audible? Trial ends 15 Feb', true],
+        ['Pay Audible, due 15 Feb', false],
+      ]);
+      google.task('Pay').status = 'completed';
+      assert.equal(await sync(), true);
+      assert.deepEqual(charges.history(id), [['2027-02-15', 199]]);
+    });
+
+    it('moves with the trial, and goes once it is over', async () => {
+      const { id } = await addTrial({ start_date: '2027-02-15' });
+      await sync();
+      await subscriptions.update(USER, id, { trial_start: '2026-12-01', start_date: '2027-03-01' });
+      await sync();
+      assert.deepEqual(google.shown, [['Keep or cancel Audible? Trial ends 1 Mar', '2027-02-27', false]]);
+      at(3, 1);
+      await sync();
+      assert.deepEqual(google.shown, []);
+    });
+  });
+
   describe('from Google to recr', () => {
     it('a tick pays the charge at its price, and it stays ticked', async () => {
       const rent = await addRent();

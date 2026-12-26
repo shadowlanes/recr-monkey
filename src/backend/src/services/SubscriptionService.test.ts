@@ -48,6 +48,90 @@ describe('SubscriptionService', () => {
     );
   });
 
+  describe('free trials', () => {
+    // Three months free from 15 November; today is Wed 10 Feb 2027.
+    const audible = { ...netflix, name: 'Audible', amount: 199, trial_start: '2026-11-15', start_date: '2027-02-15', autopay: true };
+    const at = (month: number, day: number) => mock.timers.setTime(new Date(2027, month - 1, day, 12).getTime());
+    const dates = async (id: string) => (await billService.list(USER, { payment_id: id })).map((row) => row.due_date);
+
+    beforeEach(() => mock.timers.enable({ apis: ['Date'], now: new Date(2027, 1, 10, 12) }));
+    afterEach(() => mock.timers.reset());
+
+    it('is in no total until kept, but listed', async () => {
+      const { id } = await service.create(USER, audible, 'web');
+      let summary = await service.summary(USER);
+      assert.deepEqual(summary.trials, { count: 1, monthly_total_if_kept: 199 });
+      assert.deepEqual([summary.monthly_total, summary.yearly_total, summary.subscription_count], [0, 0, 0]);
+      let upcoming = await service.upcoming(USER);
+      assert.deepEqual(upcoming.charges.map(({ date, trial }) => [date, trial]), [['2027-02-15', true]]);
+      assert.equal(upcoming.total_in_display_currency, 0);
+
+      await service.update(USER, id, { trial_kept: true });
+      summary = await service.summary(USER);
+      upcoming = await service.upcoming(USER);
+      assert.deepEqual(summary.trials, { count: 0, monthly_total_if_kept: 0 });
+      // 15 February to 15 December.
+      assert.deepEqual([summary.monthly_total, summary.yearly_total, summary.subscription_count], [199, 11 * 199, 1]);
+      assert.deepEqual([upcoming.total_in_display_currency, upcoming.charges[0].trial], [199, false]);
+    });
+
+    it('cancelled, it never charges, even when its length is corrected', async () => {
+      const { id } = await service.create(USER, audible, 'web');
+      // Part-way through: it stays free until the end.
+      assert.equal((await service.update(USER, id, { end_date: '2027-02-10' })).end_date, '2027-02-15');
+      assert.deepEqual((await service.summary(USER)).trials.count, 0);
+      assert.deepEqual((await service.upcoming(USER)).charges, []);
+      for (const start_date of ['2027-04-15', '2027-02-15']) {
+        assert.equal((await service.update(USER, id, { start_date })).end_date, start_date);
+      }
+      at(5, 1);
+      assert.deepEqual(await dates(id), []);
+      assert.equal((await service.summary(USER)).yearly_total, 0);
+      assert.equal((await service.update(USER, id, { end_date: null })).trial_kept, true);
+    });
+
+    it('unanswered, it charges from its first date; told later it was cancelled, those go', async () => {
+      const { id } = await service.create(USER, audible, 'web');
+      at(3, 20);
+      assert.deepEqual(await dates(id), ['2027-03-15', '2027-02-15']);
+      assert.equal((await service.summary(USER)).monthly_total, 199);
+      await service.update(USER, id, { end_date: '2027-02-15' });
+      assert.deepEqual(await dates(id), []);
+    });
+
+    it('lasts whole billing cycles, for subscriptions only', async () => {
+      const refused = (input: object, pattern: RegExp) =>
+        assert.rejects(service.create(USER, { ...audible, ...input }, 'web'), expectServiceError(400, pattern));
+      await refused({ start_date: '2027-02-20' }, /^start_date: must be a whole number of billing cycles/);
+      await refused({ start_date: undefined }, /^start_date: is required with trial_start/);
+      await refused({ trial_start: '2027-02-15' }, /^trial_start: must be before start_date/);
+      const bill = await service.create(USER, { ...audible, kind: 'bill', trial_kept: true }, 'web');
+      assert.deepEqual([bill.trial_start, bill.trial_kept], [null, false]);
+    });
+
+    it('once over, its schedule can be edited like any other', async () => {
+      const { id } = await service.create(USER, { ...audible, trial_kept: true }, 'web');
+      at(3, 20);
+      const edited = await service.update(USER, id, { frequency: 'yearly', start_date: '2027-02-18' });
+      assert.equal(edited.trial_start, '2026-11-15');
+      assert.equal((await service.update(USER, id, { start_date: '2026-11-01' })).trial_start, null);
+    });
+
+    it('has nothing to mark paid while it is free', async () => {
+      const { id } = await service.create(USER, { ...audible, autopay: false }, 'web');
+      await assert.rejects(billService.pay(USER, { payment_id: id }), expectServiceError(400, /free trial/));
+      await service.update(USER, id, { trial_kept: true });
+      assert.equal((await billService.pay(USER, { payment_id: id })).bill.due_date, '2027-02-15');
+    });
+
+    it('a full replace keeps the trial when it is left out', async () => {
+      const { id } = await service.create(USER, { ...audible, trial_kept: true }, 'web');
+      const { trial_start: _start, ...rest } = audible;
+      const saved = await service.replace(USER, id, { ...rest, amount: 249 });
+      assert.deepEqual([saved.trial_start, saved.trial_kept, saved.amount], ['2026-11-15', true, 249]);
+    });
+  });
+
   describe('recorded charges of fixed payments', () => {
     const rent = { ...netflix, name: 'Rent', amount: 1000, start_date: '2027-03-31' };
     const list = async (id: string) =>

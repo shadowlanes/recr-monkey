@@ -10,7 +10,8 @@ import { newPaymentHref, paymentHref } from './routes';
 import { convert, formatMoney, FREQUENCY_LABEL } from '../lib/money';
 import { DueCharge, dueCharges, isPaidByHand, isSpending, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills';
 import { groupBills } from '../lib/bill-groups';
-import { hasEnded, startOfDay } from '../lib/upcoming';
+import { formatDateOnly, hasEnded, isFree, startOfDay, trialState } from '../lib/upcoming';
+import { needsDecision } from '../lib/trials';
 import { categoryColor, categoryLabel, categoryOf, categorySoft } from '../lib/categories';
 import BrandIcon from '../components/ui/brand-icon';
 import DateTile from '../components/ui/date-tile';
@@ -19,6 +20,7 @@ import { buttonClass } from '../components/ui/button';
 import PayIcon from '../components/ui/pay-icon';
 import { FLASH_CLASS, useNotice } from '../components/ui/notice';
 import LoadingAnimation from '../components/loading-animation';
+import TrialSection from './payment/trial-section';
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
@@ -31,6 +33,8 @@ export default function Overview() {
   const { rates, displayCurrency } = useSettings();
   const { highlightedId } = useNotice();
   const [show, setShow] = useState<Show>('all');
+  // Trials answered on this visit: their card stays, so the answer can be undone.
+  const [answered, setAnswered] = useState<string[]>([]);
 
   const today = startOfDay(new Date());
   const year = new Date().getFullYear();
@@ -40,7 +44,10 @@ export default function Overview() {
   // Once ended, a payment only counts in the year, not the monthly numbers.
   // Transfers count in no spend at all.
   const current = recurringPayments.filter((payment) => !hasEnded(payment, today));
-  const running = current.filter(isSpending);
+  // Nor do free trials, until the user keeps them.
+  const running = current.filter((payment) => isSpending(payment) && !isFree(payment, today));
+  const trials = current.filter((payment) => trialState(payment, today) === 'undecided');
+  const toDecide = current.filter((payment) => needsDecision(payment, today) || answered.includes(payment.id));
   const transfers = current.filter((payment) => !isSpending(payment));
 
   // Native monthly cost of a payment: a variable bill counts its year / 12.
@@ -52,6 +59,7 @@ export default function Overview() {
     payments.reduce((sum, payment) => sum + convert(monthlyOf(payment), payment.currency, displayCurrency, rates), 0);
   const monthlyTotal = monthlySum(running);
   const monthlyTransfers = monthlySum(transfers);
+  const monthlyTrials = monthlySum(trials);
 
   // Native monthly subtotals per billing currency, largest first
   const currencyTotals = new Map<string, number>();
@@ -66,8 +74,9 @@ export default function Overview() {
   // Each charge in the next 30 days, after any late one the user still has to
   // pay. A variable bill shows its last bill until its own is posted.
   const charges: Charge[] = dueCharges(recurringPayments, billsOf, 30, today);
-  const toPay = charges.filter((charge) => isPaidByHand(charge.payment));
-  const onAutopay = charges.filter((charge) => !isPaidByHand(charge.payment));
+  const certain = charges.filter((charge) => !isFree(charge.payment, today));
+  const toPay = certain.filter((charge) => isPaidByHand(charge.payment));
+  const onAutopay = certain.filter((charge) => !isPaidByHand(charge.payment));
   const mixed = toPay.length > 0 && onAutopay.length > 0;
   // With one kind only there is no filter, so nothing to be stuck behind.
   const shown = !mixed || show === 'all' ? charges : show === 'me' ? toPay : onAutopay;
@@ -99,7 +108,7 @@ export default function Overview() {
   const yearRows = !rates
     ? []
     : recurringPayments
-        .filter(isSpending)
+        .filter((payment) => isSpending(payment) && !isFree(payment, today))
         .map((payment) => {
           const stats = paymentYear(payment, billsOf(payment), today);
           const toDisplay = (amount: number) => convert(amount, payment.currency, displayCurrency, rates);
@@ -126,7 +135,7 @@ export default function Overview() {
 
   // The biggest yearly or quarterly renewal in the window: easy to forget, worth a heads-up
   const coming = rates
-    ? charges
+    ? certain
         .filter((charge) => isSpending(charge.payment) && !charge.late)
         .map((charge) => ({
           charge,
@@ -168,7 +177,7 @@ export default function Overview() {
   const sumOf = (list: Charge[]) => money(rates ? list.reduce((sum, charge) => sum + (inDisplay(charge) ?? 0), 0) : null);
   const roughly = (list: Charge[]) => (list.some((charge) => charge.estimated) ? '≈ ' : '');
   // The next thing to do, or failing that the next charge.
-  const nextUp = toPay[0] ?? charges[0];
+  const nextUp = toPay[0] ?? certain[0];
   // Amounts share one width, so the icons before them line up.
   const amountWidth = `${Math.max(0, ...charges.map((charge) => chargeAmount(charge).length))}ch`;
 
@@ -232,6 +241,15 @@ export default function Overview() {
               </span>
             </p>
           )}
+          {trials.length > 0 && (
+            <p className="mt-2.5">
+              <span className="inline-block rounded-2xl border-[1.5px] border-dashed border-accent px-3.5 py-1 text-[13px] text-ink-soft">
+                Not counted: {plural(trials.length, 'free trial')},{' '}
+                <b className="font-mono font-medium tnum text-ink">{money(monthlyTrials)}</b> a month if you keep{' '}
+                {trials.length === 1 ? 'it' : 'them'}
+              </span>
+            </p>
+          )}
           {perCurrency.length > 1 && (
             <div className="flex flex-wrap items-center gap-2 mt-5">
               <span className="text-[13px] text-ink-soft font-medium">billed as</span>
@@ -247,7 +265,7 @@ export default function Overview() {
           )}
         </div>
 
-        {charges.length > 0 && (
+        {certain.length > 0 && (
           <div className="relative flex-[1_1_240px] flex flex-col gap-2.5">
             <Link
               href={paymentHref(nextUp.payment.id, '/dashboard')}
@@ -291,6 +309,19 @@ export default function Overview() {
         )}
       </section>
 
+      {toDecide.length > 0 && (
+        <div className="flex flex-col gap-3.5 mb-7">
+          {toDecide.map((payment) => (
+            <TrialSection
+              key={payment.id}
+              payment={payment}
+              compact
+              onDecided={() => setAnswered((ids) => [...ids, payment.id])}
+            />
+          ))}
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-7 items-start">
         <section aria-labelledby="coming-up-heading" className="flex-[999_1_540px] min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 mb-3.5">
@@ -331,7 +362,9 @@ export default function Overview() {
                 <div key={month} className="card p-2">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-3.5 pt-2.5 pb-1.5 text-sm text-muted max-sm:px-2.5">
                     <h3 className="font-bold">{month}</h3>
-                    {rates && <MonthTotals charges={monthCharges} sumOf={sumOf} />}
+                    {rates && (
+                      <MonthTotals charges={monthCharges.filter((charge) => !isFree(charge.payment, today))} sumOf={sumOf} />
+                    )}
                   </div>
                   <ul>
                     {monthCharges.map((charge) => (
@@ -559,8 +592,10 @@ function AgendaRow({ charge, amount, amountWidth, billed, today }: AgendaRowProp
   const { payment, date, estimated, late } = charge;
   const isToday = date.getTime() === today.getTime();
   const category = categoryOf(payment);
+  const trial = isFree(payment, today);
   const details = [
     late ? daysLate(date, today) : null,
+    trial ? (formatDateOnly(date) === payment.start_date ? 'trial ends, first charge if you keep it' : 'if you keep it') : null,
     payment.frequency === 'monthly' ? null : FREQUENCY_LABEL[payment.frequency].toLowerCase(),
     isSpending(payment) ? null : 'not spending',
     estimated ? 'last bill' : null,
@@ -587,6 +622,11 @@ function AgendaRow({ charge, amount, amountWidth, billed, today }: AgendaRowProp
         <span className="block sm:flex sm:items-center sm:gap-0.5 max-sm:pr-3.5">
           <span className="font-semibold text-[15.5px] sm:truncate">{payment.name}</span>
           <CategoryDot category={category} />
+          {trial && (
+            <span className="shrink-0 ml-1 rounded-full bg-note px-2 py-0.5 text-[11px] font-semibold text-note-ink whitespace-nowrap">
+              free trial
+            </span>
+          )}
         </span>
         {details.length > 0 && (
           <span className={`block text-[13px] tnum ${late ? 'text-danger' : 'text-muted'}`}>{details.join(' · ')}</span>
@@ -594,7 +634,7 @@ function AgendaRow({ charge, amount, amountWidth, billed, today }: AgendaRowProp
       </span>{' '}
       <PayIcon byHand={isPaidByHand(payment)} />{' '}
       <span
-        className={`shrink-0 font-mono tnum font-medium text-[15.5px] text-right ${estimated ? 'text-muted' : ''}`}
+        className={`shrink-0 font-mono tnum font-medium text-[15.5px] text-right ${estimated || trial ? 'text-muted' : ''}`}
         style={{ minWidth: amountWidth }}
       >
         <span className={estimated ? 'border-b-[1.5px] border-dashed border-accent' : ''}>{amount}</span>

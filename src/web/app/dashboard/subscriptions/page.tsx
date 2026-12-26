@@ -10,7 +10,8 @@ import { newPaymentHref, paymentHref } from '../routes';
 import { convert, formatMoney, FREQUENCY_SHORT } from '../../lib/money';
 import { isPaidByHand, isSpending, isVariable, monthlyEquivalent, nextDue } from '../../lib/bills';
 import { groupBills } from '../../lib/bill-groups';
-import { hasEnded, parseDateOnly, startOfDay } from '../../lib/upcoming';
+import { hasEnded, isFree, parseDateOnly, startOfDay, trialState } from '../../lib/upcoming';
+import { formatTrialDay, trialOf } from '../../lib/trials';
 import BrandIcon from '../../components/ui/brand-icon';
 import PayIcon, { payLabel } from '../../components/ui/pay-icon';
 import { categoryInk, categoryOf, categorySoft } from '../../lib/categories';
@@ -40,7 +41,12 @@ export default function Subscriptions() {
   const soon = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 30);
 
   const billsByPayment = groupBills(bills);
-  const rows = recurringPayments.filter((payment) => !hasEnded(payment, today)).map((payment) => {
+  const running = recurringPayments.filter((payment) => !hasEnded(payment, today));
+  // Not kept yet, or cancelled and still free; soonest to end first.
+  const trials = running
+    .filter((payment) => isFree(payment, today))
+    .sort((a, b) => a.start_date.localeCompare(b.start_date));
+  const rows = running.filter((payment) => !isFree(payment, today)).map((payment) => {
     const own = billsByPayment.get(payment.id) ?? [];
     const native = monthlyEquivalent(payment, own, today.getFullYear());
     const due = nextDue(payment, own, today);
@@ -215,6 +221,57 @@ export default function Subscriptions() {
 
   return (
     <section>
+      {trials.length > 0 && (
+        <section aria-labelledby="trials-heading" className="mb-8">
+          <h2 id="trials-heading" className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
+            Free trials
+          </h2>
+          <ul className="card px-4 py-1.5">
+            {trials.map((payment) => {
+              const { length, daysLeft, progress, end } = trialOf(payment, today);
+              const cancelled = trialState(payment, today) === 'cancelled';
+              return (
+                <li
+                  key={payment.id}
+                  className={`border-b border-line last:border-b-0 ${highlightedId === payment.id ? FLASH_CLASS : ''}`}
+                >
+                  <Link
+                    href={paymentHref(payment.id, FROM)}
+                    className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3 text-sm hover:text-accent"
+                  >
+                    <span className="flex-[1_1_160px] min-w-0 flex items-center gap-2.5 font-semibold">
+                      <BrandIcon name={payment.name} category={payment.category} size="sm" />
+                      {payment.name}
+                      {cancelled && (
+                        <span className="rounded-full bg-note px-2 py-0.5 text-[11px] font-semibold text-note-ink whitespace-nowrap">
+                          cancelled
+                        </span>
+                      )}
+                    </span>
+                    <span className="flex-[1_1_170px]">
+                      <span className="block text-[13px] text-ink-soft">
+                        {daysLeft} {daysLeft === 1 ? 'day' : 'days'} left{length && ` of ${length}`}
+                      </span>
+                      <span aria-hidden className="block h-1.5 rounded-full bg-accent-soft overflow-hidden mt-1">
+                        <span className="block h-full bg-accent" style={{ width: `${progress}%` }} />
+                      </span>
+                    </span>
+                    <span className="flex-[1_1_150px] text-[13px] text-muted">
+                      {cancelled ? 'ends' : 'first charge'} <span className="font-mono tnum">{formatTrialDay(end)}</span>
+                    </span>
+                    <span className="font-mono tnum text-muted">
+                      {formatMoney(payment.amount, payment.currency)}
+                      <span className="text-[11px] font-sans font-medium"> /{FREQUENCY_SHORT[payment.frequency]}</span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-xs text-muted mt-2.5">Free for now, so not in the total below.</p>
+        </section>
+      )}
+
       <h2 className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
         All subscriptions
       </h2>

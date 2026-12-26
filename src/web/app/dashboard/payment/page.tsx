@@ -11,7 +11,7 @@ import { isPaidByHand, isVariable, nextDue } from '../../lib/bills';
 import BrandIcon from '../../components/ui/brand-icon';
 import PayIcon, { payLabel } from '../../components/ui/pay-icon';
 import { categoryInk, categoryOf, categorySoft } from '../../lib/categories';
-import { formatDateOnly, hasEnded, parseDateOnly, startOfDay } from '../../lib/upcoming';
+import { formatDateOnly, hasEnded, isFree, parseDateOnly, startOfDay, trialState } from '../../lib/upcoming';
 import Button, { buttonClass } from '../../components/ui/button';
 import EmptyState from '../../components/ui/empty-state';
 import LoadingAnimation from '../../components/loading-animation';
@@ -22,6 +22,7 @@ import { backLabel, safeFrom } from '../routes';
 import PaymentForm from './payment-form';
 import { BillHistory, BillStats, cardHeading } from './bill-sections';
 import EndSection from './end-section';
+import TrialSection from './trial-section';
 import BackLink from './back-link';
 import ErrorBanner from '../../components/ui/error-banner';
 
@@ -66,6 +67,9 @@ function PaymentPage() {
   const today = startOfDay(new Date());
   const next = nextDue(payment, history, today);
   const ended = hasEnded(payment, today);
+  const trial = trialState(payment, today);
+  // Free until its first charge, unless it was never answered.
+  const beforeCharge = trial !== null && trial !== 'unanswered';
   // Newest first; one due today is still the next charge until it is paid.
   const todayDate = formatDateOnly(today);
   const last = history.find((bill) => bill.due_date < todayDate || (bill.due_date === todayDate && bill.paid));
@@ -104,7 +108,12 @@ function PaymentPage() {
             <span className="rounded-full border-[1.5px] border-line px-2 py-px text-ink-soft">
               {FREQUENCY_LABEL[payment.frequency].toLowerCase()}
             </span>
-            {payment.end_date && (
+            {beforeCharge && (
+              <span className="rounded-full bg-note px-2.5 py-0.5 text-note-ink">
+                {trial === 'cancelled' ? 'trial cancelled, ends' : 'free trial, ends'} {formatDay(parseDateOnly(payment.start_date))}
+              </span>
+            )}
+            {payment.end_date && trial !== 'cancelled' && (
               <span className="rounded-full bg-note px-2.5 py-0.5 text-note-ink">
                 {ended ? 'ended' : 'ends'} {formatDay(parseDateOnly(payment.end_date))}
               </span>
@@ -132,14 +141,14 @@ function PaymentPage() {
             <dd className="font-mono tnum font-medium text-[32px] leading-tight mt-1 text-ink-soft">
               {last ? formatMoney(last.amount, payment.currency) : '—'}
             </dd>
-            {!last && <dd className="text-xs text-muted mt-0.5">none recorded</dd>}
+            {!last && <dd className="text-xs text-muted mt-0.5">{beforeCharge ? 'free so far' : 'none recorded'}</dd>}
           </div>
           <div>
-            <dt className={next?.late ? 'text-[13px] font-semibold text-danger' : dateLabel}>{next?.late ? 'Late' : 'Next charge'}{next ? ` · ${formatDay(next.date)}` : ''}</dt>
+            <dt className={next?.late ? 'text-[13px] font-semibold text-danger' : dateLabel}>{next?.late ? 'Late' : beforeCharge ? 'First charge' : 'Next charge'}{next ? ` · ${formatDay(next.date)}` : ''}</dt>
             <dd className="font-mono tnum font-medium text-[32px] leading-tight mt-1">
               {next ? `${next.estimated ? '~' : ''}${formatMoney(next.amount, payment.currency)}` : '—'}
             </dd>
-            {!next && <dd className="text-xs text-muted mt-0.5">{ended ? 'it has ended' : 'it ends first'}</dd>}
+            {!next && <dd className="text-xs text-muted mt-0.5">{ended ? 'it has ended' : trial === 'cancelled' ? 'cancelled' : 'it ends first'}</dd>}
             {next?.estimated && <dd className="text-xs text-muted mt-0.5">estimate from your last bill</dd>}
           </div>
         </dl>
@@ -172,10 +181,12 @@ function PaymentPage() {
         </div>
       ) : (
         <div className="max-w-2xl flex flex-col gap-6">
-          {byHand && <DueSection payment={payment} due={next} />}
+          <TrialSection payment={payment} />
+          {byHand && trial !== 'undecided' && <DueSection payment={payment} due={next} />}
           {details}
-          <BillHistory payment={payment} history={history} />
-          {endSection}
+          {!beforeCharge && <BillHistory payment={payment} history={history} />}
+          {/* Until it is kept, the trial's own section ends it. */}
+          {trial !== 'undecided' && trial !== 'cancelled' && endSection}
           <DeleteSection payment={payment} billCount={history.length} from={from} onLeaving={() => setLeaving(true)} />
         </div>
       )}
@@ -233,7 +244,10 @@ function DeleteSection({
         {billCount > 0 ? ` and its ${billCount} ${
               payment.amount_type === 'variable' ? 'posted bill' : 'recorded charge'
             }${billCount === 1 ? '' : 's'}` : ''}. This
-        can&apos;t be undone. Cancelled it? End it instead, so what you paid still counts.
+        can&apos;t be undone.{' '}
+        {isFree(payment, startOfDay(new Date()))
+          ? 'Cancelled the trial? Say so above instead, so recr remembers you tried it.'
+          : 'Cancelled it? End it instead, so what you paid still counts.'}
       </p>
       <ErrorBanner message={error} className="mb-3" />
       <Button variant="danger" onClick={handleDelete} disabled={deleting}>

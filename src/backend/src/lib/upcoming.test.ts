@@ -1,6 +1,6 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasEnded, nextCharge, nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly } from './upcoming.ts';
+import { hasEnded, nextCharge, nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly, trialEnd, trialCycles, trialState, isFree } from './upcoming.ts';
 import type { Frequency } from './money.ts';
 const payment = (start_date: string, frequency: Frequency) => ({ start_date, frequency });
 
@@ -155,5 +155,38 @@ describe('formatDateOnly', () => {
 
   it('round-trips with parseDateOnly', () => {
     assert.equal(formatDateOnly(parseDateOnly('2028-02-29')), '2028-02-29');
+  });
+});
+
+describe('free trials', () => {
+  const end = (...args: Parameters<typeof trialEnd>) => formatDateOnly(trialEnd(...args));
+  const trial = { trial_start: '2026-11-15', start_date: '2027-02-15', frequency: 'monthly' as const };
+
+  it('ends whole billing cycles after it began, clamped to the month', () => {
+    assert.equal(end('2027-02-10', 'weekly', 2), '2027-02-24');
+    assert.equal(end('2027-02-10', '4weeks', 1), '2027-03-10');
+    assert.equal(end('2026-11-30', 'monthly', 3), '2027-02-28');
+    assert.equal(end('2027-02-10', 'quarterly', 2), '2027-08-10');
+    assert.equal(end('2028-02-29', 'yearly', 1), '2029-02-28');
+  });
+
+  it('counts its cycles, or null when they are not whole', () => {
+    assert.equal(trialCycles(trial), 3);
+    assert.equal(trialCycles({ ...trial, start_date: '2027-02-16' }), null);
+    assert.equal(trialCycles({ ...trial, frequency: 'quarterly' }), 1);
+    assert.equal(trialCycles({ ...trial, frequency: 'yearly' }), null);
+    assert.equal(trialCycles({ ...trial, trial_start: null }), null);
+  });
+
+  it('is undecided until kept, cancelled, or its first charge date', () => {
+    const before = new Date(2027, 1, 14, 23);
+    const after = new Date(2027, 1, 15, 1);
+    const kept = { ...trial, trial_kept: true };
+    const cancelled = { ...trial, end_date: '2027-02-15' };
+    assert.deepEqual([trial, kept, cancelled].map((row) => trialState(row, before)), ['undecided', 'kept', 'cancelled']);
+    assert.deepEqual([trial, kept, cancelled].map((row) => trialState(row, after)), ['unanswered', null, null]);
+    assert.deepEqual([trial, kept, cancelled].map((row) => isFree(row, before)), [true, false, true]);
+    assert.equal(isFree(trial, after), false);
+    assert.equal(trialState({ ...trial, trial_start: null }, before), null);
   });
 });

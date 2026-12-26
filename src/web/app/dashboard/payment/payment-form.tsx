@@ -10,12 +10,13 @@ import { Frequency, SUPPORTED_CURRENCIES, FREQUENCY_LABEL } from '../../lib/mone
 import { AmountType, PaymentKind, isPaidByHand } from '../../lib/bills';
 import { CATEGORIES, DEFAULT_CATEGORY, categoryColor } from '../../lib/categories';
 import { suggestCategory } from '../../lib/autoCategory';
-import { formatDateOnly } from '../../lib/upcoming';
+import { formatDateOnly, trialCycles, trialEnd } from '../../lib/upcoming';
 import Button, { buttonClass } from '../../components/ui/button';
 import ChipGroup from '../../components/ui/chip-group';
 import SaveBar from '../../components/ui/save-bar';
 import { Field, Input, Select, optionDot } from '../../components/ui/field';
 import SourceForm from '../source-form';
+import TrialFields from './trial-fields';
 import ErrorBanner from '../../components/ui/error-banner';
 
 const NAME_SUGGESTIONS = [
@@ -43,7 +44,15 @@ interface FormState {
   kind: PaymentKind;
   amountType: AmountType;
   autopay: boolean;
+  /** It starts with a free trial: startDate then follows from the two below. */
+  trial: boolean;
+  trialStart: string;
+  trialCycles: number;
 }
+
+/** Its free trial can still be changed: the first charge has not come. */
+const onTrial = (payment: RecurringPayment) =>
+  Boolean(payment.trial_start) && payment.start_date > formatDateOnly(new Date());
 
 function toForm(payment: RecurringPayment): FormState {
   return {
@@ -57,6 +66,9 @@ function toForm(payment: RecurringPayment): FormState {
     kind: payment.kind,
     amountType: payment.amount_type,
     autopay: !isPaidByHand(payment),
+    trial: onTrial(payment),
+    trialStart: payment.trial_start ?? formatDateOnly(new Date()),
+    trialCycles: trialCycles(payment) ?? 1,
   };
 }
 
@@ -73,6 +85,9 @@ function emptyForm(): FormState {
     kind: 'subscription',
     amountType: 'fixed',
     autopay: false,
+    trial: false,
+    trialStart: formatDateOnly(new Date()),
+    trialCycles: 1,
   };
 }
 
@@ -86,13 +101,15 @@ const rebase = (current: FormState, from: FormState, to: FormState): FormState =
   ) as unknown as FormState;
 
 function toInput(form: FormState): PaymentInput {
+  const trial = form.trial && form.kind === 'subscription';
   return {
     name: form.name.trim(),
     amount: parseFloat(form.amount),
     currency: form.currency,
     frequency: form.frequency,
     payment_source_id: form.sourceId || null,
-    start_date: form.startDate,
+    start_date: trial ? formatDateOnly(trialEnd(form.trialStart, form.frequency, form.trialCycles)) : form.startDate,
+    trial_start: trial ? form.trialStart : null,
     category: form.kind === 'transfer' ? null : form.category,
     kind: form.kind,
     // A subscription never varies.
@@ -118,6 +135,11 @@ const KIND_HINT: Partial<Record<PaymentKind, string>> = {
 const PAYERS: { value: 'me' | 'auto'; label: string; description: string }[] = [
   { value: 'me', label: 'I pay it', description: 'It stays on your list until you mark it paid.' },
   { value: 'auto', label: 'Autopay', description: 'It charges itself. Listed only so you know.' },
+];
+
+const TRIAL_OPTIONS: { value: 'no' | 'yes'; label: string; description: string }[] = [
+  { value: 'no', label: 'No', description: 'It charges from the start.' },
+  { value: 'yes', label: 'Yes, it’s free at first', description: 'recr asks you to decide before the first charge.' },
 ];
 
 const AMOUNT_TYPES: { value: AmountType; label: string; description: string }[] = [
@@ -196,6 +218,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
   // True once the category was chosen by hand (or already set on an edited
   // payment); until then, typing a name auto-fills it.
   const [categoryTouched, setCategoryTouched] = useState(Boolean(payment?.category));
+  const [payerTouched, setPayerTouched] = useState(editing);
   const [addingSource, setAddingSource] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -225,6 +248,9 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
 
   const isBill = form.kind === 'bill';
   const isTransfer = form.kind === 'transfer';
+  // A payment that already charges has no trial to set up.
+  const canTrial = form.kind === 'subscription' && (!payment || onTrial(payment));
+  const hasTrial = canTrial && form.trial;
   const canVary = form.kind !== 'subscription';
   const isVariable = canVary && form.amountType === 'variable';
   // Only a new bill starts at its latest bill; an existing one keeps its own history.
@@ -253,7 +279,14 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       return;
     }
 
+    if (hasTrial && !form.trialStart) {
+      setError('The day the trial started is required.');
+      return;
+    }
+
     const input = toInput({ ...form, startDate: form.startDate || defaultStart });
+    // A trial that is over stays on record; the form no longer shows it.
+    if (payment?.trial_start && !onTrial(payment)) delete input.trial_start;
     // Only what the user changed: the rest may have moved on elsewhere.
     const before = toInput(baseline);
     const changes = Object.fromEntries(
@@ -388,23 +421,45 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
           aria-label="Billing frequency"
           options={frequencyOptions}
           value={form.frequency}
-          onChange={(frequency) => set({ frequency })}
+          // Three months free is not three years free.
+          onChange={(frequency) => set({ frequency, trialCycles: 1 })}
         />
       </Field>
 
-      <Field
-        label={datedByLatestBill ? 'Latest bill due on' : 'First charge date'}
-        htmlFor={`${formId}-date`}
-        hint={dateHint}
-      >
-        <Input
-          id={`${formId}-date`}
-          type="date"
-          value={form.startDate}
-          onChange={(e) => set({ startDate: e.target.value })}
-          required={editing}
+      {canTrial && (
+        <RadioCards
+          legend="Does it start with a free trial?"
+          name={`${formId}-trial`}
+          options={TRIAL_OPTIONS}
+          value={form.trial ? 'yes' : 'no'}
+          // Trials nearly always charge the card by themselves.
+          onChange={(value) => set({ trial: value === 'yes', ...(!payerTouched && { autopay: value === 'yes' }) })}
         />
-      </Field>
+      )}
+
+      {hasTrial ? (
+        <TrialFields
+          idPrefix={formId}
+          frequency={form.frequency}
+          cycles={form.trialCycles}
+          start={form.trialStart}
+          onChange={set}
+        />
+      ) : (
+        <Field
+          label={datedByLatestBill ? 'Latest bill due on' : 'First charge date'}
+          htmlFor={`${formId}-date`}
+          hint={dateHint}
+        >
+          <Input
+            id={`${formId}-date`}
+            type="date"
+            value={form.startDate}
+            onChange={(e) => set({ startDate: e.target.value })}
+            required={editing}
+          />
+        </Field>
+      )}
 
       <RadioCards
         legend="Who makes the payment?"
@@ -415,7 +470,10 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
             : payer,
         )}
         value={form.autopay ? 'auto' : 'me'}
-        onChange={(payer) => set({ autopay: payer === 'auto' })}
+        onChange={(payer) => {
+          setPayerTouched(true);
+          set({ autopay: payer === 'auto' });
+        }}
       />
 
       {!isTransfer && (
@@ -495,7 +553,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
             </Link>
           )}
           <Button type="submit" disabled={saving}>
-            Add {form.kind}
+            Add {hasTrial ? 'free trial' : form.kind}
           </Button>
         </div>
       )}

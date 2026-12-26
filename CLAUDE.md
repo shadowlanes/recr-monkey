@@ -44,7 +44,8 @@ Two apps in one repo, deployed separately:
   service forces subscriptions to `fixed`), `autopay` and `pay_since`: see
   "Who pays, and transfers". `start_date` is the
   first charge date, or any past one. `end_date`: see "Ending a payment".
-  `charges_through`: see "Charges".
+  `charges_through`: see "Charges". `trial_start`, `trial_kept`: see "Free
+  trials".
 - `charges` — every payment's charges: posted bills of variable bills and
   recorded past charges of fixed payments. `payment_id`, `due_date`, `amount`, `paid`
   (payment's currency), one per payment per due date (posting again replaces
@@ -86,6 +87,21 @@ behaves like a bill, due dates and posted amounts included, but has no
 category and counts in **no** spend number: filter with `isSpending` anywhere
 you add payments up.
 
+### Free trials
+
+A subscription can begin with a free trial: `trial_start` is the day it began
+and `start_date` its first charge, a whole number of billing cycles later
+(`trialEnd`, `trialCycles`; the service checks it while the trial runs). So the
+charge math knows nothing of trials.
+
+`trialState` (`lib/upcoming.ts`) says where one stands. **undecided**: in no
+spend number (`isFree`; filter with it wherever you add payments up), but
+listed in Coming up. **kept** (`trial_kept`): an ordinary subscription from then
+on. **cancelled**: `end_date = start_date`, so nothing is ever charged.
+**unanswered**: the first charge date came, so it counts, and the app asks what
+happened. recr can't cancel with the provider, and says so before recording it.
+The overview asks from two days before the end (`lib/trials.ts`).
+
 ### Google Tasks
 
 `docs/google-tasks-spec.md` is the product spec. Each charge the user pays by
@@ -103,6 +119,9 @@ Google account.
   at a time per user: a queue in `GoogleTasksService` and a lock in the row.
 - `BillService` and `SubscriptionService` report changes through `onChange`;
   `TaskSync` has a `BillService` without it, or syncs would start each other.
+- An undecided trial, autopay or not, has a task of its own (`kind = 'trial'`),
+  ticked by the decision in recr. Ticking it in Google decides nothing: it is
+  only put away (`dismissed`).
 - Ticked before the bill came in, the charge takes the last bill's amount with
   `charges.amount_confirmed = false`, until the user confirms or corrects it.
 - A variable bill's task has an "Amount (AED): 412" line the user can change
@@ -221,7 +240,7 @@ members; avoid free functions and static methods. The one exception is
   `TokenCipher`.
 - `mcp/` — `McpServerFactory` (tool definitions; write tools only when
   `canWrite`; bills: `post_bill`, `mark_paid`, `list_bills`; ending and resuming:
-  `update_subscription`'s `end_date`). Removing a charge and adding payment
+  `update_subscription`'s `end_date`; keeping a trial: its `trial_kept`). Removing a charge and adding payment
   sources are deliberately app-only. `McpController` (stateless
   transport, bearer-only).
 - `openapi/OpenApiDocument.ts` — `/openapi.json`, bodies from the zod schemas.
@@ -270,7 +289,7 @@ members; avoid free functions and static methods. The one exception is
   who pays; late ones first, in red; filter by who pays; rows only link to the
   payment's page, where bills are posted and charges marked paid), category bar, "Bills in {year}" card.
 - `dashboard/subscriptions/page.tsx` — sortable table (soonest charge first); a row (its name is the
-  real link) opens the payment's page. Transfers, then ended payments, are listed below it.
+  real link) opens the payment's page. Free trials are listed above it; transfers, then ended payments, below.
 - `dashboard/payment/page.tsx` — a payment's page (`?id=…&from=…`): header
   with the last and next charge, Details (`payment-form.tsx`, saved through the
   floating SaveBar), End (`end-section.tsx`) and Delete sections; a payment made by hand
@@ -278,6 +297,8 @@ members; avoid free functions and static methods. The one exception is
   charges, a variable bill on autopay adds Post a bill (`post-bill-form.tsx`), and both variable kinds the
   bill chart (`lib/bill-periods.ts`: 12 weeks, 12 months, 8 quarters or 5
   years, by frequency) and every posted bill (`bill-sections.tsx`).
+- `dashboard/payment/trial-section.tsx` — keep or cancel a free trial, on its
+  page and (`compact`) on the overview; `trial-fields.tsx` is its part of the form.
 - `dashboard/payment/new/page.tsx` — the add page (`?from=…`). Saving goes
   back to `from` with the new row highlighted; a new **variable** bill opens
   its own page instead. `dashboard/routes.ts` builds these URLs; `safeFrom`

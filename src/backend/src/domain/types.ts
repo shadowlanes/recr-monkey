@@ -35,6 +35,10 @@ export interface Subscription {
   amount_type: AmountType;
   /** It charges itself. Otherwise the user pays it and marks each charge paid. */
   autopay: boolean;
+  /** The day its free trial began; start_date is then the first charge. null: no trial. */
+  trial_start: string | null;
+  /** The user decided to keep it after the trial. */
+  trial_kept: boolean;
   /** Paid by hand since: charges before this day count as paid. */
   pay_since: string;
   created_via: CreatedVia;
@@ -97,13 +101,15 @@ export interface GoogleConnection {
   last_synced_at: string | null;
 }
 
-/** The Google task of one charge, and what it was last told. */
+/** The Google task of one charge (or of a trial about to charge), and what it was last told. */
 export interface ChargeTask {
   id: string;
   user_id: string;
   payment_id: string;
   /** On the payment's schedule: what identifies the charge. */
   charge_date: string;
+  /** trial: asks whether to keep it, before its first charge. */
+  kind: 'charge' | 'trial';
   due_date: string;
   task_id: string;
   title: string;

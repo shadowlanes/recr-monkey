@@ -67,6 +67,12 @@ export class OpenApiDocument {
                 description: 'variable (never a subscription): amount is the latest posted bill',
               },
               autopay: { type: 'boolean', description: 'It charges itself; false: the user pays it and marks it paid' },
+              trial_start: {
+                type: 'string',
+                nullable: true,
+                description: 'The day its free trial began; start_date is then the first charge. null: no trial',
+              },
+              trial_kept: { type: 'boolean', description: 'The user keeps it after the trial' },
               pay_since: { type: 'string', description: 'Charges before this day are not asked about' },
               created_via: { type: 'string', enum: ['web', 'api', 'mcp'] },
             },
@@ -105,7 +111,7 @@ export class OpenApiDocument {
               from: { type: 'string' },
               to: { type: 'string' },
               display_currency: { type: 'string' },
-              total_in_display_currency: { type: 'number', description: 'Money leaving, transfers included' },
+              total_in_display_currency: { type: 'number', description: 'Money leaving, transfers included, undecided free trials not' },
               to_pay_in_display_currency: { type: 'number', description: 'The part to pay by hand, late charges included' },
               autopay_in_display_currency: { type: 'number', description: 'The part that charges itself' },
               charges: {
@@ -128,6 +134,7 @@ export class OpenApiDocument {
                       description: 'A variable bill not posted yet: amount is its last bill',
                     },
                     late: { type: 'boolean', description: 'To pay by hand, and its date has passed' },
+                    trial: { type: 'boolean', description: 'Charged only if kept after its free trial: in no total' },
                   },
                 },
               },
@@ -157,6 +164,11 @@ export class OpenApiDocument {
                 type: 'object',
                 description: 'Transfers still running: not spending, in no other number',
                 properties: { count: { type: 'integer' }, monthly_total: { type: 'number' } },
+              },
+              trials: {
+                type: 'object',
+                description: 'Free trials not decided on: in no other number',
+                properties: { count: { type: 'integer' }, monthly_total_if_kept: { type: 'number' } },
               },
               by_category: {
                 type: 'array',
@@ -203,7 +215,7 @@ export class OpenApiDocument {
         },
         '/api/recurring-payments/{id}': {
           put: {
-            summary: 'Replace a subscription (send every field; an absent end_date or autopay is kept). Set end_date to end it',
+            summary: 'Replace a subscription (send every field; an absent end_date, autopay or trial is kept). Set end_date to end it',
             parameters: [ID_PARAM],
             requestBody: this.#jsonBody({ $ref: '#/components/schemas/SubscriptionInput' }),
             responses: { '200': this.#ok('Updated, as a one-item array', this.#arrayOf('Subscription')), ...ERRORS },
