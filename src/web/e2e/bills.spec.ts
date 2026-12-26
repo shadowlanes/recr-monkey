@@ -76,14 +76,14 @@ test.describe('bills', () => {
 
     const hero = page.getByRole('region', { name: 'Monthly spend' });
     await expect(hero).toContainText('₹32,200a month');
-    await expect(hero).toContainText(
-      "In 2027 you'll spend ₹3,86,400 across 1 subscription and 2 bills: ₹40,400 so far, ₹3,46,000 still to come.",
+    await expect(hero).toContainText('₹3,86,400 in 2027, with ≈ ₹3,46,000 still to come');
+    await hero.getByText("What's in this number").click();
+    await expect(hero.getByRole('region', { name: 'In 2027' })).toContainText(
+      '1 subscription₹2,88,0002 bills₹76,400Bills still to come, est.₹22,000',
     );
-    await expect(hero).toContainText('Subscriptions ₹2,88,000');
-    await expect(hero).toContainText('Bills ₹76,400');
-    await expect(hero).toContainText('Bills still to come, est. ₹22,000');
-    await expect(hero).toContainText('billed as₹24,000/moAED 410/mo');
-    await expect(hero.getByLabel('Next 30 days')).toHaveText('You pay in 30 days₹6,000Autopay in 30 days≈ ₹26,000');
+    await expect(hero.getByRole('region', { name: 'Billed each month in' })).toContainText(
+      'Indian Rupee₹24,000United Arab Emirates DirhamAED 410',
+    );
   });
 
   test('breaks the year down per bill', async ({ page, user }) => {
@@ -121,7 +121,7 @@ test.describe('bills', () => {
     await expect(comingUpRows(page)).toHaveCount(2);
     await expect(comingUpRows(page, 'Gas')).toHaveCount(0);
     const hero = page.getByRole('region', { name: 'Monthly spend' });
-    await expect(hero.getByLabel('Next 30 days')).toContainText('Autopay in 30 days₹24,000');
+    await expect(page.getByRole('region', { name: 'Coming up' })).toContainText('autopay ₹24,000');
 
     // ...and the year: AED 315 posted + 9 × AED 105 = AED 1,260 → ₹2,100 a month.
     await expect(hero).toContainText('₹32,100a month');

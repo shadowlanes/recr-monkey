@@ -77,9 +77,6 @@ test.describe('overview', () => {
     await expect(comingUp).toContainText('Februaryyou pay ₹48,000 · autopay ₹800');
     await expect(comingUp).toContainText('Marchyou pay ₹20,000');
 
-    await expect(hero(page).getByLabel('Next 30 days')).toHaveText(
-      'You pay in 30 days≈ ₹68,000Autopay in 30 days₹800',
-    );
     const next = hero(page).getByRole('link', { name: /Next for you to pay/ });
     await expect(next).toContainText('Landlord5 days late');
   });
@@ -114,8 +111,9 @@ test.describe('overview', () => {
     await gotoDashboard(page);
 
     await expect(hero(page)).toContainText('₹28,800a month');
-    await expect(hero(page)).toContainText('across 1 subscription and 2 bills');
-    await expect(hero(page)).toContainText('Not counted: ₹20,000 a month in transfers');
+    await hero(page).getByText("What's in this number").click();
+    await expect(hero(page).getByRole('region', { name: 'In 2027' })).toContainText(/1 subscription₹.*2 bills₹/);
+    await expect(hero(page).getByRole('region', { name: 'Not counted, a month' })).toContainText('1 transfer₹20,000');
 
     const where = page.getByRole('region', { name: 'Where it goes' });
     await expect(where.getByRole('listitem')).toHaveText([

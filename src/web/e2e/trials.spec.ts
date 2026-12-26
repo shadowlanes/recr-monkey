@@ -55,8 +55,8 @@ test('a trial is in no total until it is kept, from the overview', async ({ page
   await gotoDashboard(page);
   const hero = page.getByRole('region', { name: 'Monthly spend' });
   await expect(hero).toContainText('₹649a month');
-  await expect(hero).toContainText('Not counted: 1 free trial, ₹199 a month if you keep it');
-  await expect(hero).toContainText('across 1 subscription:');
+  await hero.getByText("What's in this number").click();
+  await expect(hero.getByRole('region', { name: 'Not counted, a month' })).toContainText('1 free trial, if you keep it₹199');
   // 12 February and 12 March
   await expect(comingUpRows(page, 'Audible')).toHaveText([/trial ends, first charge if you keep it/, /if you keep it/]);
   await expect(page.getByRole('region', { name: 'Coming up' })).toContainText('autopay ₹649');

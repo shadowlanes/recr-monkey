@@ -38,7 +38,7 @@ test.describe('ending a subscription', () => {
     await page.getByRole('link', { name: 'Overview' }).first().click();
     const hero = page.getByRole('region', { name: 'Monthly spend' });
     await expect(hero).toContainText('₹1,649a month');
-    await expect(hero).toContainText("In 2027 you'll spend ₹13,298 across 2 subscriptions: ₹3,298 so far, ₹10,000 still to come.");
+    await expect(hero).toContainText('₹13,298 in 2027, with ₹10,000 still to come');
     await expect(page.getByRole('region', { name: 'Coming up' }).getByRole('link')).toHaveText([/Rent/]);
   });
 
@@ -55,7 +55,7 @@ test.describe('ending a subscription', () => {
     await page.getByRole('link', { name: 'Overview' }).first().click();
     const hero = page.getByRole('region', { name: 'Monthly spend' });
     await expect(hero).toContainText('₹1,000a month');
-    await expect(hero).toContainText("In 2027 you'll spend ₹13,298 across 2 subscriptions");
+    await expect(hero).toContainText('₹13,298 in 2027');
 
     await page.getByRole('link', { name: 'Subscriptions' }).first().click();
     await expect(page.locator('tfoot')).toContainText('₹1,000 /mo');
@@ -91,7 +91,7 @@ test.describe('ending a subscription', () => {
     await gotoDashboard(page);
     const hero = page.getByRole('region', { name: 'Monthly spend' });
     await expect(hero).toContainText('₹0a month');
-    await expect(hero).toContainText('across 0 subscriptions: ₹0 so far, ₹0 still to come.');
+    await expect(hero).toContainText('No spending in 2027');
     await page.getByRole('link', { name: 'Subscriptions' }).first().click();
     await expect(page.getByRole('region', { name: 'Ended' })).toContainText('Old gym');
   });

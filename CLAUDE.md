@@ -281,8 +281,8 @@ members; avoid free functions and static methods. The one exception is
   GoogleTasks) and the header shell (nav, currency switch, + Add link, account
   menu). The shell shows what failed to load, so pages don't.
 - `dashboard/page.tsx` — Overview: spend hero (monthly
-  rate; this year so far + to come; the subscriptions / bills / estimated split
-  once there are bills), 30-day
+  rate, this year in one line, the next payment; what explains the number, such as bills,
+  billing currencies, transfers and trials, opens in place: `spend-breakdown.tsx`), 30-day
   agenda (one card per month; every amount in the display currency, with the
   billed amount noted when its currency differs; a category dot named on
   hover; frequency only when not monthly; a bell or bolt icon (`PayIcon`) says
