@@ -226,18 +226,19 @@ export default function Subscriptions() {
           <h2 id="trials-heading" className="font-display font-extrabold text-2xl tracking-tight mb-3.5">
             Free trials
           </h2>
-          <ul className="card px-4 py-1.5">
+          {/* From md up the rows share the list's columns, so they line up whatever the amounts' widths. */}
+          <ul className="card px-4 py-1.5 md:grid md:grid-cols-[repeat(3,minmax(0,1fr))_auto] md:gap-x-6">
             {trials.map((payment) => {
               const { length, daysLeft, progress, end } = trialOf(payment, today);
               const cancelled = trialState(payment, today) === 'cancelled';
               return (
                 <li
                   key={payment.id}
-                  className={`border-b border-line last:border-b-0 ${highlightedId === payment.id ? FLASH_CLASS : ''}`}
+                  className={`border-b border-line last:border-b-0 md:col-span-full md:grid md:grid-cols-subgrid ${highlightedId === payment.id ? FLASH_CLASS : ''}`}
                 >
                   <Link
                     href={paymentHref(payment.id, FROM)}
-                    className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3 text-sm hover:text-accent"
+                    className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3 text-sm hover:text-accent md:col-span-full md:grid md:grid-cols-subgrid"
                   >
                     <span className="flex-[1_1_160px] min-w-0 flex items-center gap-2.5 font-semibold">
                       <BrandIcon name={payment.name} category={payment.category} size="sm" />
@@ -259,7 +260,7 @@ export default function Subscriptions() {
                     <span className="flex-[1_1_150px] text-[13px] text-muted">
                       {cancelled ? 'ends' : 'first charge'} <span className="font-mono tnum">{formatTrialDay(end)}</span>
                     </span>
-                    <span className="font-mono tnum text-muted">
+                    <span className="font-mono tnum text-muted md:text-right">
                       {formatMoney(payment.amount, payment.currency)}
                       <span className="text-[11px] font-sans font-medium"> /{FREQUENCY_SHORT[payment.frequency]}</span>
                     </span>
