@@ -6,7 +6,7 @@ import { API_URL, CALLBACK_ORIGIN, GOOGLE_URL, WEB_URL } from './e2e/env';
 // End-to-end suite: drives the real web app against the real backend and the
 // local Postgres. Each test signs in as its own throwaway user via dev-login,
 // so tests run in parallel without sharing state; global teardown deletes
-// those users. See "E2E tests" in CLAUDE.md.
+// those users. See e2e/CLAUDE.md.
 export default defineConfig({
   testDir: './e2e',
   globalTeardown: './e2e/global-teardown.ts',
