@@ -10,13 +10,13 @@ import { Frequency, SUPPORTED_CURRENCIES, FREQUENCY_LABEL } from '../../lib/mone
 import { AmountType, PaymentKind, isPaidByHand } from '../../lib/bills';
 import { CATEGORIES, DEFAULT_CATEGORY, categoryColor } from '../../lib/categories';
 import { suggestCategory } from '../../lib/autoCategory';
-import { formatDateOnly, trialCycles, trialEnd } from '../../lib/upcoming';
+import { formatDateOnly, trialEnd, trialLength, type TrialLength } from '../../lib/upcoming';
 import Button, { buttonClass } from '../../components/ui/button';
 import ChipGroup from '../../components/ui/chip-group';
 import SaveBar from '../../components/ui/save-bar';
 import { Field, Input, Select, optionDot } from '../../components/ui/field';
 import SourceForm from '../source-form';
-import TrialFields from './trial-fields';
+import TrialFields, { isTrialCount } from './trial-fields';
 import ErrorBanner from '../../components/ui/error-banner';
 
 const NAME_SUGGESTIONS = [
@@ -44,10 +44,12 @@ interface FormState {
   kind: PaymentKind;
   amountType: AmountType;
   autopay: boolean;
-  /** It starts with a free trial: startDate then follows from the two below. */
+  /** It starts with a free trial: startDate then follows from the three below. */
   trial: boolean;
   trialStart: string;
-  trialCycles: number;
+  /** As typed: how many `trialUnit`s it lasts. */
+  trialCount: string;
+  trialUnit: TrialLength['unit'];
 }
 
 /** Its free trial can still be changed: the first charge has not come. */
@@ -55,6 +57,7 @@ const onTrial = (payment: RecurringPayment) =>
   Boolean(payment.trial_start) && payment.start_date > formatDateOnly(new Date());
 
 function toForm(payment: RecurringPayment): FormState {
+  const length = trialLength(payment);
   return {
     name: payment.name,
     amount: String(payment.amount),
@@ -68,7 +71,8 @@ function toForm(payment: RecurringPayment): FormState {
     autopay: !isPaidByHand(payment),
     trial: onTrial(payment),
     trialStart: payment.trial_start ?? formatDateOnly(new Date()),
-    trialCycles: trialCycles(payment) ?? 1,
+    trialCount: String(length?.count ?? 1),
+    trialUnit: length?.unit ?? 'month',
   };
 }
 
@@ -87,7 +91,8 @@ function emptyForm(): FormState {
     autopay: false,
     trial: false,
     trialStart: formatDateOnly(new Date()),
-    trialCycles: 1,
+    trialCount: '1',
+    trialUnit: 'month',
   };
 }
 
@@ -108,7 +113,9 @@ function toInput(form: FormState): PaymentInput {
     currency: form.currency,
     frequency: form.frequency,
     payment_source_id: form.sourceId || null,
-    start_date: trial ? formatDateOnly(trialEnd(form.trialStart, form.frequency, form.trialCycles)) : form.startDate,
+    start_date: trial
+      ? formatDateOnly(trialEnd(form.trialStart, { count: Number(form.trialCount), unit: form.trialUnit }))
+      : form.startDate,
     trial_start: trial ? form.trialStart : null,
     category: form.kind === 'transfer' ? null : form.category,
     kind: form.kind,
@@ -284,6 +291,11 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       return;
     }
 
+    if (hasTrial && !isTrialCount(form.trialCount)) {
+      setError('How long the trial is free for is required, as a whole number.');
+      return;
+    }
+
     const input = toInput({ ...form, startDate: form.startDate || defaultStart });
     // A trial that is over stays on record; the form no longer shows it.
     if (payment?.trial_start && !onTrial(payment)) delete input.trial_start;
@@ -421,8 +433,7 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
           aria-label="Billing frequency"
           options={frequencyOptions}
           value={form.frequency}
-          // Three months free is not three years free.
-          onChange={(frequency) => set({ frequency, trialCycles: 1 })}
+          onChange={(frequency) => set({ frequency })}
         />
       </Field>
 
@@ -440,8 +451,8 @@ export default function PaymentForm({ payment, formId, label, cancelHref, onKind
       {hasTrial ? (
         <TrialFields
           idPrefix={formId}
-          frequency={form.frequency}
-          cycles={form.trialCycles}
+          count={form.trialCount}
+          unit={form.trialUnit}
           start={form.trialStart}
           onChange={set}
         />

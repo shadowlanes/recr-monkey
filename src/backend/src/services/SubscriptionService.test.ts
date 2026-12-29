@@ -99,10 +99,18 @@ describe('SubscriptionService', () => {
       assert.deepEqual(await dates(id), []);
     });
 
-    it('lasts whole billing cycles, for subscriptions only', async () => {
+    it('can be shorter than a billing cycle', async () => {
+      const yearly = { ...audible, frequency: 'yearly', trial_start: '2027-01-16' };
+      const { id } = await service.create(USER, yearly, 'web'); // 30 days
+      assert.equal((await service.summary(USER)).trials.count, 1);
+      assert.deepEqual((await service.upcoming(USER)).charges.map((row) => [row.date, row.trial]), [['2027-02-15', true]]);
+      at(3, 20);
+      assert.deepEqual(await dates(id), ['2027-02-15']);
+    });
+
+    it('needs a first charge after it began, and is for subscriptions only', async () => {
       const refused = (input: object, pattern: RegExp) =>
         assert.rejects(service.create(USER, { ...audible, ...input }, 'web'), expectServiceError(400, pattern));
-      await refused({ start_date: '2027-02-20' }, /^start_date: must be a whole number of billing cycles/);
       await refused({ start_date: undefined }, /^start_date: is required with trial_start/);
       await refused({ trial_start: '2027-02-15' }, /^trial_start: must be before start_date/);
       const bill = await service.create(USER, { ...audible, kind: 'bill', trial_kept: true }, 'web');

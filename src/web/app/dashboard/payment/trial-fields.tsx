@@ -1,56 +1,77 @@
 'use client';
 
-import { Field, Input } from '../../components/ui/field';
-import type { Frequency } from '../../lib/money';
-import { cyclesLabel, formatTrialDay } from '../../lib/trials';
-import { trialEnd } from '../../lib/upcoming';
+import { Field, Input, Select } from '../../components/ui/field';
+import { formatTrialDay } from '../../lib/trials';
+import { trialEnd, type TrialLength } from '../../lib/upcoming';
 
-const MAX_CYCLES = 60;
-const STEP_CLASS =
-  'w-11.5 h-11.5 inline-flex items-center justify-center rounded-2xl border-[1.5px] border-line bg-surface cursor-pointer hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50 disabled:cursor-not-allowed';
+const MAX_COUNT = 365;
+const UNITS: { value: TrialLength['unit']; label: string }[] = [
+  { value: 'day', label: 'days' },
+  { value: 'week', label: 'weeks' },
+  { value: 'month', label: 'months' },
+  { value: 'year', label: 'years' },
+];
+
+/** Whether what was typed is a length a trial can have. */
+export const isTrialCount = (typed: string) => /^\d+$/.test(typed) && Number(typed) >= 1 && Number(typed) <= MAX_COUNT;
 
 interface TrialFieldsProps {
   idPrefix: string;
-  frequency: Frequency;
-  cycles: number;
+  /** As typed. */
+  count: string;
+  unit: TrialLength['unit'];
   /** YYYY-MM-DD */
   start: string;
-  onChange: (change: { trialCycles?: number; trialStart?: string }) => void;
+  onChange: (change: { trialCount?: string; trialUnit?: TrialLength['unit']; trialStart?: string }) => void;
 }
 
-/** How long a free trial lasts, in billing cycles, and the dates that follow from it. */
-export default function TrialFields({ idPrefix, frequency, cycles, start, onChange }: TrialFieldsProps) {
-  const end = start ? trialEnd(start, frequency, cycles) : null;
+/** How long a free trial lasts, whatever the billing cycle, and the dates that follow from it. */
+export default function TrialFields({ idPrefix, count, unit, start, onChange }: TrialFieldsProps) {
+  const end = start && isTrialCount(count) ? trialEnd(start, { count: Number(count), unit }) : null;
   const before = (days: number) => end && new Date(end.getFullYear(), end.getMonth(), end.getDate() - days);
   const dates: [string, Date | null][] = [
     ['Reminder', before(2)],
     ['Last day to cancel', before(1)],
     ['First charge', end],
   ];
-  const step = (by: number, label: string, path: string) => (
-    <button
-      type="button"
-      aria-label={label}
-      className={STEP_CLASS}
-      disabled={cycles + by < 1 || cycles + by > MAX_CYCLES}
-      onClick={() => onChange({ trialCycles: cycles + by })}
-    >
-      <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-        <path d={path} />
-      </svg>
-    </button>
-  );
 
   return (
     <div role="group" aria-label="Free trial" className="bg-hover border-[1.5px] border-accent-soft rounded-[20px] p-4 mb-4">
       <div className="flex flex-wrap gap-x-6">
-        <Field label="Free for">
-          <div className="flex items-center gap-2.5">
-            {step(-1, 'Shorter trial', 'M5 12h14')}
-            <output className="min-w-24 text-center font-bold">{cyclesLabel(cycles, frequency)}</output>
-            {step(1, 'Longer trial', 'M12 5v14M5 12h14')}
-          </div>
-        </Field>
+        <div className="flex-[1_1_200px]">
+          <Field label="Free for" htmlFor={`${idPrefix}-trial-count`}>
+            <div className="flex gap-2.5">
+              <div className="w-20 shrink-0">
+                <Input
+                  id={`${idPrefix}-trial-count`}
+                  type="number"
+                  min="1"
+                  max={MAX_COUNT}
+                  step="1"
+                  inputMode="numeric"
+                  value={count}
+                  onChange={(e) => onChange({ trialCount: e.target.value })}
+                  className="bg-surface font-mono tnum"
+                  required
+                />
+              </div>
+              <div className="flex-1 min-w-0">
+                <Select
+                  aria-label="Trial length unit"
+                  value={unit}
+                  onChange={(e) => onChange({ trialUnit: e.target.value as TrialLength['unit'] })}
+                  className="bg-surface"
+                >
+                  {UNITS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {count === '1' ? option.value : option.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+          </Field>
+        </div>
         <div className="flex-[1_1_180px]">
           <Field label="Trial started on" htmlFor={`${idPrefix}-trial-start`}>
             <Input

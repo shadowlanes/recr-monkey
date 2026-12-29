@@ -43,7 +43,7 @@ const fields = {
     .string()
     .nullable()
     .describe(
-      'YYYY-MM-DD. Subscriptions only: the day a free trial began. start_date is then the first charge after it, and must be a whole number of billing cycles later (3 months free from 2027-01-10, monthly: 2027-04-10). null: no trial',
+      'YYYY-MM-DD. Subscriptions only: the day a free trial began. start_date is then the first charge after it, whatever the frequency (30 days free from 2027-01-10, then yearly: 2027-02-09). Use the first charge date the provider gives, if there is one. null: no trial',
     ),
   trial_kept: z.boolean().describe('true once the user decided to keep it after its free trial'),
   autopay: z

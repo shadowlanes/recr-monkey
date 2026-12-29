@@ -1,6 +1,6 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasEnded, nextCharge, nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly, trialEnd, trialCycles, trialState, isFree } from './upcoming.ts';
+import { hasEnded, nextCharge, nextChargeDate, upcomingCharges, parseDateOnly, formatDateOnly, trialEnd, trialLength, trialState, isFree } from './upcoming.ts';
 import type { Frequency } from './money.ts';
 const payment = (start_date: string, frequency: Frequency) => ({ start_date, frequency });
 
@@ -162,20 +162,22 @@ describe('free trials', () => {
   const end = (...args: Parameters<typeof trialEnd>) => formatDateOnly(trialEnd(...args));
   const trial = { trial_start: '2026-11-15', start_date: '2027-02-15', frequency: 'monthly' as const };
 
-  it('ends whole billing cycles after it began, clamped to the month', () => {
-    assert.equal(end('2027-02-10', 'weekly', 2), '2027-02-24');
-    assert.equal(end('2027-02-10', '4weeks', 1), '2027-03-10');
-    assert.equal(end('2026-11-30', 'monthly', 3), '2027-02-28');
-    assert.equal(end('2027-02-10', 'quarterly', 2), '2027-08-10');
-    assert.equal(end('2028-02-29', 'yearly', 1), '2029-02-28');
+  it('ends its length after it began, clamped to the month', () => {
+    assert.equal(end('2026-12-29', { count: 30, unit: 'day' }), '2027-01-28');
+    assert.equal(end('2027-02-10', { count: 2, unit: 'week' }), '2027-02-24');
+    assert.equal(end('2026-11-30', { count: 3, unit: 'month' }), '2027-02-28');
+    assert.equal(end('2028-02-29', { count: 1, unit: 'year' }), '2029-02-28');
   });
 
-  it('counts its cycles, or null when they are not whole', () => {
-    assert.equal(trialCycles(trial), 3);
-    assert.equal(trialCycles({ ...trial, start_date: '2027-02-16' }), null);
-    assert.equal(trialCycles({ ...trial, frequency: 'quarterly' }), 1);
-    assert.equal(trialCycles({ ...trial, frequency: 'yearly' }), null);
-    assert.equal(trialCycles({ ...trial, trial_start: null }), null);
+  it('tells its length in the largest unit that fits its dates', () => {
+    const length = (trial_start: string | null, start_date: string) =>
+      trialLength({ trial_start, start_date, frequency: 'yearly' });
+    assert.deepEqual(length('2026-12-29', '2027-01-28'), { count: 30, unit: 'day' });
+    assert.deepEqual(length('2027-02-10', '2027-02-24'), { count: 2, unit: 'week' });
+    assert.deepEqual(length('2026-11-30', '2027-02-28'), { count: 3, unit: 'month' });
+    assert.deepEqual(length('2027-02-10', '2028-02-10'), { count: 1, unit: 'year' });
+    assert.equal(length(null, '2027-02-10'), null);
+    assert.equal(length('2027-02-10', '2027-02-10'), null);
   });
 
   it('is undecided until kept, cancelled, or its first charge date', () => {

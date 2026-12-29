@@ -6,7 +6,7 @@ import type { CreatedVia, Subscription, SubscriptionFields } from '../domain/typ
 import { dueCharges, isPaidByHand, isSpending, isVariable, monthlyEquivalent, paymentYear } from '../lib/bills.ts';
 import type { AmountType, PaymentKind } from '../lib/bills.ts';
 import { convert } from '../lib/money.ts';
-import { formatDateOnly, hasEnded, isFree, startOfDay, trialCycles, trialState } from '../lib/upcoming.ts';
+import { formatDateOnly, hasEnded, isFree, startOfDay, trialState } from '../lib/upcoming.ts';
 import type { BillService } from './BillService.ts';
 import { dateOnly } from './dateOnly.ts';
 import { InputSchema } from './InputSchema.ts';
@@ -45,7 +45,7 @@ const subscriptionFields = z.object({
   // Left out when adding: false.
   autopay: z.boolean().optional(),
   // The day a free trial began (subscriptions only). start_date is then its
-  // first charge, a whole number of billing cycles later. null: no trial.
+  // first charge, any day after it. null: no trial.
   trial_start: dateOnly.nullable().optional(),
   // The user keeps it after the trial. Cancelled instead: end_date = start_date.
   trial_kept: z.boolean().optional(),
@@ -406,12 +406,6 @@ export class SubscriptionService {
     } else {
       if (fields.start_date <= fields.trial_start) {
         throw new ServiceError(400, 'trial_start: must be before start_date, the first charge');
-      }
-      if (trialCycles(fields) === null) {
-        throw new ServiceError(
-          400,
-          'start_date: must be a whole number of billing cycles after trial_start (such as 1, 2 or 3 months when monthly)',
-        );
       }
       const moved = existing && trialState(existing, today) === 'cancelled' && fields.end_date === existing.end_date;
       // Cancelled part-way, it is still free until the first charge date; a
