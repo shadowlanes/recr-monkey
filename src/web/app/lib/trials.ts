@@ -1,19 +1,9 @@
 import { RecurringPayment } from '../types';
 import { formatNearDay } from './dates';
-import type { Frequency } from './money';
-import { parseDateOnly, startOfDay, trialCycles, trialState } from './upcoming';
+import { parseDateOnly, startOfDay, trialLength, trialState, type TrialLength } from './upcoming';
 
-const CYCLE: Record<Frequency, [one: string, many: string]> = {
-  weekly: ['week', 'weeks'],
-  monthly: ['month', 'months'],
-  '4weeks': ['4-week cycle', '4-week cycles'],
-  quarterly: ['quarter', 'quarters'],
-  yearly: ['year', 'years'],
-};
-
-/** "3 months", for a trial of three monthly billing cycles. */
-export const cyclesLabel = (cycles: number, frequency: Frequency) =>
-  `${cycles} ${CYCLE[frequency][cycles === 1 ? 0 : 1]}`;
+/** "30 days" */
+const lengthLabel = ({ count, unit }: TrialLength) => `${count} ${unit}${count === 1 ? '' : 's'}`;
 
 /** The user is asked to decide from this many days before the trial ends. */
 const REMIND_DAYS = 2;
@@ -21,7 +11,7 @@ const REMIND_DAYS = 2;
 const daysBetween = (from: Date, to: Date) => Math.round((to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000));
 
 export interface Trial {
-  /** "3 months"; empty when it is not a whole number of cycles any more. */
+  /** "30 days"; empty when there is no trial. */
   length: string;
   daysLeft: number;
   /** How much of it has passed, 0 to 100. */
@@ -34,11 +24,11 @@ export interface Trial {
 export function trialOf(payment: RecurringPayment, today: Date): Trial {
   const end = parseDateOnly(payment.start_date);
   const start = parseDateOnly(payment.trial_start ?? payment.start_date);
-  const cycles = trialCycles(payment);
+  const length = trialLength(payment);
   const total = Math.max(1, daysBetween(start, end));
   const daysLeft = Math.max(0, daysBetween(startOfDay(today), end));
   return {
-    length: cycles ? cyclesLabel(cycles, payment.frequency) : '',
+    length: length ? lengthLabel(length) : '',
     daysLeft,
     progress: Math.min(100, Math.max(0, ((total - daysLeft) / total) * 100)),
     end,

@@ -88,23 +88,32 @@ export interface TrialLike extends RecurringLike {
   trial_kept?: boolean; // the user decided to keep it
 }
 
-// The first charge after a trial of `cycles` billing cycles.
-export function trialEnd(trialStart: string, frequency: Frequency, cycles: number): Date {
-  const start = parseDateOnly(trialStart);
-  const stepDays = { weekly: 7, '4weeks': 28, monthly: 0, quarterly: 0, yearly: 0 }[frequency];
-  if (stepDays) return new Date(start.getFullYear(), start.getMonth(), start.getDate() + cycles * stepDays);
-  const stepMonths = { weekly: 0, '4weeks': 0, monthly: 1, quarterly: 3, yearly: 12 }[frequency];
-  return addMonthsClamped(start, cycles * stepMonths);
+// How long a trial lasts: as the provider puts it, whatever the billing cycle
+// (a yearly plan can be free for 30 days).
+export interface TrialLength {
+  count: number;
+  unit: 'day' | 'week' | 'month' | 'year';
 }
 
-// How many billing cycles a trial lasts, or null when there is none or its
-// first charge is not a whole number of cycles after it began.
-export function trialCycles(payment: TrialLike): number | null {
-  if (!payment.trial_start) return null;
-  for (let cycles = 1; ; cycles++) {
-    const end = formatDateOnly(trialEnd(payment.trial_start, payment.frequency, cycles));
-    if (end >= payment.start_date) return end === payment.start_date ? cycles : null;
+// The first charge after a trial of this length.
+export function trialEnd(trialStart: string, { count, unit }: TrialLength): Date {
+  const start = parseDateOnly(trialStart);
+  if (unit === 'month' || unit === 'year') return addMonthsClamped(start, unit === 'year' ? count * 12 : count);
+  return new Date(start.getFullYear(), start.getMonth(), start.getDate() + (unit === 'week' ? count * 7 : count));
+}
+
+// The length of a trial, in the largest unit that gives its dates exactly, or
+// null when there is none.
+export function trialLength(payment: TrialLike): TrialLength | null {
+  if (!payment.trial_start || payment.start_date <= payment.trial_start) return null;
+  const start = parseDateOnly(payment.trial_start);
+  const end = parseDateOnly(payment.start_date);
+  const months = (end.getFullYear() - start.getFullYear()) * 12 + end.getMonth() - start.getMonth();
+  if (months > 0 && addMonthsClamped(start, months).getTime() === end.getTime()) {
+    return months % 12 === 0 ? { count: months / 12, unit: 'year' } : { count: months, unit: 'month' };
   }
+  const days = Math.round((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
+  return days % 7 === 0 ? { count: days / 7, unit: 'week' } : { count: days, unit: 'day' };
 }
 
 // undecided: still free, and the user has not said whether they keep it.

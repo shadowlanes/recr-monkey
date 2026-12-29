@@ -31,12 +31,10 @@ test('adding a trial works out its dates and puts it on autopay', async ({ page,
   await form.getByRole('radio', { name: /Yes, it’s free at first/ }).check();
   await expect(form.getByRole('radio', { name: /Autopay/ })).toBeChecked();
   const trial = form.getByRole('group', { name: 'Free trial' });
-  await expect(trial.getByRole('status')).toHaveText('1 month');
-  await expect(trial.getByRole('button', { name: 'Shorter trial' })).toBeDisabled();
-  await trial.getByRole('button', { name: 'Longer trial' }).click();
-  await trial.getByRole('button', { name: 'Longer trial' }).click();
+  await expect(trial.getByLabel('Free for')).toHaveValue('1');
+  await expect(trial.getByLabel('Trial length unit')).toHaveValue('month');
+  await trial.getByLabel('Free for').fill('3');
   await trial.getByLabel('Trial started on').fill('2027-01-31');
-  await expect(trial.getByRole('status')).toHaveText('3 months');
   // 31 January + 3 months; the reminder is two days before.
   await expect(trial.locator('dl')).toHaveText(/Reminder.*28 Apr.*Last day to cancel.*29 Apr.*First charge.*30 Apr/);
   await form.getByRole('button', { name: 'Add free trial' }).click();
@@ -48,6 +46,35 @@ test('adding a trial works out its dates and puts it on autopay', async ({ page,
   expect((await user.payments())[0]).toMatchObject({
     trial_start: '2027-01-31', start_date: '2027-04-30', trial_kept: false, autopay: true,
   });
+});
+
+test('a yearly plan can be free for 30 days, and editing it keeps its dates', async ({ page, user }) => {
+  await gotoDashboard(page, '/dashboard/payment/new?from=/dashboard/subscriptions');
+  const form = newPaymentForm(page);
+  await form.getByLabel('Name').fill('Strava');
+  await form.getByLabel('Amount').fill('999');
+  await form.getByRole('radio', { name: /Yes, it’s free at first/ }).check();
+  const trial = form.getByRole('group', { name: 'Free trial' });
+  await trial.getByLabel('Free for').fill('30');
+  await trial.getByLabel('Trial length unit').selectOption('day');
+  // The billing cycle has no say in it.
+  await form.getByRole('radio', { name: 'Yearly' }).check();
+  await expect(trial.locator('dl')).toHaveText(/Last day to cancel.*11 Mar.*First charge.*12 Mar/);
+  await form.getByRole('button', { name: 'Add free trial' }).click();
+
+  await expect(page.getByRole('region', { name: 'Free trials' }).getByRole('listitem')).toHaveText([
+    /Strava30 days left of 30 days.*12 Mar.*₹999/,
+  ]);
+  const dates = { trial_start: '2027-02-10', start_date: '2027-03-12', frequency: 'yearly' };
+  const [added] = await user.payments();
+  expect(added).toMatchObject(dates);
+
+  await gotoDashboard(page, `/dashboard/payment?id=${added.id}`);
+  await expect(detailsForm(page).getByLabel('Free for')).toHaveValue('30');
+  await expect(detailsForm(page).getByLabel('Trial length unit')).toHaveValue('day');
+  await detailsForm(page).getByLabel('Amount').fill('1099');
+  await saveDetails(page);
+  expect((await user.payments())[0]).toMatchObject({ ...dates, amount: 1099 });
 });
 
 test('a trial is in no total until it is kept, from the overview', async ({ page, user }) => {
@@ -112,7 +139,7 @@ test('a trial that ended without an answer counts, and asks what happened', asyn
 test('the length of a running trial can be changed', async ({ page, user }) => {
   const { id } = await seed(user);
   await gotoDashboard(page, `/dashboard/payment?id=${id}`);
-  await detailsForm(page).getByRole('button', { name: 'Longer trial' }).click();
+  await detailsForm(page).getByLabel('Free for').fill('4');
   await saveDetails(page);
   await expect(page.getByRole('region', { name: 'Free trial', exact: true })).toContainText('30 days left');
   expect(await saved(user)).toMatchObject({ trial_start: '2026-11-12', start_date: '2027-03-12' });

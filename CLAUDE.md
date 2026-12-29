@@ -90,9 +90,9 @@ you add payments up.
 ### Free trials
 
 A subscription can begin with a free trial: `trial_start` is the day it began
-and `start_date` its first charge, a whole number of billing cycles later
-(`trialEnd`, `trialCycles`; the service checks it while the trial runs). So the
-charge math knows nothing of trials.
+and `start_date` its first charge, any day after it: a yearly plan can be free
+for 30 days (`trialEnd`, `trialLength`). So the charge math knows nothing of
+trials.
 
 `trialState` (`lib/upcoming.ts`) says where one stands. **undecided**: in no
 spend number (`isFree`; filter with it wherever you add payments up), but
