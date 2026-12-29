@@ -149,3 +149,19 @@ test('the length of a running trial can be changed', async ({ page, user }) => {
   await expect(comingUpRows(page, 'Audible')).toHaveCount(1);
   await expect(page.getByRole('region', { name: 'Free trial: Audible' })).toHaveCount(0);
 });
+
+test('the trials line up in columns, whatever the width of their amounts', async ({ page, user }) => {
+  await seed(user);
+  await user.addPayment({
+    name: 'Strava', amount: 12999, currency: 'AED', frequency: 'yearly',
+    trial_start: '2027-02-10', start_date: '2027-03-12',
+  });
+  await gotoDashboard(page, '/dashboard/subscriptions');
+  const trials = page.getByRole('region', { name: 'Free trials' });
+  for (const column of [/days left/, /^first charge/]) {
+    const cells = trials.getByText(column);
+    await expect(cells).toHaveCount(2);
+    const [first, second] = await cells.evaluateAll((all) => all.map((cell) => cell.getBoundingClientRect().left));
+    expect(second).toBeCloseTo(first, 0);
+  }
+});
