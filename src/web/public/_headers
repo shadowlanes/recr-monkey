@@ -2,10 +2,11 @@
 #
 # - script-src needs 'unsafe-inline': the static export puts its page data in inline scripts.
 # - connect-src names the API: change it together with NEXT_PUBLIC_API_URL.
-# - Cloudflare Web Analytics is left out on purpose: the privacy policy promises no analytics.
+# - cloudflareinsights.com is Cloudflare Web Analytics, which Cloudflare adds to the pages itself
+#   (the privacy policy describes it). It reports to our own /cdn-cgi/rum or to that domain.
 # - No Cross-Origin-Opener-Policy: an assistant may open /authorize in a popup and wait for it.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.recr.shadowlanes.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.recr.shadowlanes.com https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff

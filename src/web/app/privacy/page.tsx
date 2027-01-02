@@ -9,12 +9,12 @@ export const metadata: Metadata = {
 // Says what the app really does: update it when that changes, and the date.
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="26 December 2026">
+    <LegalPage title="Privacy policy" updated="2 January 2027">
       <LegalSection title="In short">
         <p>
           recr is a personal subscription tracker, run as a side project by shadowlanes. It stores what you type into it
-          and what it needs to sign you in, and uses that only to run the app for you. There are no ads, no tracking and
-          no analytics, and your data is never sold.
+          and what it needs to sign you in, and uses that only to run the app for you. There are no ads, and
+          your data is never sold. Visits are counted without cookies, and nobody is followed across websites.
         </p>
       </LegalSection>
 
@@ -39,6 +39,11 @@ export default function Privacy() {
           <li>
             <b>Technical logs:</b> when a request to recr fails or is refused, or a sync goes wrong: the time, the
             address requested, the error, and your internal account ID. They are used only to find and fix problems.
+          </li>
+          <li>
+            <b>Visit statistics:</b> which pages are opened and how fast they load, with the country, the kind of device,
+            the browser, the operating system and the website that linked here. Cloudflare Web Analytics collects these.
+            They are used to see how recr is used, and are not linked to your account.
           </li>
         </ul>
       </LegalSection>
@@ -73,6 +78,7 @@ export default function Privacy() {
         <p>Nobody gets your data, except:</p>
         <ul>
           <li>the hosting companies that run recr&apos;s website, server and database, only to do that;</li>
+          <li>Cloudflare, which also collects the visit statistics described above;</li>
           <li>Google, for the tasks you ask recr to create;</li>
           <li>
             an AI assistant or script, if you connect one or give it an API key. It can then read your payments, and
