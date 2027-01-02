@@ -3,6 +3,7 @@ import express, { type ErrorRequestHandler, type Express, type RequestHandler, t
 import type { Logger } from 'pino';
 import type { CorsPolicy } from './CorsPolicy.ts';
 import { RequestLogger } from './RequestLogger.ts';
+import { SecurityHeaders } from './SecurityHeaders.ts';
 
 export interface HttpRoutes {
   cors: CorsPolicy;
@@ -27,7 +28,9 @@ export class HttpServer {
 
   constructor(routes: HttpRoutes, logger: Logger) {
     const app = express();
+    app.disable('x-powered-by');
     app.use(new RequestLogger(logger).handle);
+    app.use(new SecurityHeaders().handle);
     app.use('/mcp', routes.cors.open, express.json(), routes.mcp);
     app.use(routes.discovery);
     app.use('/openapi.json', routes.cors.open, routes.openApi);

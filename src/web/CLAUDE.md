@@ -24,6 +24,11 @@
   `apple-icon.png`) and are drawn from `LoopMark` (`LOOP_PATHS`) in
   `components/ui/logo.tsx` — re-render the .ico/.png with `rsvg-convert` +
   `magick` if the mark changes. `manifest.ts` → `/manifest.webmanifest`.
+  `opengraph-image.png` is the link preview (1200×630); `robots.ts` and
+  `sitemap.ts` list what is public; `public/llms.txt` describes recr to AI tools.
+- `public/_headers` — the security headers, applied by Cloudflare Pages only
+  (not by `next dev` or Docker). Anything loaded from another origin, a new API
+  host included, must be added to its Content-Security-Policy.
 - `dashboard/layout.tsx` — server layout (metadata) wrapping
   `dashboard-gate.tsx`: auth gate, providers (Notice, Data, Settings,
   GoogleTasks) and the header shell (nav, currency switch, + Add link, account

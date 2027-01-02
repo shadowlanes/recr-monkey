@@ -1,6 +1,7 @@
 import { AuthProvider } from './components/auth/auth-provider';
 import type { Metadata, Viewport } from 'next'
 import { Bricolage_Grotesque, DM_Sans, DM_Mono } from 'next/font/google'
+import { SITE_URL } from './lib/site'
 import './globals.css'
 
 const bricolage = Bricolage_Grotesque({
@@ -26,7 +27,7 @@ const DESCRIPTION =
 // Favicons come from the file convention: icon.svg, favicon.ico, apple-icon.png
 // (all rendered from the LoopMark in components/ui/logo.tsx).
 export const metadata: Metadata = {
-  metadataBase: new URL('https://recr.shadowlanes.com'),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: 'recr — know what your subscriptions cost',
     template: '%s · recr',
@@ -41,6 +42,7 @@ export const metadata: Metadata = {
     description: DESCRIPTION,
     url: '/',
   },
+  twitter: { card: 'summary_large_image' },
 }
 
 // Matches --bg in globals.css (metadata can't read CSS variables). Light only.

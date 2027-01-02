@@ -1,0 +1,27 @@
+# recr
+
+> A personal tracker for subscriptions, bills and other recurring payments: one number for monthly spend, a 30-day list of what is due next, and every payment in its own currency.
+
+recr is a free side project by shadowlanes. Everything a user tracks is private and needs a sign-in, so the public pages say what recr does but hold no user data.
+
+- Payments are entered by hand. recr does not connect to banks, cannot charge anyone, and cannot cancel a subscription with its provider.
+- Each payment keeps its billing currency. Totals are converted to the currency the user chose, at daily exchange rates.
+- Bills can be fixed or vary each time. Transfers, such as a card repayment, are listed but never counted as spending.
+- A free trial counts as spending only once it is kept or its first charge date has come.
+
+## Pages
+
+- [Home](https://recr.shadowlanes.com/): what recr does, with sample data
+- [Privacy policy](https://recr.shadowlanes.com/privacy): what is stored, who sees it, and how to have it deleted
+- [Terms](https://recr.shadowlanes.com/terms): the terms of use
+
+## For AI assistants
+
+With the user's permission, an assistant can read their payments, and change them if the user allows that.
+
+- MCP server: `https://api.recr.shadowlanes.com/mcp` (Streamable HTTP). Sign-in is OAuth 2.1, and the user approves each assistant. An API key made in Settings, under AI access, works too, as a bearer token.
+- [OpenAPI description](https://api.recr.shadowlanes.com/openapi.json): the REST API, which takes the same credentials
+
+## Optional
+
+- [Source code](https://github.com/shadowlanes/recr-monkey): the repository, with setup instructions

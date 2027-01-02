@@ -69,6 +69,25 @@ describe('HttpServer', () => {
     assert.deepEqual([mcp.status, mcp.headers.get('WWW-Authenticate'), mcp.body.error.code], [500, null, -32603]);
   });
 
+  it('sends the security headers on every answer, refusals and failures included', async () => {
+    const answers = [
+      await send('/'),
+      await send('/mcp', { method: 'POST', headers: json, body: '{"a":' }),
+      await send('/api/private', { headers: { Origin: 'https://evil.test' } }),
+      await send('/api/private/x'),
+    ];
+    assert.deepEqual(answers.map(({ status }) => status), [200, 400, 403, 500]);
+    for (const { headers } of answers) {
+      assert.match(headers.get('Content-Security-Policy') ?? '', /default-src 'none'.*frame-ancestors 'none'/);
+      assert.equal(headers.get('X-Frame-Options'), 'DENY');
+      assert.equal(headers.get('X-Content-Type-Options'), 'nosniff');
+      assert.equal(headers.get('Referrer-Policy'), 'no-referrer');
+      assert.match(headers.get('Strict-Transport-Security') ?? '', /max-age=\d{8}/);
+      assert.equal(headers.get('Cache-Control'), 'no-store');
+      assert.equal(headers.get('X-Powered-By'), null);
+    }
+  });
+
   it('logs a failed request, with its error, under one request id', async () => {
     await send('/api/private/x?code=secret-code', { headers: { Authorization: 'Bearer recr_secret-key' } });
     const [failure, answer] = log.lines;
