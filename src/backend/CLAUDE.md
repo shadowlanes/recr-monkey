@@ -49,7 +49,8 @@ members; avoid free functions and static methods. The one exception is
   connections).
 - `http/` — `Controller` base class (`respond` = `{ data, error }` envelope +
   ServiceError mapping; anything else is a logged 500), one controller per route group in `controllers/`,
-  `CorsPolicy`, and `HttpServer`, which owns the (load-bearing) mount order.
+  `CorsPolicy`, `SecurityHeaders` (on every answer; `no-store` unless a route
+  says otherwise), and `HttpServer`, which owns the (load-bearing) mount order.
 - `google/` — `GoogleTasksClient` (the only code that talks to Google) and
   `TokenCipher`.
 - `mcp/` — `McpServerFactory` (tool definitions; write tools only when
